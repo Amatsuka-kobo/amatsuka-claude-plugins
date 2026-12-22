@@ -2,12 +2,17 @@
 // ケース ID は metatron 設計書 §13-1 の config.ts の表(C1〜C12)に対応する。
 // 末尾の追加ケースは契約 §14 の「検証する構成」に対応する。
 
+import { afterAll, expect, test } from "bun:test"
 import { execFileSync, spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { afterAll, expect, test } from "vitest"
-import { ARCHITECTURE_PATH, findDocRoot, loadConfig } from "../config.js"
+import {
+  ARCHITECTURE_PATH,
+  findDocRoot,
+  gitSpawnEnv,
+  loadConfig
+} from "../config.js"
 
 const tmpDirs: string[] = []
 
@@ -603,10 +608,11 @@ test("存在しない開始ディレクトリでも例外を投げない", () =>
   expect(loadConfig(dir).architectureRelative).toBe(ARCHITECTURE_PATH)
 })
 
-// git を実行できない環境を作る。PATH を空にすると spawnSync("git") が失敗する。
+// git を実行できない環境を作る。PATH を存在しないディレクトリだけにする。
+// Bun は PATH が空だと既定の PATH で git を探すので、空にはしない
 function withoutGit<T>(fn: () => T): T {
   const saved = process.env.PATH
-  process.env.PATH = ""
+  process.env.PATH = path.join(os.tmpdir(), "metatron-no-such-bin")
   try {
     return fn()
   } finally {
@@ -634,9 +640,20 @@ function gitCalledDuring(fn: () => void): boolean {
   }
 }
 
-test("R1-g0: PATH を空にすると git を起動できない(以降のテストの前提)", () => {
+test("R1-g0: git を起動できない PATH を作れ、PATH が空なら git を起動しない", () => {
   const res = withoutGit(() => spawnSync("git", ["--version"]))
   expect(res.error).toBeDefined()
+  // PATH が空のとき、ランタイムが既定の PATH で git を探しても、git を起動しない(Bun は起動し得る)
+  const repo = mkTmp()
+  gitInit(repo)
+  const start = mkSub(repo, "src")
+  const saved = process.env.PATH
+  process.env.PATH = ""
+  try {
+    expect(findDocRoot(start)).toBe(start)
+  } finally {
+    process.env.PATH = saved
+  }
 })
 
 test("R1-g1b: 開始ディレクトリに設定があれば git を呼ばない。無ければ呼ぶ", () => {
@@ -683,4 +700,16 @@ test("R1-g3: git も .git も無ければファイルシステムのルートま
   writeConfig(outer, { version: 1 })
   const start = mkSub(outer, "a", "b")
   expect(withoutGit(() => findDocRoot(start))).toBe(outer)
+})
+
+test("gitSpawnEnv: PATH は絶対パスの要素だけに絞り、残らなければ null を返す", () => {
+  const d = path.delimiter
+  const abs = path.resolve("/usr/bin")
+  expect(gitSpawnEnv({ PATH: "" })).toBeNull()
+  expect(gitSpawnEnv({})).toBeNull()
+  expect(gitSpawnEnv({ PATH: `bin${d}.` })).toBeNull()
+  expect(gitSpawnEnv({ Path: `bin${d}${abs}${d}`, X: "1" })).toEqual({
+    Path: abs,
+    X: "1"
+  })
 })

@@ -1,4 +1,4 @@
-import { expect, test } from "vitest"
+import { expect, test } from "bun:test"
 import complexSpec from "../../fixtures/complex-sequence.spec.json" with {
   type: "json"
 }

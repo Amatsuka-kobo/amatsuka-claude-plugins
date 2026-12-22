@@ -1,9 +1,9 @@
+import { afterEach, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
-import { afterEach, expect, test } from "vitest"
 import type { ApprovalOutcome, Asker } from "../approval.js"
 import { UnsupportedExtensionError } from "../config.js"
 import {

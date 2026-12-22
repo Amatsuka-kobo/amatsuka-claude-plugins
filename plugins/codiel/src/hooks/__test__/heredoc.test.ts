@@ -1,4 +1,4 @@
-import { expect, test } from "vitest"
+import { expect, test } from "bun:test"
 import { withoutInertBodies } from "../heredoc.js"
 
 const RM = "rm .codiel/runs/x/try-1/state.json"

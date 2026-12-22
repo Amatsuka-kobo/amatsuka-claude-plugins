@@ -1,12 +1,14 @@
 // 全プラグインのランチャー(bin/<plugin>-run と bin/<plugin>-run.ps1)と、hooks.json の1行を確かめる。
 // 取り決めは harness-docs/design/2026-12-16-js-runtime-switching-design.md の1〜3を参照。
 // 他のプラグインのファイルはファイルとして読むだけで、import はしない。
+
+import { afterAll, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { afterAll, describe, expect, test } from "vitest"
+import { hasCommand, whichSync } from "./helpers/commands.js"
 import { hookCommand, parseHookCommand } from "./helpers/hook-command.js"
 
 const pluginRoot = path.resolve(
@@ -43,17 +45,6 @@ function commandHooks(file: string): { event: string; hook: Hook }[] {
         .map((hook) => ({ event, hook }))
     )
   )
-}
-
-/** 実際に起動でき、終了コード0を返すかで、その実行ファイルが使えるかを決める(壊れたシムを除く) */
-function hasCommand(name: string): boolean {
-  const probe: Record<string, string[]> = {
-    sh: ["-c", "exit 0"],
-    pwsh: ["-NoProfile", "-Command", "exit 0"],
-    powershell: ["-NoProfile", "-Command", "exit 0"]
-  }
-  const r = spawnSync(name, probe[name] ?? ["--version"], { stdio: "ignore" })
-  return r.error === undefined && r.status === 0
 }
 
 describe("ランチャーのファイル", () => {
@@ -158,7 +149,7 @@ describe("hooks.json の1行", () => {
       (c) => c.event === "PreToolUse" || c.event === "PermissionRequest"
     )
   )("$name $event: onFailure を明示している", ({ hook }) => {
-    expect(["block", "continue"]).toContain(hook.onFailure)
+    expect(["block", "continue"]).toContain<unknown>(hook.onFailure)
   })
 })
 
@@ -442,15 +433,3 @@ describe("ランチャーの動き", () => {
     expect(String(r.stderr)).toContain("usage:")
   })
 })
-
-/** PATH から実行ファイルを探す。見つからなければ空文字列 */
-function whichSync(name: string, searchPath = process.env.PATH ?? ""): string {
-  const exts = process.platform === "win32" ? [".exe", ".cmd", ""] : [""]
-  for (const dir of searchPath.split(path.delimiter).filter(Boolean)) {
-    for (const ext of exts) {
-      const p = path.join(dir, name + ext)
-      if (fs.existsSync(p) && fs.statSync(p).isFile()) return p
-    }
-  }
-  return ""
-}

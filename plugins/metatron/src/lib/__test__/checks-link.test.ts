@@ -2,16 +2,19 @@
 // 走査はリンクをたどらないので、通常の入力では読み込みに届かない。readRealFile を
 // 「呼ばれた時点でファイルを外へのリンクに差し替える」実装に替え、読み込みの直前の確認を検証する。
 
+import { afterAll, expect, test, vi } from "bun:test"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { afterAll, expect, test, vi } from "vitest"
 import type { CheckDefinition } from "../checks.js"
 
 const swapped: string[] = []
 
-vi.mock("../inside-root.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../inside-root.js")>()
+// bun test の vi.mock は importOriginal を渡さないので、クエリを付けた別の名前で元の実装を読む
+const ORIGINAL = "../inside-root.js?original"
+
+vi.mock("../inside-root.js", async () => {
+  const actual: typeof import("../inside-root.js") = await import(ORIGINAL)
   return {
     ...actual,
     readRealFile(file: string): Buffer | null {

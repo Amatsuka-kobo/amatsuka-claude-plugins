@@ -31,23 +31,25 @@ function readResultError(line) {
   } catch {
     return null;
   }
-  if (event.type !== "result" || event.is_error !== true) return null;
+  if (event.type !== "result" || event.is_error !== true)
+    return null;
   return String(event.result ?? "");
 }
 function judge(triggerRate, shouldTrigger, threshold) {
   return shouldTrigger ? triggerRate >= threshold : triggerRate < threshold;
 }
-var TriggerDetector = class {
-  constructor(prefix) {
-    this.prefix = prefix;
-  }
+
+class TriggerDetector {
   prefix;
   pendingSkillTool = false;
   accumulated = "";
-  /** 判定が確定したら true/false、確定していなければ null を返す。 */
+  constructor(prefix) {
+    this.prefix = prefix;
+  }
   push(line) {
     const trimmed = line.trim();
-    if (trimmed === "") return null;
+    if (trimmed === "")
+      return null;
     let event;
     try {
       event = JSON.parse(trimmed);
@@ -55,9 +57,7 @@ var TriggerDetector = class {
       return null;
     }
     if (event.type === "stream_event") {
-      return this.pushStreamEvent(
-        event.event ?? {}
-      );
+      return this.pushStreamEvent(event.event ?? {});
     }
     if (event.type === "assistant") {
       return this.pushAssistant(event);
@@ -71,7 +71,8 @@ var TriggerDetector = class {
     const seType = se.type;
     if (seType === "content_block_start") {
       const block = se.content_block ?? {};
-      if (block.type !== "tool_use") return null;
+      if (block.type !== "tool_use")
+        return null;
       if (block.name === "Skill") {
         this.pendingSkillTool = true;
         this.accumulated = "";
@@ -83,13 +84,16 @@ var TriggerDetector = class {
       const delta = se.delta ?? {};
       if (delta.type === "input_json_delta") {
         this.accumulated += String(delta.partial_json ?? "");
-        if (this.accumulated.includes(this.prefix)) return true;
+        if (this.accumulated.includes(this.prefix))
+          return true;
       }
       return null;
     }
     if (seType === "content_block_stop" || seType === "message_stop") {
-      if (this.pendingSkillTool) return this.accumulated.includes(this.prefix);
-      if (seType === "message_stop") return false;
+      if (this.pendingSkillTool)
+        return this.accumulated.includes(this.prefix);
+      if (seType === "message_stop")
+        return false;
       return null;
     }
     return null;
@@ -98,21 +102,24 @@ var TriggerDetector = class {
     const message = event.message ?? {};
     const content = message.content ?? [];
     for (const item of content) {
-      if (item.type !== "tool_use") continue;
-      if (item.name !== "Skill") return false;
+      if (item.type !== "tool_use")
+        continue;
+      if (item.name !== "Skill")
+        return false;
       const input = item.input ?? {};
       return String(input.skill ?? "").includes(this.prefix);
     }
     return null;
   }
-};
+}
 
 // src/lib/harness.ts
 var HARNESS_NAMES = ["claude", "codex", "grok", "antigravity"];
 var OTHER_TIMEOUT = 120;
 function parse(line) {
   const trimmed = line.trim();
-  if (!trimmed.startsWith("{")) return null;
+  if (!trimmed.startsWith("{"))
+    return null;
   try {
     const value = JSON.parse(trimmed);
     return typeof value === "object" && value !== null && !Array.isArray(value) ? value : null;
@@ -132,9 +139,11 @@ function skillReadDetector(skillPrefix, read, done) {
   return {
     push(line) {
       const event = parse(line);
-      if (!event) return null;
+      if (!event)
+        return null;
       const call = read(event);
-      if (call !== void 0 && readsSkill(call, skillPrefix)) return true;
+      if (call !== undefined && readsSkill(call, skillPrefix))
+        return true;
       return done(event) ? false : null;
     }
   };
@@ -157,7 +166,7 @@ var HARNESSES = {
     command: "codex",
     label: "codex exec",
     skillsDir: [".agents", "skills"],
-    defaultModel: void 0,
+    defaultModel: undefined,
     defaultTimeout: OTHER_TIMEOUT,
     textPromptOnStdin: false,
     evalArgs: (query, model) => [
@@ -167,21 +176,17 @@ var HARNESSES = {
       query
     ],
     textArgs: (prompt, model) => ["exec", ...codexCommon(model), prompt],
-    detector: (skillPrefix) => skillReadDetector(
-      skillPrefix,
-      (event) => {
-        const item = record(event.item);
-        return item.type === "command_execution" ? item.command : void 0;
-      },
-      (event) => event.type === "turn.completed" || event.type === "error"
-    )
+    detector: (skillPrefix) => skillReadDetector(skillPrefix, (event) => {
+      const item = record(event.item);
+      return item.type === "command_execution" ? item.command : undefined;
+    }, (event) => event.type === "turn.completed" || event.type === "error")
   },
   grok: {
     name: "grok",
     command: "grok",
     label: "grok -p",
     skillsDir: [".agents", "skills"],
-    defaultModel: void 0,
+    defaultModel: undefined,
     defaultTimeout: OTHER_TIMEOUT,
     textPromptOnStdin: false,
     evalArgs: (query, model) => [
@@ -189,7 +194,6 @@ var HARNESSES = {
       query,
       "--output-format",
       "streaming-json",
-      // 発火しない依頼でも作業を進めるので、ファイルの編集とコマンドの実行を止める。
       "--permission-mode",
       "plan",
       ...model ? ["--model", model] : []
@@ -203,18 +207,14 @@ var HARNESSES = {
       "plan",
       ...model ? ["--model", model] : []
     ],
-    detector: (skillPrefix) => skillReadDetector(
-      skillPrefix,
-      (event) => event.type === "tool_call" && (event.toolName === "read_file" || event.toolName === "run_terminal_command") ? event.rawInput : void 0,
-      (event) => event.type === "end"
-    )
+    detector: (skillPrefix) => skillReadDetector(skillPrefix, (event) => event.type === "tool_call" && (event.toolName === "read_file" || event.toolName === "run_terminal_command") ? event.rawInput : undefined, (event) => event.type === "end")
   },
   antigravity: {
     name: "antigravity",
     command: "agy",
     label: "agy -p",
     skillsDir: [".agents", "skills"],
-    defaultModel: void 0,
+    defaultModel: undefined,
     defaultTimeout: OTHER_TIMEOUT,
     textPromptOnStdin: false,
     evalArgs: (query, model) => [
@@ -235,14 +235,10 @@ var HARNESSES = {
       "plan",
       ...model ? ["--model", model] : []
     ],
-    detector: (skillPrefix) => skillReadDetector(
-      skillPrefix,
-      (event) => {
-        const step = record(event.step_update);
-        return event.event === "step_update" && step.step_type === "tool" ? record(step.tool_info).parameters : void 0;
-      },
-      (event) => event.event === "result"
-    )
+    detector: (skillPrefix) => skillReadDetector(skillPrefix, (event) => {
+      const step = record(event.step_update);
+      return event.event === "step_update" && step.step_type === "tool" ? record(step.tool_info).parameters : undefined;
+    }, (event) => event.event === "result")
   }
 };
 function codexCommon(model) {
@@ -257,7 +253,8 @@ function codexCommon(model) {
 }
 var current = HARNESSES.claude;
 function selectHarness(name) {
-  if (name === void 0) return current;
+  if (name === undefined)
+    return current;
   if (!HARNESS_NAMES.includes(name)) {
     throw new Error(`--harness must be one of: ${HARNESS_NAMES.join(", ")}`);
   }
@@ -270,7 +267,7 @@ function currentHarness() {
 var HARNESS_HELP = {
   flag: "--harness <name>",
   defaultValue: "claude",
-  summary: `Harness to run: ${HARNESS_NAMES.join(", ")}. Other than claude, the user's own skills and settings are not isolated, the default model is the harness default, and the default timeout is ${OTHER_TIMEOUT}s.`
+  summary: `Harness to run: ${HARNESS_NAMES.join(", ")}. ` + "Other than claude, the user's own skills and settings are not isolated, " + `the default model is the harness default, and the default timeout is ${OTHER_TIMEOUT}s.`
 };
 
 // src/lib/sandbox.ts
@@ -282,12 +279,13 @@ function makeCleanName(skillName) {
   return `${skillName}-skill-${randomBytes(4).toString("hex")}`;
 }
 function splitFrontmatter(original) {
-  const lines = original.split("\n");
+  const lines = original.split(`
+`);
   if (lines[0]?.trim() !== "---") {
     throw new Error("SKILL.md missing frontmatter (no opening ---)");
   }
   let endIdx = -1;
-  for (let i = 1; i < lines.length; i++) {
+  for (let i = 1;i < lines.length; i++) {
     if (lines[i].trim() === "---") {
       endIdx = i;
       break;
@@ -299,23 +297,26 @@ function splitFrontmatter(original) {
   return { frontmatter: lines.slice(1, endIdx), body: lines.slice(endIdx + 1) };
 }
 function joinFrontmatter(frontmatter, body) {
-  return ["---", ...frontmatter, "---", ...body].join("\n");
+  return ["---", ...frontmatter, "---", ...body].join(`
+`);
 }
 function buildSandboxSkillMd(original, cleanName) {
   const { frontmatter, body } = splitFrontmatter(original);
   let sawInvocationKey = false;
   const rewritten = frontmatter.map((line) => {
-    if (line.startsWith("name:")) return `name: ${cleanName}`;
+    if (line.startsWith("name:"))
+      return `name: ${cleanName}`;
     if (line.startsWith("disable-model-invocation:")) {
       sawInvocationKey = true;
       return "disable-model-invocation: false";
     }
     return line;
   });
-  if (!sawInvocationKey) rewritten.push("disable-model-invocation: false");
+  if (!sawInvocationKey)
+    rewritten.push("disable-model-invocation: false");
   return joinFrontmatter(rewritten, body);
 }
-var BLOCK_SCALARS = /* @__PURE__ */ new Set([">", "|", ">-", "|-"]);
+var BLOCK_SCALARS = new Set([">", "|", ">-", "|-"]);
 function replaceDescription(original, description) {
   const { frontmatter, body } = splitFrontmatter(original);
   const rewritten = [];
@@ -337,7 +338,7 @@ function replaceDescription(original, description) {
           i++;
           continue;
         }
-        if (next.startsWith("  ") || next.startsWith("	")) {
+        if (next.startsWith("  ") || next.startsWith("\t")) {
           i++;
           continue;
         }
@@ -347,23 +348,26 @@ function replaceDescription(original, description) {
     rewritten.push(`description: ${JSON.stringify(description)}`);
     replaced = true;
   }
-  if (!replaced) rewritten.push(`description: ${JSON.stringify(description)}`);
+  if (!replaced)
+    rewritten.push(`description: ${JSON.stringify(description)}`);
   return joinFrontmatter(rewritten, body);
 }
-var ancestorClaudeChecks = /* @__PURE__ */ new Map();
+var ancestorClaudeChecks = new Map;
 async function findAncestorClaude(dir) {
-  let current2 = await realpath(dirname(dir));
+  let current = await realpath(dirname(dir));
   while (true) {
-    const candidate = join(current2, ".claude");
+    const candidate = join(current, ".claude");
     try {
       await realpath(candidate);
       return candidate;
     } catch (error) {
-      if (error.code !== "ENOENT") throw error;
+      if (error.code !== "ENOENT")
+        throw error;
     }
-    const parent = await realpath(dirname(current2));
-    if (parent === current2) return void 0;
-    current2 = parent;
+    const parent = await realpath(dirname(current));
+    if (parent === current)
+      return;
+    current = parent;
   }
 }
 async function assertIsolatedWorkspace(dir) {
@@ -373,9 +377,7 @@ async function assertIsolatedWorkspace(dir) {
     check = (async () => {
       const claudeDir = await findAncestorClaude(dir);
       if (claudeDir) {
-        throw new Error(
-          `\u4E00\u6642\u30C7\u30A3\u30EC\u30AF\u30C8\u30EA\u306E\u7956\u5148\u306B ${claudeDir} \u304C\u898B\u3064\u304B\u308A\u307E\u3057\u305F\u3002TMPDIR \u3092 .claude \u3092\u6301\u305F\u306A\u3044\u5834\u6240\u3078\u5909\u3048\u308B\u5FC5\u8981\u304C\u3042\u308A\u307E\u3059\u3002`
-        );
+        throw new Error(`一時ディレクトリの祖先に ${claudeDir} が見つかりました。` + "TMPDIR を .claude を持たない場所へ変える必要があります。");
       }
     })();
     ancestorClaudeChecks.set(tmpdirKey, check);
@@ -418,7 +420,8 @@ var ISOLATION_ARGS = [
 function buildEnv(env = process.env) {
   const copy = {};
   for (const [key, value] of Object.entries(env)) {
-    if (key === "CLAUDECODE") continue;
+    if (key === "CLAUDECODE")
+      continue;
     copy[key] = value;
   }
   return copy;
@@ -435,13 +438,15 @@ function buildEvalArgs(query, model) {
     "--verbose",
     "--include-partial-messages"
   ];
-  if (model) args.push("--model", model);
+  if (model)
+    args.push("--model", model);
   args.push(...ISOLATION_ARGS);
   return args;
 }
 function buildTextArgs(model) {
   const args = ["-p", "--output-format", "text"];
-  if (model) args.push("--model", model);
+  if (model)
+    args.push("--model", model);
   args.push(...ISOLATION_ARGS);
   return args;
 }
@@ -487,7 +492,8 @@ function renderHelp(spec) {
     lines.push(`  ${option.flag}${value}${required}${defaultValue}`);
     lines.push(`    ${option.summary}`);
   }
-  return `${lines.join("\n")}
+  return `${lines.join(`
+`)}
 `;
 }
 
@@ -495,23 +501,26 @@ function renderHelp(spec) {
 function stripChar(value, ch) {
   let start = 0;
   let end = value.length;
-  while (start < end && value[start] === ch) start++;
-  while (end > start && value[end - 1] === ch) end--;
+  while (start < end && value[start] === ch)
+    start++;
+  while (end > start && value[end - 1] === ch)
+    end--;
   return value.slice(start, end);
 }
 function unquote(value) {
   return stripChar(stripChar(value, '"'), "'");
 }
-var BLOCK_SCALARS2 = /* @__PURE__ */ new Set([">", "|", ">-", "|-"]);
+var BLOCK_SCALARS2 = new Set([">", "|", ">-", "|-"]);
 function parseSkillMd(content) {
-  const lines = content.split("\n");
+  const lines = content.split(`
+`);
   if (lines[0]?.trim() !== "---") {
     throw new Error("SKILL.md missing frontmatter (no opening ---)");
   }
   let endIdx = -1;
-  for (let i2 = 1; i2 < lines.length; i2++) {
-    if (lines[i2].trim() === "---") {
-      endIdx = i2;
+  for (let i = 1;i < lines.length; i++) {
+    if (lines[i].trim() === "---") {
+      endIdx = i;
       break;
     }
   }
@@ -531,9 +540,10 @@ function parseSkillMd(content) {
       if (BLOCK_SCALARS2.has(value)) {
         const continuation = [];
         i++;
-        while (i < frontmatter.length && (frontmatter[i].trim() === "" || frontmatter[i].startsWith("  ") || frontmatter[i].startsWith("	"))) {
+        while (i < frontmatter.length && (frontmatter[i].trim() === "" || frontmatter[i].startsWith("  ") || frontmatter[i].startsWith("\t"))) {
           const trimmed = frontmatter[i].trim();
-          if (trimmed) continuation.push(trimmed);
+          if (trimmed)
+            continuation.push(trimmed);
           i++;
         }
         description = continuation.join(" ");
@@ -554,7 +564,8 @@ async function pool(items, workers, fn) {
   const worker = async () => {
     while (true) {
       const index = next++;
-      if (index >= items.length) return;
+      if (index >= items.length)
+        return;
       results[index] = await fn(items[index], index);
     }
   };
@@ -565,41 +576,34 @@ async function pool(items, workers, fn) {
 // src/run-trigger-eval.ts
 async function runSingleQuery(options) {
   const cleanName = makeCleanName(options.skillName);
-  const measured = buildSandboxSkillMd(
-    replaceDescription(options.skillContent, options.description),
-    cleanName
-  );
+  const measured = buildSandboxSkillMd(replaceDescription(options.skillContent, options.description), cleanName);
   const createQuerySandbox = options.createSandbox ?? createSandbox;
   const spawnClaude = options.spawn ?? spawn;
   const sandbox = await createQuerySandbox(measured, cleanName);
   const harness = currentHarness();
   try {
-    const child = spawnClaude(
-      harness.command,
-      harness.evalArgs(options.query, options.model),
-      {
-        ...buildSpawnOptions(sandbox.dir),
-        stdio: ["ignore", "pipe", "ignore"]
-      }
-    );
+    const child = spawnClaude(harness.command, harness.evalArgs(options.query, options.model), {
+      ...buildSpawnOptions(sandbox.dir),
+      stdio: ["ignore", "pipe", "ignore"]
+    });
     return await new Promise((resolve) => {
       const detector = harness.detector(`${options.skillName}-skill-`);
       let buffer = "";
       let settled = false;
       const finish = (outcome) => {
-        if (settled) return;
+        if (settled)
+          return;
         settled = true;
         clearTimeout(timer);
         killThenSettle(child, () => resolve(outcome));
       };
-      const timer = setTimeout(
-        () => finish({ status: "not_triggered" }),
-        options.timeout * 1e3
-      );
+      const timer = setTimeout(() => finish({ status: "not_triggered" }), options.timeout * 1000);
       child.stdout.on("data", (chunk) => {
-        if (settled) return;
+        if (settled)
+          return;
         buffer += String(chunk);
-        let newline = buffer.indexOf("\n");
+        let newline = buffer.indexOf(`
+`);
         while (newline !== -1) {
           const line = buffer.slice(0, newline);
           buffer = buffer.slice(newline + 1);
@@ -613,7 +617,8 @@ async function runSingleQuery(options) {
             finish({ status: verdict ? "triggered" : "not_triggered" });
             return;
           }
-          newline = buffer.indexOf("\n");
+          newline = buffer.indexOf(`
+`);
         }
       });
       child.on("error", (error) => {
@@ -635,7 +640,7 @@ async function runSingleQuery(options) {
   }
 }
 function aggregateOutcomes(evalSet, jobs, outcomes, triggerThreshold) {
-  const outcomesByQuery = /* @__PURE__ */ new Map();
+  const outcomesByQuery = new Map;
   jobs.forEach((item, index) => {
     const list = outcomesByQuery.get(item.query) ?? [];
     list.push(outcomes[index]);
@@ -644,12 +649,8 @@ function aggregateOutcomes(evalSet, jobs, outcomes, triggerThreshold) {
   let errors = 0;
   const results = evalSet.map((item) => {
     const outcomesForQuery = outcomesByQuery.get(item.query) ?? [];
-    const queryErrors = outcomesForQuery.filter(
-      (outcome) => outcome.status === "error"
-    ).length;
-    const triggers = outcomesForQuery.filter(
-      (outcome) => outcome.status === "triggered"
-    ).length;
+    const queryErrors = outcomesForQuery.filter((outcome) => outcome.status === "error").length;
+    const triggers = outcomesForQuery.filter((outcome) => outcome.status === "triggered").length;
     const runs = outcomesForQuery.length - queryErrors;
     const triggerRate = runs === 0 ? 0 : triggers / runs;
     errors += queryErrors;
@@ -665,21 +666,19 @@ function aggregateOutcomes(evalSet, jobs, outcomes, triggerThreshold) {
   });
   return { results, errors };
 }
-var MeasurementFailedError = class extends Error {
+
+class MeasurementFailedError extends Error {
   name = "MeasurementFailedError";
-};
+}
 function assertMeasurable(results) {
   const failed = results.find((result) => result.runs === 0);
-  if (!failed) return;
-  throw new MeasurementFailedError(
-    `Measurement failed for query: ${failed.query}. All runs ended in errors. If authentication depends on apiKeyHelper, awsAuthRefresh, or settings env, switch to authentication through environment variables (\u74B0\u5883\u5909\u6570).`
-  );
+  if (!failed)
+    return;
+  throw new MeasurementFailedError(`Measurement failed for query: ${failed.query}. All runs ended in errors. ` + "If authentication depends on apiKeyHelper, awsAuthRefresh, or settings env, " + "switch to authentication through environment variables (環境変数).");
 }
 async function runEval(options, deps) {
   const { model = currentHarness().defaultModel } = options;
-  const jobs = options.evalSet.flatMap(
-    (item) => Array.from({ length: options.runsPerQuery }, () => item)
-  );
+  const jobs = options.evalSet.flatMap((item) => Array.from({ length: options.runsPerQuery }, () => item));
   const runQuery = deps?.runSingleQuery ?? runSingleQuery;
   const outcomes = await pool(jobs, options.numWorkers, async (item) => {
     try {
@@ -698,23 +697,12 @@ async function runEval(options, deps) {
       };
     }
   });
-  const aggregated = aggregateOutcomes(
-    options.evalSet,
-    jobs,
-    outcomes,
-    options.triggerThreshold
-  );
+  const aggregated = aggregateOutcomes(options.evalSet, jobs, outcomes, options.triggerThreshold);
   if (aggregated.errors > 0) {
-    process.stderr.write(
-      `Warning: ${aggregated.errors} query run(s) failed and were excluded from trigger rates.
-`
-    );
+    process.stderr.write(`Warning: ${aggregated.errors} query run(s) failed and were excluded from trigger rates.
+`);
     const errorMessages = [
-      ...new Set(
-        outcomes.flatMap(
-          (outcome) => outcome.status === "error" ? [outcome.message] : []
-        )
-      )
+      ...new Set(outcomes.flatMap((outcome) => outcome.status === "error" ? [outcome.message] : []))
     ];
     const displayedMessages = errorMessages.slice(0, 5);
     for (const message of displayedMessages) {
@@ -722,18 +710,14 @@ async function runEval(options, deps) {
 `);
     }
     if (errorMessages.length > displayedMessages.length) {
-      process.stderr.write(
-        `  ... ${errorMessages.length - displayedMessages.length} additional error cause(s) omitted.
-`
-      );
+      process.stderr.write(`  ... ${errorMessages.length - displayedMessages.length} additional error cause(s) omitted.
+`);
     }
   }
   if (options.verbose) {
     for (const result of aggregated.results) {
-      process.stderr.write(
-        `  [${result.pass ? "PASS" : "FAIL"}] rate=${result.triggers}/${result.runs} expected=${result.should_trigger}: ${result.query.slice(0, 60)}
-`
-      );
+      process.stderr.write(`  [${result.pass ? "PASS" : "FAIL"}] rate=${result.triggers}/${result.runs} expected=${result.should_trigger}: ${result.query.slice(0, 60)}
+`);
     }
   }
   assertMeasurable(aggregated.results);
@@ -752,7 +736,8 @@ async function runEval(options, deps) {
   };
 }
 function parseNumericOption(name, value, defaultValue, integer = false) {
-  if (value === void 0) return defaultValue;
+  if (value === undefined)
+    return defaultValue;
   const parsed = Number(value);
   if (!Number.isFinite(parsed) || integer && !Number.isInteger(parsed)) {
     throw new Error(`--${name} must be ${integer ? "an integer" : "a number"}`);
@@ -769,7 +754,7 @@ function parseEvalSet(content) {
     }
     return item;
   });
-  const seen = /* @__PURE__ */ new Set();
+  const seen = new Set;
   for (const item of evalSet) {
     if (seen.has(item.query))
       throw new Error(`duplicate query in eval set: ${item.query}`);
@@ -862,12 +847,11 @@ async function main() {
     return;
   }
   const harness = selectHarness(values.harness);
-  if (!values["skill-path"]) throw new Error("--skill-path is required");
-  if (!values["eval-set"]) throw new Error("--eval-set is required");
-  const originalContent = await readFile(
-    join2(values["skill-path"], "SKILL.md"),
-    "utf8"
-  );
+  if (!values["skill-path"])
+    throw new Error("--skill-path is required");
+  if (!values["eval-set"])
+    throw new Error("--eval-set is required");
+  const originalContent = await readFile(join2(values["skill-path"], "SKILL.md"), "utf8");
   const parsed = parseSkillMd(originalContent);
   const description = values.description ?? parsed.description;
   const skillContent = values.description ? replaceDescription(parsed.content, description) : parsed.content;
@@ -877,28 +861,10 @@ async function main() {
     skillName: parsed.name,
     skillContent,
     description,
-    runsPerQuery: parseNumericOption(
-      "runs-per-query",
-      values["runs-per-query"],
-      DEFAULTS.runsPerQuery,
-      true
-    ),
-    numWorkers: parseNumericOption(
-      "num-workers",
-      values["num-workers"],
-      DEFAULTS.numWorkers,
-      true
-    ),
-    timeout: parseNumericOption(
-      "timeout",
-      values.timeout,
-      harness.defaultTimeout
-    ),
-    triggerThreshold: parseNumericOption(
-      "trigger-threshold",
-      values["trigger-threshold"],
-      DEFAULTS.triggerThreshold
-    ),
+    runsPerQuery: parseNumericOption("runs-per-query", values["runs-per-query"], DEFAULTS.runsPerQuery, true),
+    numWorkers: parseNumericOption("num-workers", values["num-workers"], DEFAULTS.numWorkers, true),
+    timeout: parseNumericOption("timeout", values.timeout, harness.defaultTimeout),
+    triggerThreshold: parseNumericOption("trigger-threshold", values["trigger-threshold"], DEFAULTS.triggerThreshold),
     model: values.model,
     verbose: values.verbose
   });
@@ -912,7 +878,8 @@ async function main() {
 }
 function isDirectRun(expected) {
   const entry = process.argv[1];
-  if (!entry) return false;
+  if (!entry)
+    return false;
   return basename(entry, extname(entry)) === expected;
 }
 if (isDirectRun("run-trigger-eval")) {

@@ -1,3 +1,4 @@
+import { describe, expect, it } from "bun:test"
 import {
   existsSync,
   mkdtempSync,
@@ -7,7 +8,6 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
-import { describe, expect, it } from "vitest"
 import { readJsonl } from "../records.js"
 
 const openFds = (): number => readdirSync("/proc/self/fd").length

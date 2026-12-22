@@ -1,7 +1,7 @@
 ---
 name: orchestration
 description: 調査・設計・実装を自分で進めるオーケストレーターが、レビュー・作業の分担・行き詰まりの 3 つの場面でだけサブエージェントへ委譲し、委譲先を委譲先決定スクリプトに選ばせるための規律。`AMATSUKA_AGENT_ENABLE_ORCHESTRATION` が有効なとき、SessionStart の注入文で指示された場合、またはユーザーが明示的に指定した場合に、セッションの最初の実務タスク(設計・実装・調査・デバッグなど一手で終わらない作業)へ着手する前に必ず読む。
-allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/pick-delegate.mjs" *)
+allowed-tools: Bash(better-agentics-run pick-delegate.mjs *), PowerShell(better-agentics-run pick-delegate.mjs *), Write(/${CLAUDE_PLUGIN_DATA}/tmp/**)
 ---
 
 # オーケストレーターの規律
@@ -31,12 +31,14 @@ allowed-tools: Bash(node "${CLAUDE_PLUGIN_ROOT}/scripts/pick-delegate.mjs" *)
 
 ## pick-delegate の呼び出し
 
-標準入力で JSON を渡す。出力は JSON の 1 行で、終了コードは常に 0 である。次は例示であり、値は実際の内容に置き換える。
+JSON を `${CLAUDE_PLUGIN_DATA}/tmp/<名前>.json` に書き、`--input` でそのパスを渡す。`<名前>` は呼び出しごとに別の名前にする(`reason` と連番など)。同じ名前を再利用すると、Write が既存ファイルの上書きを拒み、並列の呼び出しでは別の入力を上書きする。パスに空白があれば一重引用符で囲む。不要になった古い一時ファイルは、書く前に削除する。出力は JSON の 1 行で、終了コードは常に 0 である。次は例示であり、値は実際の内容に置き換える。
+
+```json
+{"reason": "design-plan-review", "task": {"summary": "Review the design doc for the cache layer", "artifacts": ["docs/design/cache.md"]}, "parentModel": "opus", "lang": "ja"}
+```
 
 ```bash
-node "${CLAUDE_PLUGIN_ROOT}/scripts/pick-delegate.mjs" --dir "$PWD" <<'EOF'
-{"reason": "design-plan-review", "task": {"summary": "Review the design doc for the cache layer", "artifacts": ["docs/design/cache.md"]}, "parentModel": "opus", "lang": "ja"}
-EOF
+better-agentics-run pick-delegate.mjs --input ${CLAUDE_PLUGIN_DATA}/tmp/<名前>.json
 ```
 
 | reason | 入力 |
@@ -184,7 +186,7 @@ EOF
    - ローカルの起点がリモートより進んでいれば、worktree から外れるコミットがあることを報告に書く。
 2. `git worktree add --no-track -b <ブランチ> <パス> origin/<起点>` で、単位ごとの worktree を作る。
    - この作業の中で同じ単位のために作ったブランチと worktree が既にあれば、それを使う。
-   - 置き場はプロジェクトの指示に従い、定めが無ければメインの作業ツリーの `.claude/worktrees/<ブランチ名の / を - にした名前>` にする。置き場が git に無視されていなければ、`$(git rev-parse --path-format=absolute --git-common-dir)/info/exclude` に追加する。
+   - 置き場はプロジェクトの指示に従い、定めが無ければメインの作業ツリーの `.claude/worktrees/<ブランチ名の / を - にした名前>` にする。置き場が git に無視されていなければ、`git rev-parse --path-format=absolute --git-common-dir` が返すパスの `info/exclude` に追加する。
    - Agent ツールの `isolation: "worktree"` は使わない。
 3. 委譲先への依頼文に次を書く。
    - worktree の絶対パスとブランチ名。書き込み範囲はその worktree の中に限る。
@@ -194,7 +196,7 @@ EOF
    - 作業として、コミット・push・draft の PR の作成まで行う。push は `git push -u origin <ブランチ>` のように push 先を明示し、PR の base は起点のブランチにする。
 4. 自分が受け持つ単位も、手順 3 の項目どおりに進める。
    - ファイルは絶対パスで書き、git は `git -C <worktree のパス>` で操作する。git 以外のコマンドは、worktree へ `cd` して実行してよい。
-   - `cd` している間も、`pick-delegate` の `--dir` と、メインの作業ツリーでの操作には、メインの作業ツリーの絶対パスを使う。
+   - `cd` している間は、`pick-delegate` に `--dir <メインの作業ツリーの絶対パス>` を渡し、メインの作業ツリーでの操作にも同じ絶対パスを使う。パスに空白があれば一重引用符で囲む。メインの作業ツリーにいるときは `--dir` を省く。
    - 自分の単位を終えたら、メインの作業ツリーへ `cd` で戻る。
 5. 全員が戻ったら、PR ごとに「review」のセクションに従ってレビューを委譲し、指摘の採否を決める。
    - レビュアーには、差分を取るコマンドとして `git -C <worktree のパス> diff origin/<起点>...HEAD` を渡す。

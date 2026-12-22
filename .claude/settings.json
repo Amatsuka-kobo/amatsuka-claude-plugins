@@ -1,7 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "env": {
-    "CLAUDE_CODE_AUTO_MODE_MODEL": "claude-sonnet-5-5",
+    "CLAUDE_CODE_AUTO_MODE_MODEL": "claude-sonnet-5-6",
     "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": "0",
     "CLAUDE_CODE_THRIFTY_SONIC": "false",
     "GENSHIJIN_DEFAULT_MODE": "normal",
@@ -75,12 +75,6 @@
       "Bash(git switch *)",
       "Bash(git checkout *)",
       "Bash(git push *)",
-      "Bash(pnpm install*)",
-      "Bash(pnpm run build)",
-      "Bash(pnpm run test)",
-      "Bash(pnpm run lint)",
-      "Bash(pnpm run typecheck)",
-      "Bash(pnpm dlx *)",
       "Bash(mkdir -p *)",
       "Bash(rm /tmp/**/*)",
       "EnterWorktree(*/.claude/worktrees/*)",

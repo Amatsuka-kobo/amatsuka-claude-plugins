@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "bun:test"
 import { parseDocument } from "../document"
 import { decodeRecord, encodeRecord, textHash } from "../hash"
 import { classify, compare, merge } from "../regenerate"

@@ -1,7 +1,7 @@
+import { afterEach, expect, test, vi } from "bun:test"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { afterEach, expect, test, vi } from "vitest"
 import {
   isIneffective,
   loadStats,
@@ -133,11 +133,12 @@ test("個別 entry の型不正はその entry だけ初期値にし、他 entry
   )
 })
 
+// bun test は [] を引数0個に展開して distill を完了コールバックと取り違えるので、各要素を配列で包む
 test.each([
-  null,
-  [],
-  { last_nag_digest: "A".repeat(64) },
-  { last_nag_digest: "short" }
+  [null],
+  [[]],
+  [{ last_nag_digest: "A".repeat(64) }],
+  [{ last_nag_digest: "short" }]
 ])("不正な distill %j は distill だけ初期値にする", (distill) => {
   const dir = project()
   writeRaw(

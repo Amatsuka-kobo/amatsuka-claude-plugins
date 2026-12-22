@@ -1,5 +1,5 @@
+import { expect, test } from "bun:test"
 import path from "node:path"
-import { expect, test } from "vitest"
 import { loadConfig } from "../../../metatron/src/lib/config.js"
 import { readDomains, resolveDocPaths } from "../hooks/lib.js"
 import {

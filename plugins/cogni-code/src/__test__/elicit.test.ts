@@ -1,3 +1,4 @@
+import { expect, test } from "bun:test"
 import { Client } from "@modelcontextprotocol/sdk/client/index.js"
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js"
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
@@ -5,7 +6,6 @@ import {
   ElicitRequestSchema,
   McpError
 } from "@modelcontextprotocol/sdk/types.js"
-import { expect, test } from "vitest"
 import {
   APPROVAL_SCHEMA,
   APPROVAL_TIMEOUT_MS,

@@ -1,5 +1,5 @@
+import { afterEach, describe, expect, it, vi } from "bun:test"
 import { readFileSync } from "node:fs"
-import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   createJevCall,
   describeJevError,
@@ -42,9 +42,13 @@ const request: JevRequest = {
   questions: { decision: { type: "noul", instructions: "Is it true?" } }
 }
 
+// vi.stubEnv・vi.unstubAllEnvs は bun test に無いため、元の値を取って戻す。
+const originalLogLevel = process.env.JEVRIEL_LOG_LEVEL
+
 afterEach(() => {
   vi.restoreAllMocks()
-  vi.unstubAllEnvs()
+  if (originalLogLevel === undefined) delete process.env.JEVRIEL_LOG_LEVEL
+  else process.env.JEVRIEL_LOG_LEVEL = originalLogLevel
 })
 
 describe("hasApiKey", () => {
@@ -57,7 +61,7 @@ describe("hasApiKey", () => {
 
 describe("createJevCall", () => {
   it("logs the usage-to-estimate ratio to stderr at debug level, not stdout", async () => {
-    vi.stubEnv("JEVRIEL_LOG_LEVEL", "debug")
+    process.env.JEVRIEL_LOG_LEVEL = "debug"
     const stderr = vi.spyOn(process.stderr, "write")
     const stdout = vi.spyOn(process.stdout, "write")
     const fakeFetch = vi.fn(async () => jsonResponse(normalFixture))

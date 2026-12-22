@@ -74,6 +74,12 @@ function avoidRules(discipline: string): Rule[] {
   return rules
 }
 
+// 英小文字を大文字と小文字のどちらにも当たる文字クラスにする。
+// 修飾子のグループ (?i:…) は Node.js 22 の V8 が対応していないので使わない
+function anyCase(pattern: string): string {
+  return pattern.replace(/[a-z]/g, (c) => `[${c}${c.toUpperCase()}]`)
+}
+
 // 慣用の語は違反にしない。before は語の直前、after は語の直後に置く先読み・後読み。
 // note は、形で区別できない正当な使い方を助言の末尾に添える
 const LITERAL_EXCEPTIONS: Record<
@@ -94,8 +100,7 @@ const LITERAL_EXCEPTIONS: Record<
     // GitHub・GitLab などの Issue と区別できる語が同じ文の少し前にあるときだけ拾う。
     // Jira・Backlog など課題を正式な呼び名にするサービスが同じ文の前後にあるときと、
     // 英字の語の一部(SMR・PRD)・自己PR・約束の意味のコミットは拾わない
-    before:
-      "(?<!(?:Jira|Backlog|Redmine|チケット)(?:(?![。\\n]).){0,40})(?<=(?:(?<![A-Za-z])(?i:github|gitlab|gitea|bitbucket|pull requests?|merge requests?)(?![A-Za-z])|(?<![A-Za-z]|自己)(?:PRs?|MRs?)(?![A-Za-z])|プルリク|マージリクエスト|リポジトリ|ブランチ|コミット(?!メント|す|し|さ|で))(?:(?![。\\n]).){0,20})",
+    before: `(?<!(?:Jira|Backlog|Redmine|チケット)(?:(?![。\\n]).){0,40})(?<=(?:(?<![A-Za-z])(?:${anyCase("github|gitlab|gitea|bitbucket|pull requests?|merge requests?")})(?![A-Za-z])|(?<![A-Za-z]|自己)(?:PRs?|MRs?)(?![A-Za-z])|プルリク|マージリクエスト|リポジトリ|ブランチ|コミット(?!メント|す|し|さ|で))(?:(?![。\\n]).){0,20})`,
     after: "(?!(?:(?![。\\n]).)*(?:Jira|Backlog|Redmine|チケット))",
     note: "Jira・Backlog の課題や、問題点を指す「課題」なら、そのまま残す"
   },

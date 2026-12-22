@@ -363,6 +363,21 @@ function withPath(value: string): NodeJS.ProcessEnv {
 // git 未インストール(ENOENT)・git 管理外(exit 128)・タイムアウト・その他の非 0 終了は、
 // 原因を区別せず「無かった」として扱い、例外を外へ投げない。
 export function gitToplevel(cwd: string): string | null {
+  return gitRevParse(cwd, ["--show-toplevel"])
+}
+
+// linked worktree の中でも、主の作業ツリーのルートを返す(`--git-common-dir` の親)。
+// 共有の git ディレクトリが `.git` でない(bare など)ときと、git が無いときは null を返す
+export function gitMainToplevel(cwd: string): string | null {
+  // --path-format=absolute は git 2.31 から。古い git でも動くよう、相対の値を cwd から解く
+  const out = gitRevParse(cwd, ["--git-common-dir"])
+  const common = out ? path.resolve(cwd, out) : null
+  return common && path.basename(common) === ".git"
+    ? path.dirname(common)
+    : null
+}
+
+function gitRevParse(cwd: string, args: string[]): string | null {
   // git を探す PATH は、自分で絶対パスの要素だけに絞る。空の PATH を Node は「git なし」と扱うが、
   // Bun は既定の PATH で git を起動する。空の要素と相対の要素は cwd の git を起動し得るので外す
   const gitPath = (process.env[pathKey()] ?? "")
@@ -371,7 +386,7 @@ export function gitToplevel(cwd: string): string | null {
     .join(path.delimiter)
   if (gitPath === "") return null
   try {
-    const res = spawnSync("git", ["rev-parse", "--show-toplevel"], {
+    const res = spawnSync("git", ["rev-parse", ...args], {
       cwd,
       env: withPath(gitPath),
       encoding: "utf8",
@@ -381,7 +396,8 @@ export function gitToplevel(cwd: string): string | null {
     if (res.status !== 0) return null
     const out = res.stdout?.trim()
     if (!out) return null
-    return path.resolve(out)
+    // --git-common-dir などは、起動した cwd からの相対パスで返ることがある
+    return path.resolve(cwd, out)
   } catch {
     return null
   }

@@ -1,6 +1,7 @@
 ---
 name: nfr-checklist
 description: ユーザーが非機能要件(NFR)の整理・チェックリスト作成を依頼したときに必ず使用するスキル。観点カタログ(性能・可用性・セキュリティなど 8 分類)に沿ってユーザーとのブレインストーミングで要否と目標値を埋め、Markdown のチェックリストとして docs/design/nfr/ に生成する。明示的な依頼があったときのみ使い、自律的には発動しない。
+allowed-tools: Bash(basic-design-run check-drive-config.mjs *), PowerShell(basic-design-run check-drive-config.mjs *)
 ---
 
 # NFR Checklist — 非機能要件チェックリストの作成

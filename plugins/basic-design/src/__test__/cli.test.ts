@@ -1,10 +1,10 @@
+import { expect, test } from "bun:test"
 import { execFile } from "node:child_process"
 import { access, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
-import { expect, test } from "vitest"
 
 const execFileAsync = promisify(execFile)
 const BUNDLED_CLI = fileURLToPath(
@@ -99,7 +99,7 @@ test("usage failure", async () => {
   expect(expectOneJsonLine(result)).toEqual({
     ok: false,
     errors: [
-      "usage: node design-gen.mjs <spec.json> --format <drawio|html|both> [--out-dir <dir>]"
+      "usage: basic-design-run design-gen.mjs <spec.json> --format <drawio|html|both> [--out-dir <dir>]"
     ]
   })
 })
@@ -210,7 +210,10 @@ test("out-dir writes outputs there and creates it", async () => {
       path.join(outDir, "sample.html")
     ]
   })
-  expect(await readdir(outDir)).toEqual(["sample.drawio", "sample.html"])
+  expect((await readdir(outDir)).sort()).toEqual([
+    "sample.drawio",
+    "sample.html"
+  ])
 })
 
 test("out-dir before spec", async () => {

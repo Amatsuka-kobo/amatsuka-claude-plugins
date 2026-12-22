@@ -139,21 +139,18 @@ function expireAntibodies(projectDir: string, now: Date): string[] {
 
 function buildReason(
   projectDir: string,
-  pluginRoot: string,
   unresolvedRecurrenceCount: number,
   undistilledCount: number
 ): string {
-  const listScript = path.join(pluginRoot, "scripts", "list-antibodies.mjs")
-  const updateScript = path.join(pluginRoot, "scripts", "update-antibody.mjs")
   return [
     "Raphael に未蒸留の infection record が蓄積しています。感染内容や secret をこのメッセージへ展開せず、蒸留を専用サブエージェントへ委譲してください。",
     'Agent ツールで subagent_type "raphael:antibody-synthesizer" を起動してください。',
     `対象 project: ${projectDir}`,
     `未解決の失敗の種類数: ${unresolvedRecurrenceCount}`,
     `未蒸留 infection 件数: ${undistilledCount}`,
-    "抗体の確認と更新には次の絶対 plugin path を使用するよう指示してください。",
-    `- node "${listScript}" --json --include-body`,
-    `- node "${updateScript}"`,
+    "抗体の確認と更新には次のコマンドを使用するよう指示してください。",
+    "- raphael-run list-antibodies.mjs --json --include-body",
+    "- raphael-run update-antibody.mjs",
     "注入後の成功フィードバックは synthesizer が state.injected と現在の session infections を読んで判断し、この hook では判断しません。"
   ].join("\n")
 }
@@ -176,12 +173,8 @@ function run(): void {
     const stats = loadStats(projectDir)
     if (stats.distill.last_nag_digest === digest) return
 
-    const pluginRoot = path.resolve(
-      process.env.CLAUDE_PLUGIN_ROOT || "<raphael plugin root>"
-    )
     const reason = buildReason(
       projectDir,
-      pluginRoot,
       unresolvedRecurrenceKeys.length,
       undistilledIds.length
     )
@@ -218,5 +211,16 @@ function codePointCompare(left: string, right: string): number {
   return leftPoints.length - rightPoints.length
 }
 
-if (path.resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url))
-  run()
+/** シンボリックリンク経由の起動でも、実行環境によらず同じ入口判定にするため realpath で比べる */
+function isEntrypoint(): boolean {
+  try {
+    return (
+      fs.realpathSync(process.argv[1] ?? "") ===
+      fs.realpathSync(fileURLToPath(import.meta.url))
+    )
+  } catch {
+    return false
+  }
+}
+
+if (isEntrypoint()) run()

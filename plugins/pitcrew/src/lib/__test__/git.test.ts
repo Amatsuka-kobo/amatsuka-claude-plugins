@@ -1,8 +1,8 @@
+import { expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { expect, test } from "vitest"
 import {
   baselineTree,
   diffBetween,
@@ -113,5 +113,24 @@ test("baselineTree は HEAD の tree を返し、コミットゼロなら空 tre
     const headTree = baselineTree(dir)
     expect(headTree).toBeTruthy()
     expect(headTree).not.toBe(empty)
+  })
+})
+
+test("PATH が空か相対パスだけなら git を起動せず、snapshotWorktree は null を返す", () => {
+  withRepo((dir) => {
+    const key =
+      Object.keys(process.env).find((k) => k.toUpperCase() === "PATH") ?? "PATH"
+    const saved = process.env[key]
+    try {
+      // Bun は PATH が空だと既定の PATH で git を探すので、空と相対パスのどちらでも null になることを見る
+      for (const value of ["", `bin${path.delimiter}.`]) {
+        process.env[key] = value
+        expect(snapshotWorktree(dir)).toBeNull()
+        expect(headCommit(dir)).toBeNull()
+      }
+    } finally {
+      if (saved === undefined) delete process.env[key]
+      else process.env[key] = saved
+    }
   })
 })

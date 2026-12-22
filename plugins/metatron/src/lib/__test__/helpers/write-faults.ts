@@ -1,6 +1,6 @@
+import { vi } from "bun:test"
 import fs from "node:fs"
 import path from "node:path"
-import { vi } from "vitest"
 
 type WriteFileArgs = Parameters<typeof fs.writeFileSync>
 

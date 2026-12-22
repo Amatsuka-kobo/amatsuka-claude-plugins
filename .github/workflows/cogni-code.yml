@@ -1,82 +1,24 @@
-# cogni-code のテストを、Linux・Windows・macOS で実行する。
-# cogni-code は、プロセスの起動と停止、ファイルの読み取り、パスの照合で OS に頼る。
-# ほかのプラグインの変更では実行しない。マージの必須の検査にもしない。
-# パスの指定で飛ばされた検査は Pending のままになり、必須にすると関係ない PR を止める。
+# cogni-code の検査。手順は plugin-ci.yml にある
 name: cogni-code
 
 on:
   pull_request:
     paths:
       - "plugins/cogni-code/**"
-      - ".github/workflows/cogni-code.yml"
+      # lint・型検査・テスト・ビルドの設定とツールのバージョン
+      - "package.json"
+      - "bun.lock"
+      - "bunfig.toml"
+      - "test-preload.ts"
+      - "tsconfig.json"
+      - "tsconfig.build.json"
+      - "biome.json"
       - "mise.toml"
-  # ルートの設定や Node.js のバージョンを変えたときに、手で実行する。既定のブランチに入ってから使える
-  workflow_dispatch:
-
-permissions:
-  contents: read
-
-concurrency:
-  group: cogni-code-${{ github.ref }}
-  cancel-in-progress: true
+      - ".github/workflows/plugin-ci.yml"
+      - ".github/workflows/cogni-code.yml"
 
 jobs:
-  test:
-    name: test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    # 止まらない言語サーバーのプロセスを待ち続けない
-    timeout-minutes: 20
-    strategy:
-      # 1つの OS で落ちても、ほかの OS の結果を取る
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    defaults:
-      run:
-        shell: bash
-    steps:
-      # Windows でも、改行を LF のまま取り出す。テストの固定データの改行を変えない
-      - run: git config --global core.autocrlf false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # テストを実行するだけで、push しない。トークンを残さない
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: mise.toml
-      # pnpm のバージョンは、mise.toml の値を使う。mise.toml の書き方が変わって読めなければ、ここで失敗する
-      - run: |
-          version="$(sed -n 's/^pnpm = "\(.*\)"$/\1/p' mise.toml)"
-          test -n "$version"
-          npm install --global "pnpm@$version"
-      # bun・deno・zig のバージョンは、mise.toml の値を使う。zig は bin/cogni-code-mcp.exe をソースから作り直して照合する
-      - id: versions
-        run: |
-          for tool in bun deno zig; do
-            v="$(sed -n "s/^$tool = \"\(.*\)\"$/\1/p" mise.toml)"
-            test -n "$v"
-            echo "$tool=$v" >> "$GITHUB_OUTPUT"
-          done
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: ${{ steps.versions.outputs.bun }}
-      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
-        with:
-          deno-version: ${{ steps.versions.outputs.deno }}
-      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
-        with:
-          version: ${{ steps.versions.outputs.zig }}
-      - run: pnpm install --frozen-lockfile
-      # 3つの実行環境と zig が揃っていなければ、ランチャーと .exe のテストを失敗させる
-      - run: pnpm vitest run plugins/cogni-code
-        env:
-          LAUNCHERS_REQUIRE_ALL_RUNTIMES: "1"
-      # Claude Code の本体は Bun で動く。Windows で、Git Bash を PATH から外し、Bun の spawn から拡張子の無いパスで .exe が起動することを確かめる
-      - if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -notmatch '\\Git\\' }) -join ';'
-          if (Get-Command sh -ErrorAction SilentlyContinue) { throw "sh is still in PATH" }
-          bun test --isolate --timeout=20000 plugins/cogni-code/src/__test__/mcp-launcher.start.test.ts
-        env:
-          LAUNCHERS_REQUIRE_ALL_RUNTIMES: "1"
+  check:
+    uses: ./.github/workflows/plugin-ci.yml
+    with:
+      plugin: cogni-code

@@ -192,7 +192,7 @@ function architectureReason(
   config: ResolvedConfig,
   cli: string
 ): string {
-  const cliLine = `CLI の絶対パスと入力の書式: node ${cli} get config`
+  const cliLine = `CLI の入力の書式: metatron-run metatron.mjs get config(metatron-run が見つからないときは node "${cli}" get config)`
   // paths.architecture に挙げたフォルダごとの文書は、CLI の --architecture で対象にする。
   if (hit !== config.architectureRelative) {
     // 単一引用符で囲む。設定の値に $( ) があっても、写したコマンド行でシェルが展開しない。

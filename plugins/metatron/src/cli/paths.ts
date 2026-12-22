@@ -2,7 +2,7 @@
 //
 // 拒否メッセージ・注入の案内・stage の `next` は「AI が metatron のインストール先を
 // 知らなくても呼べる」形でなければならない(設計書 §7-5)。そのため案内に載せる
-// コマンドは常に絶対パスで組み立てる。
+// コマンドは、パスを含まないランチャーの名前で組み立てる。
 
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -22,9 +22,12 @@ export function metatronCliPath(): string {
   return path.join(pluginRoot, "scripts", "metatron.mjs")
 }
 
-/** 案内に載せるコマンド行。`node <絶対パス> <引数>` の形で統一する。 */
+/** CLI の起動コマンドの前置き。bin/ のランチャーが実行環境を選ぶ。 */
+export const CLI_COMMAND = "metatron-run metatron.mjs"
+
+/** 案内に載せるコマンド行。`metatron-run metatron.mjs <引数>` の形で統一する。 */
 export function commandLine(args: string): string {
-  return `node ${metatronCliPath()} ${args}`
+  return `${CLI_COMMAND} ${args}`
 }
 
 /**
@@ -42,7 +45,7 @@ export const INPUT_SCHEMAS = {
 } as const
 
 export const USAGE_LINES: readonly string[] = [
-  "usage: node <plugin-root>/scripts/metatron.mjs <subcommand> [options]",
+  `usage: ${CLI_COMMAND} <subcommand> [options]`,
   "",
   "読み取り(常に exit 0):",
   "  get config",

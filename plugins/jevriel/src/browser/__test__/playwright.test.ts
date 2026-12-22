@@ -1,9 +1,9 @@
+import { afterEach, describe, expect, it, vi } from "bun:test"
 import { existsSync } from "node:fs"
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   BrowserLaunchError,
   defaultCacheDir,
@@ -16,6 +16,7 @@ import {
   runBrowserSetup,
   type SpawnFn
 } from "../playwright.js"
+import { waitFor } from "./helpers/wait.js"
 
 const tempDirs: string[] = []
 
@@ -365,7 +366,7 @@ describe("runBrowserSetup", () => {
       ...setupDeps(cacheDir, spawn),
       onProgress: vi.fn()
     })
-    await vi.waitFor(() => expect(spawn).toHaveBeenCalledOnce())
+    await waitFor(() => expect(spawn).toHaveBeenCalledOnce())
     const second = runBrowserSetup({
       ...setupDeps(cacheDir, spawn),
       onProgress: vi.fn()

@@ -1,0 +1,24 @@
+# raziel の検査。手順は plugin-ci.yml にある
+name: raziel
+
+on:
+  pull_request:
+    paths:
+      - "plugins/raziel/**"
+      # lint・型検査・テスト・ビルドの設定とツールのバージョン
+      - "package.json"
+      - "bun.lock"
+      - "bunfig.toml"
+      - "test-preload.ts"
+      - "tsconfig.json"
+      - "tsconfig.build.json"
+      - "biome.json"
+      - "mise.toml"
+      - ".github/workflows/plugin-ci.yml"
+      - ".github/workflows/raziel.yml"
+
+jobs:
+  check:
+    uses: ./.github/workflows/plugin-ci.yml
+    with:
+      plugin: raziel

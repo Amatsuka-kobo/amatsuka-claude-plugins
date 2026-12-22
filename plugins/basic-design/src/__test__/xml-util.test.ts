@@ -1,4 +1,4 @@
-import { expect, test } from "vitest"
+import { expect, test } from "bun:test"
 import { escapeXml } from "../xml-util.js"
 
 test("escapeXml: XML 特殊文字 5 種をすべてエスケープする", () => {

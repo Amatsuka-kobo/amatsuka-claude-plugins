@@ -1,7 +1,7 @@
+import { expect, test } from "bun:test"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { expect, test } from "vitest"
 import { handleRequest } from "../http-handler.js"
 import { questionsDir, tourDir } from "../paths.js"
 import { answerPath, writeTour } from "../tour-store.js"
@@ -250,7 +250,9 @@ test("POST /api/questions は質問ファイルを生成する", () => {
 
     expect(result.status).toBe(200)
     const response = parseBody(result) as { ok: boolean; name: string }
-    expect(response).toMatchObject({ ok: true, name: expect.any(String) })
+    // Bun の toMatchObject は非対称マッチャで response.name を書き換えるので、別々に確かめる
+    expect(response.ok).toBe(true)
+    expect(typeof response.name).toBe("string")
     const raw = fs.readFileSync(
       path.join(questionsDir(projectDir), response.name),
       "utf8"

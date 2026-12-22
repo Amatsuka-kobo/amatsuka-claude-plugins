@@ -8,7 +8,8 @@ jevriel は判断系、ブラウザ系、API 系の 11 ツールと、判断結�
 
 ## 2. 要件
 
-- Node.js 22 以上
+- Node.js 22 以上・Bun・Deno 2.9 以上のどれか。環境変数 `AMATSUKA_JS_RUNTIME` に `node`・`bun`・`deno` のどれかを書いて選びます。未設定なら Node.js を使い、それ以外の値では MCP サーバーを起動しません。選んだ実行環境は、エージェントを起動するプロセスの PATH に入れてください。Windows では `.exe` で入れてください(公式のインストーラーか、mise の既定の形)。npm で入れた `.cmd` のシムは使えません。mise で入れたときは、mise を有効にしたシェルから Claude Code を起動してください。
+- `browser_setup` は `npm` と `npx` を使うので、Node.js が PATH に必要です。Bun と Deno だけの環境では使えません。
 - Jev を呼び出すには TypeSafe AI のアカウントと API キー
 - ブラウザ系ツールの利用には Playwright 1.63 以上。`browser_setup` を使う場合、API キーは不要
 
@@ -41,7 +42,10 @@ Codex CLI・Grok Build・Antigravity からも、同じ11のツールと `judgin
 | Codex CLI | サンドボックスの作業ディレクトリ |
 | Grok Build | Grok Build を起動したディレクトリ |
 
-- Codex CLI では、設定ディレクトリが `~/.codex` のときだけ起動します。`CODEX_HOME` で別の場所にしていると、MCP サーバーは起動しません。
+- Codex CLI は、`.codex-plugin/` の宣言から MCP サーバーを起動します。`CODEX_HOME` を変えていても起動します。
+- MCP サーバーは、`bin/jevriel-mcp` のランチャーから起動します。Unix ではこの sh のスクリプトが、Windows では同じ場所の `jevriel-mcp.exe` が動きます。
+- Windows で、環境変数 `PATHEXT` に空の要素があると、拡張子の無い sh のランチャーが選ばれ、Git Bash が無ければ MCP サーバーが起動しません。
+- PATH の `node.exe` が Volta などの `.cmd` を通るシムだと、シムの中で cmd.exe を通ります。ネットワーク上のプロジェクトではカレントディレクトリが変わり、インストール先のパスに `%`・`&`・`^` を含むと起動しません。
 - Codex CLI は、このプラグインのツールの呼び出しに承認を求めます。ヘッドレス実行(`codex exec`)では承認できないので、対話の画面で使います。
 - Antigravity のヘッドレス実行(`agy -p`)は、MCP のツールの呼び出しを許可の設定なしでは通しません。
 - `judging` スキルがツールを確認なしで呼べるのは、Claude Code だけです。ほかのハーネスでは、ハーネスの許可の設定に従います。

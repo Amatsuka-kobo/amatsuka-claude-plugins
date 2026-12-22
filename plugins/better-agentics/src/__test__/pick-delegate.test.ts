@@ -1,8 +1,8 @@
+import { afterEach, beforeEach, describe, expect, it } from "bun:test"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { definition, environment, place } from "../hooks/__test__/helpers/hook"
 import { runTs } from "../testing/run-ts"
 
@@ -36,6 +36,49 @@ describe("pick-delegate", () => {
       ok: true,
       reason: "stuck",
       agents: [{ role: "escalation", mode: "custom", agentType: "lead" }]
+    })
+  })
+
+  it("--input のファイルから JSON を読む", () => {
+    place(project, "lead", definition("lead", "escalation"))
+    const file = path.join(project, "input.json")
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ reason: "stuck", task: { summary: "x" } })
+    )
+    const output = runTs(SCRIPT, ["--dir", project, "--input", file], {
+      input: "",
+      env: environment({}),
+      encoding: "utf8"
+    })
+    expect(JSON.parse(output)).toMatchObject({
+      ok: true,
+      agents: [{ agentType: "lead" }]
+    })
+  })
+
+  it("--input のファイルが無ければ ok: false を返す", () => {
+    const output = runTs(
+      SCRIPT,
+      ["--dir", project, "--input", path.join(project, "none.json")],
+      { input: "", env: environment({}), encoding: "utf8" }
+    )
+    expect(JSON.parse(output)).toMatchObject({
+      ok: false,
+      error: "invalid-input"
+    })
+  })
+
+  it("--input に値が無ければ invalid-input を返す", () => {
+    const output = runTs(SCRIPT, ["--dir", project, "--input"], {
+      input: "",
+      env: environment({}),
+      encoding: "utf8"
+    })
+    expect(JSON.parse(output)).toEqual({
+      ok: false,
+      error: "invalid-input",
+      message: "--input: is required"
     })
   })
 

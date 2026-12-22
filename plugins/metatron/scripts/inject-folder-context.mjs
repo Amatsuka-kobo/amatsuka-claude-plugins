@@ -24,12 +24,14 @@ function readRealFile(real) {
   try {
     fd = fs.openSync(real, O_RDONLY | (O_NOFOLLOW ?? 0) | (O_NONBLOCK ?? 0));
   } catch (error) {
-    if (error.code === "ELOOP") return null;
+    if (error.code === "ELOOP")
+      return null;
     throw error;
   }
   try {
     const opened = fs.fstatSync(fd, { bigint: true });
-    if (!opened.isFile() || !isOpenedAt(real, fd, opened)) return null;
+    if (!opened.isFile() || !isOpenedAt(real, fd, opened))
+      return null;
     return fs.readFileSync(fd);
   } finally {
     fs.closeSync(fd);
@@ -38,8 +40,7 @@ function readRealFile(real) {
 function isOpenedAt(real, fd, opened) {
   try {
     const now = fs.statSync(real, { bigint: true });
-    return now.dev === opened.dev && now.ino === opened.ino && fs.realpathSync(real) === real && // 上の2つは別々の時点のパスを見る。間で親のディレクトリを戻されると両方を通る。
-    (process.platform !== "linux" || fs.readlinkSync(`/proc/self/fd/${fd}`) === real);
+    return now.dev === opened.dev && now.ino === opened.ino && fs.realpathSync(real) === real && (process.platform !== "linux" || fs.readlinkSync(`/proc/self/fd/${fd}`) === real);
   } catch {
     return false;
   }
@@ -58,7 +59,8 @@ function resolveLoose(p) {
   let links = 0;
   while (pending.length > 0) {
     const segment = pending.pop();
-    if (segment === "" || segment === ".") continue;
+    if (segment === "" || segment === ".")
+      continue;
     if (segment === "..") {
       if (missing) {
         throw errno("ENOENT", `no such directory before '..', '${resolved}'`);
@@ -89,9 +91,11 @@ function resolveLoose(p) {
     }
     const link = fs.readlinkSync(next);
     const linkRoot = path.parse(link).root;
-    if (linkRoot !== "") resolved = path.resolve(linkRoot);
+    if (linkRoot !== "")
+      resolved = path.resolve(linkRoot);
     const parts = link.slice(linkRoot.length).split(LINK_SEPARATOR);
-    for (let k = parts.length - 1; k >= 0; k--) pending.push(parts[k]);
+    for (let k = parts.length - 1;k >= 0; k--)
+      pending.push(parts[k]);
   }
   return resolved;
 }
@@ -104,7 +108,7 @@ function pathInside(p, root) {
   }
 }
 function outsideRootWarning(relative) {
-  return `${relative} \u306E\u5B9F\u4F53\u304C\u3001metatron.config.json \u306E\u3042\u308B\u30D5\u30A9\u30EB\u30C0\u306E\u4E2D\u306E\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306F\u306A\u3044\u305F\u3081\u3001\u6CE8\u5165\u3057\u307E\u305B\u3093\u3002\u305D\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u3092\u6307\u3059\u30B7\u30F3\u30DC\u30EA\u30C3\u30AF\u30EA\u30F3\u30AF\u306B\u306A\u3063\u3066\u3044\u306A\u3044\u304B\u78BA\u304B\u3081\u3066\u304F\u3060\u3055\u3044\u3002`;
+  return `${relative} の実体が、metatron.config.json のあるフォルダの中の通常のファイルではないため、注入しません。そのフォルダの外を指すシンボリックリンクになっていないか確かめてください。`;
 }
 
 // src/lib/config.ts
@@ -136,17 +140,28 @@ function existsGit(dir) {
     return false;
   }
 }
+function gitSpawnEnv(base = process.env) {
+  const key = Object.keys(base).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
+  const gitPath = (base[key] ?? "").split(path2.delimiter).filter((e) => path2.isAbsolute(e)).join(path2.delimiter);
+  return gitPath === "" ? null : { ...base, [key]: gitPath };
+}
 function gitToplevel(cwd) {
+  const env = gitSpawnEnv();
+  if (env === null)
+    return null;
   try {
     const res = spawnSync("git", ["rev-parse", "--show-toplevel"], {
       cwd,
+      env,
       encoding: "utf8",
-      timeout: 5e3,
+      timeout: 5000,
       windowsHide: true
     });
-    if (res.status !== 0) return null;
+    if (res.status !== 0)
+      return null;
     const out = res.stdout?.trim();
-    if (!out) return null;
+    if (!out)
+      return null;
     return path2.resolve(out);
   } catch {
     return null;
@@ -154,17 +169,22 @@ function gitToplevel(cwd) {
 }
 function findDocRoot(startDir) {
   const start = realpathOrSelf(path2.resolve(startDir ?? process.cwd()));
-  if (hasConfigFile(start)) return start;
+  if (hasConfigFile(start))
+    return start;
   const top = gitToplevel(start);
   let dir = start;
   while (true) {
-    if (hasConfigFile(dir)) return dir;
-    if (top ? dir === top : existsGit(dir)) break;
+    if (hasConfigFile(dir))
+      return dir;
+    if (top ? dir === top : existsGit(dir))
+      break;
     const parent = path2.dirname(dir);
-    if (parent === dir) break;
+    if (parent === dir)
+      break;
     dir = parent;
   }
-  if (top) return top;
+  if (top)
+    return top;
   return start;
 }
 function normalizeSeparators(value) {
@@ -178,56 +198,57 @@ function toPosix(value) {
 }
 function resolveConfiguredPath(docRoot, raw, label, warnings) {
   if (typeof raw !== "string" || raw.trim() === "") {
-    warnings.push(`${label} \u304C\u7A7A\u3067\u306A\u3044\u6587\u5B57\u5217\u3067\u306A\u3044\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002`);
+    warnings.push(`${label} が空でない文字列でないため、この要素を無視します。`);
     return null;
   }
   const value = normalizeSeparators(raw);
   if (looksAbsolute(value)) {
-    warnings.push(
-      `${label} \u304C\u7D76\u5BFE\u30D1\u30B9(${raw})\u306E\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002\u30DE\u30B7\u30F3\u56FA\u6709\u306E\u7D76\u5BFE\u30D1\u30B9\u306F\u30EA\u30DD\u30B8\u30C8\u30EA\u306E\u53EF\u642C\u6027\u3092\u5931\u308F\u305B\u308B\u305F\u3081\u53D7\u3051\u4ED8\u3051\u307E\u305B\u3093\u3002`
-    );
+    warnings.push(`${label} が絶対パス(${raw})のため、この要素を無視します。` + `マシン固有の絶対パスはリポジトリの可搬性を失わせるため受け付けません。`);
     return null;
   }
   const absolute = path2.resolve(docRoot, value);
   const relative = path2.relative(docRoot, absolute);
   const escapes = relative === "" || relative === ".." || relative.startsWith(`..${path2.sep}`) || path2.isAbsolute(relative);
   if (escapes) {
-    warnings.push(
-      `${label} \u304C\u30EB\u30FC\u30C8\u5916(${raw})\u3092\u6307\u3059\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002`
-    );
+    warnings.push(`${label} がルート外(${raw})を指すため、この要素を無視します。`);
     return null;
   }
   return absolute;
 }
 function resolveFolderArchitectures(docRoot, raw, warnings) {
-  if (raw === void 0) return [];
+  if (raw === undefined)
+    return [];
   const items = Array.isArray(raw) ? raw : [raw];
   const root = path2.resolve(docRoot, ARCHITECTURE_PATH);
   const result = [];
   items.forEach((item, index) => {
     const label = Array.isArray(raw) ? `paths.architecture[${index}]` : "paths.architecture";
     const absolute = resolveConfiguredPath(docRoot, item, label, warnings);
-    if (absolute === null) return;
+    if (absolute === null)
+      return;
     if (path2.basename(absolute) !== ARCHITECTURE_PATH) {
-      warnings.push(
-        `${label} \u306E\u30D5\u30A1\u30A4\u30EB\u540D\u304C ${ARCHITECTURE_PATH} \u3067\u306A\u3044(${String(item)})\u305F\u3081\u3001\u3053\u306E\u8981\u7D20\u3092\u7121\u8996\u3057\u307E\u3059\u3002`
-      );
+      warnings.push(`${label} のファイル名が ${ARCHITECTURE_PATH} でない(${String(item)})ため、この要素を無視します。`);
       return;
     }
-    if (absolute === root || result.includes(absolute)) return;
+    if (absolute === root || result.includes(absolute))
+      return;
     result.push(absolute);
   });
   return result;
 }
 function renamedFolders(docRoot, raw) {
-  if (raw === void 0) return [];
+  if (raw === undefined)
+    return [];
   const items = Array.isArray(raw) ? raw : [raw];
   const result = [];
   for (const item of items) {
     const absolute = resolveConfiguredPath(docRoot, item, "", []);
-    if (absolute === null) continue;
-    if (path2.basename(absolute) === ARCHITECTURE_PATH) continue;
-    if (!result.includes(absolute)) result.push(absolute);
+    if (absolute === null)
+      continue;
+    if (path2.basename(absolute) === ARCHITECTURE_PATH)
+      continue;
+    if (!result.includes(absolute))
+      result.push(absolute);
   }
   return result;
 }
@@ -253,44 +274,36 @@ function migrationWarning(docRoot, folders, warnings, renamed = []) {
   const candidates = [];
   if (isFileSafe(legacy) && !folders.includes(legacy) && ![root, ...folders].some((p) => isFileSafe(p) && sameFile(legacy, p))) {
     candidates.push(legacy);
-    parts.push(
-      `${LEGACY_ARCHITECTURE_PATH} \u3092 /metatron:update \u3067 ${ARCHITECTURE_PATH} \u3078\u79FB\u3057\u3066\u304F\u3060\u3055\u3044\u3002docs/ \u306E\u30D5\u30A9\u30EB\u30C0\u306E\u6587\u66F8\u3068\u3057\u3066\u6B8B\u3059\u306A\u3089 metatron.config.json \u306E paths.architecture \u306B\u6319\u3052\u307E\u3059\u3002`
-    );
+    parts.push(`${LEGACY_ARCHITECTURE_PATH} を /metatron:update で ${ARCHITECTURE_PATH} へ移してください。docs/ のフォルダの文書として残すなら metatron.config.json の paths.architecture に挙げます。`);
   }
   if (!rootExists) {
     const listed = [...folders, ...renamed].filter((p) => isFileSafe(p));
     if (listed.length > 0) {
       candidates.push(...listed);
-      const names = listed.map((p) => toPosix(path2.relative(docRoot, p))).join("\u30FB");
-      parts.push(
-        `\u6B63\u672C\u306E ${ARCHITECTURE_PATH} \u304C\u3042\u308A\u307E\u305B\u3093\u3002${names} \u306E\u3046\u3061\u6B63\u672C\u306B\u3059\u308B\u3082\u306E\u3092 /metatron:update \u3067 ${ARCHITECTURE_PATH} \u3078\u79FB\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
-      );
+      const names = listed.map((p) => toPosix(path2.relative(docRoot, p))).join("・");
+      parts.push(`正本の ${ARCHITECTURE_PATH} がありません。${names} のうち正本にするものを /metatron:update で ${ARCHITECTURE_PATH} へ移してください。`);
     }
   }
-  if (parts.length > 0) warnings.push(parts.join(""));
+  if (parts.length > 0)
+    warnings.push(parts.join(""));
   return candidates.map((p) => toPosix(path2.relative(docRoot, p)));
 }
 function resolveExcludeAgentTypes(source, warnings) {
   const injection = source?.injection;
-  if (!isPlainObject(injection)) return [];
+  if (!isPlainObject(injection))
+    return [];
   const raw = injection.excludeAgentTypes;
-  if (raw === void 0) return [];
+  if (raw === undefined)
+    return [];
   if (!Array.isArray(raw) || raw.some((v) => typeof v !== "string" || v.trim() === "")) {
-    warnings.push(
-      "injection.excludeAgentTypes \u304C\u7A7A\u3067\u306A\u3044\u6587\u5B57\u5217\u306E\u914D\u5217\u3067\u306A\u3044\u305F\u3081\u3001\u7121\u8996\u3057\u307E\u3059\u3002"
-    );
+    warnings.push("injection.excludeAgentTypes が空でない文字列の配列でないため、無視します。");
     return [];
   }
   return [...new Set(raw.map((v) => v.trim()))];
 }
 function buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes = [], renamed = []) {
   const root = path2.resolve(docRoot, ARCHITECTURE_PATH);
-  const migrationCandidates = migrationWarning(
-    docRoot,
-    folders,
-    warnings,
-    renamed
-  );
+  const migrationCandidates = migrationWarning(docRoot, folders, warnings, renamed);
   return {
     docRoot,
     configPath,
@@ -305,13 +318,7 @@ function buildConfig(docRoot, configPath, configExists, folders, warnings, exclu
   };
 }
 function defaultsFor(docRoot, warnings) {
-  return buildConfig(
-    docRoot,
-    path2.join(docRoot, CONFIG_FILENAME),
-    false,
-    [],
-    warnings
-  );
+  return buildConfig(docRoot, path2.join(docRoot, CONFIG_FILENAME), false, [], warnings);
 }
 function isSymlink(p) {
   try {
@@ -320,12 +327,14 @@ function isSymlink(p) {
     return false;
   }
 }
-var OutsideConfigError = class extends Error {
-};
+
+class OutsideConfigError extends Error {
+}
 function readConfigText(configPath, docRoot) {
   const real = realFileInside(configPath, docRoot);
   const buf = real === null ? null : readRealFile(real);
-  if (buf === null) throw new OutsideConfigError(configPath);
+  if (buf === null)
+    throw new OutsideConfigError(configPath);
   return buf.toString("utf8");
 }
 function loadConfigInner(startDir) {
@@ -339,56 +348,37 @@ function loadConfigInner(startDir) {
     const outside = isSymlink(configPath) && !pathInside(configPath, docRoot);
     if (outside || fs2.existsSync(configPath)) {
       configExists = true;
-      if (outside) throw new OutsideConfigError(configPath);
+      if (outside)
+        throw new OutsideConfigError(configPath);
       parsed = JSON.parse(readConfigText(configPath, docRoot));
       parseOk = true;
     }
   } catch (error) {
-    warnings.push(
-      error instanceof OutsideConfigError ? "\u8A2D\u5B9A\u30D5\u30A1\u30A4\u30EB\u306E\u5B9F\u4F53\u304C\u3001\u305D\u306E\u30D5\u30A9\u30EB\u30C0\u306E\u5916\u306B\u3042\u308B\u304B\u901A\u5E38\u306E\u30D5\u30A1\u30A4\u30EB\u3067\u306A\u3044\u305F\u3081\u3001\u8AAD\u307E\u305A\u306B\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002" : "\u8A2D\u5B9A\u3092\u8AAD\u3081\u306A\u304B\u3063\u305F\u305F\u3081\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002"
-    );
+    warnings.push(error instanceof OutsideConfigError ? "設定ファイルの実体が、そのフォルダの外にあるか通常のファイルでないため、読まずに既定値を使用します。" : "設定を読めなかったため既定値を使用します。");
   }
   let source;
   if (parseOk) {
     if (isPlainObject(parsed)) {
       source = parsed;
     } else {
-      warnings.push(
-        "\u8A2D\u5B9A\u306E\u30C8\u30C3\u30D7\u30EC\u30D9\u30EB\u304C\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3067\u306A\u3044\u305F\u3081\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002"
-      );
+      warnings.push("設定のトップレベルがオブジェクトでないため既定値を使用します。");
     }
   }
-  if (source !== void 0) {
+  if (source !== undefined) {
     const version = source.version;
-    if (version !== void 0 && version !== SUPPORTED_VERSION) {
-      warnings.push(
-        `\u8A2D\u5B9A\u306E version(${JSON.stringify(version)})\u304C\u672A\u77E5\u306E\u305F\u3081\u3001\u5168\u9805\u76EE\u306B\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002`
-      );
-      source = void 0;
+    if (version !== undefined && version !== SUPPORTED_VERSION) {
+      warnings.push(`設定の version(${JSON.stringify(version)})が未知のため、全項目に既定値を使用します。`);
+      source = undefined;
     }
   }
   const pathsRaw = source?.paths;
-  const paths = isPlainObject(pathsRaw) ? pathsRaw : void 0;
-  if (pathsRaw !== void 0 && paths === void 0) {
-    warnings.push(
-      "paths \u304C\u30AA\u30D6\u30B8\u30A7\u30AF\u30C8\u3067\u306A\u3044\u305F\u3081\u3001\u6587\u66F8\u30D1\u30B9\u306B\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002"
-    );
+  const paths = isPlainObject(pathsRaw) ? pathsRaw : undefined;
+  if (pathsRaw !== undefined && paths === undefined) {
+    warnings.push("paths がオブジェクトでないため、文書パスに既定値を使用します。");
   }
-  const folders = resolveFolderArchitectures(
-    docRoot,
-    paths?.architecture,
-    warnings
-  );
+  const folders = resolveFolderArchitectures(docRoot, paths?.architecture, warnings);
   const excludeAgentTypes = resolveExcludeAgentTypes(source, warnings);
-  return buildConfig(
-    docRoot,
-    configPath,
-    configExists,
-    folders,
-    warnings,
-    excludeAgentTypes,
-    renamedFolders(docRoot, paths?.architecture)
-  );
+  return buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes, renamedFolders(docRoot, paths?.architecture));
 }
 function loadConfig(startDir) {
   try {
@@ -401,23 +391,21 @@ function loadConfig(startDir) {
       docRoot = startDir ?? ".";
     }
     return defaultsFor(docRoot, [
-      "\u8A2D\u5B9A\u306E\u89E3\u6C7A\u306B\u5931\u6557\u3057\u305F\u305F\u3081\u65E2\u5B9A\u5024\u3092\u4F7F\u7528\u3057\u307E\u3059\u3002"
+      "設定の解決に失敗したため既定値を使用します。"
     ]);
   }
 }
 
 // src/lib/emit.ts
 function injectContext(content, systemMessage, hookEventName = "SessionStart") {
-  process.stdout.write(
-    `${JSON.stringify({
-      ...systemMessage === void 0 ? {} : { systemMessage },
-      hookSpecificOutput: {
-        hookEventName,
-        additionalContext: content
-      }
-    })}
-`
-  );
+  process.stdout.write(`${JSON.stringify({
+    ...systemMessage === undefined ? {} : { systemMessage },
+    hookSpecificOutput: {
+      hookEventName,
+      additionalContext: content
+    }
+  })}
+`);
 }
 
 // src/lib/folder-architecture.ts
@@ -427,10 +415,27 @@ import path4 from "node:path";
 
 // src/lib/architecture.ts
 import fs3 from "node:fs";
+
+// src/lib/checks.ts
+var ECMASCRIPT_EXTENSIONS = new Set([
+  ".ts",
+  ".tsx",
+  ".mts",
+  ".cts",
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".cjs"
+]);
+var SKIPPED_DIRECTORIES = new Set(["node_modules", ".git"]);
+
+// src/lib/architecture.ts
 var ARCHITECTURE_TITLE = "# ARCHITECTURE";
-var UNCLOSED_FENCE_WARNING = "\u9589\u3058\u3066\u3044\u306A\u3044\u30B3\u30FC\u30C9\u30D5\u30A7\u30F3\u30B9\u304C\u3042\u308A\u307E\u3059\u3002\u672A\u9589\u30D5\u30A7\u30F3\u30B9\u4EE5\u964D\u3092 1 \u30BB\u30AF\u30B7\u30E7\u30F3\u3068\u3057\u3066\u6271\u3044\u307E\u3057\u305F\u3002";
+var RETIRED_PSEUDO_KEYS = new Set(["overview"]);
+var UNCLOSED_FENCE_WARNING = "閉じていないコードフェンスがあります。未閉フェンス以降を 1 セクションとして扱いました。";
 function splitLines(text) {
-  if (text === "") return [];
+  if (text === "")
+    return [];
   return text.split(/(?<=\n)/).map((raw) => ({
     raw,
     text: raw.replace(/\n$/, "").replace(/\r$/, "")
@@ -438,31 +443,38 @@ function splitLines(text) {
 }
 function joinRaw(lines, start, end) {
   let out = "";
-  for (let i = start; i < end; i++) out += lines[i].raw;
+  for (let i = start;i < end; i++)
+    out += lines[i].raw;
   return out;
 }
 function detectEol(text) {
-  return text.includes("\r\n") ? "\r\n" : "\n";
+  return text.includes(`\r
+`) ? `\r
+` : `
+`;
 }
 var FENCE_OPEN_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 var FENCE_CLOSE_RE = /^ {0,3}(`+|~+)[ \t]*$/;
 var HEADING_RE = /^ {0,3}## (.*)$/;
 function matchFenceOpen(lineText) {
   const m = FENCE_OPEN_RE.exec(lineText);
-  if (!m) return null;
+  if (!m)
+    return null;
   return { char: m[1][0], count: m[1].length, info: m[2] };
 }
 function isFenceClose(lineText, fence) {
   const m = FENCE_CLOSE_RE.exec(lineText);
-  if (!m) return false;
-  if (m[1][0] !== fence.char) return false;
+  if (!m)
+    return false;
+  if (m[1][0] !== fence.char)
+    return false;
   return m[1].length >= fence.count;
 }
 function scanFences(text) {
   const lines = splitLines(text);
   const insideFence = new Array(lines.length).fill(false);
   let fence = null;
-  for (let i = 0; i < lines.length; i++) {
+  for (let i = 0;i < lines.length; i++) {
     const t = lines[i].text;
     if (fence === null) {
       const open = matchFenceOpen(t);
@@ -473,7 +485,8 @@ function scanFences(text) {
       continue;
     }
     insideFence[i] = true;
-    if (isFenceClose(t, fence)) fence = null;
+    if (isFenceClose(t, fence))
+      fence = null;
   }
   return { lines, insideFence, unclosed: fence !== null, eol: detectEol(text) };
 }
@@ -483,8 +496,9 @@ function parseArchitecture(text) {
   const eol = scan.eol;
   const starts = [];
   const headings = [];
-  for (let i = 0; i < lines.length; i++) {
-    if (scan.insideFence[i]) continue;
+  for (let i = 0;i < lines.length; i++) {
+    if (scan.insideFence[i])
+      continue;
     const heading = HEADING_RE.exec(lines[i].text);
     if (heading) {
       starts.push(i);
@@ -492,7 +506,7 @@ function parseArchitecture(text) {
     }
   }
   const sections = [];
-  for (let s = 0; s < starts.length; s++) {
+  for (let s = 0;s < starts.length; s++) {
     const startLine = starts[s];
     const endLine = s + 1 < starts.length ? starts[s + 1] : lines.length;
     let contentEndLine = endLine;
@@ -513,24 +527,23 @@ function parseArchitecture(text) {
   const preambleEnd = starts.length > 0 ? starts[0] : lines.length;
   const warnings = [];
   let strayLines = 0;
-  for (let i = 0; i < preambleEnd; i++) {
+  for (let i = 0;i < preambleEnd; i++) {
     const t = lines[i].text;
-    if (t.trim() === "") continue;
-    if (/^ {0,3}# /.test(t)) continue;
+    if (t.trim() === "")
+      continue;
+    if (/^ {0,3}# /.test(t))
+      continue;
     strayLines++;
   }
   if (strayLines > 0) {
-    warnings.push(
-      `${ARCHITECTURE_TITLE} \u3068\u6700\u521D\u306E ## \u898B\u51FA\u3057\u306E\u9593\u306B\u672C\u6587\u304C ${strayLines} \u884C\u3042\u308A\u307E\u3059\u3002\u5192\u982D\u306E\u6982\u8981\u306F \`## \u30B7\u30B9\u30C6\u30E0\u6982\u8981\` \u306B\u79FB\u3057\u3066\u304F\u3060\u3055\u3044\u3002`
-    );
+    warnings.push(`${ARCHITECTURE_TITLE} と最初の ## 見出しの間に本文が ${strayLines} 行あります。` + "冒頭の概要は `## システム概要` に移してください。");
   }
-  const counts = /* @__PURE__ */ new Map();
-  for (const h of headings) counts.set(h, (counts.get(h) ?? 0) + 1);
+  const counts = new Map;
+  for (const h of headings)
+    counts.set(h, (counts.get(h) ?? 0) + 1);
   for (const [h, n] of counts) {
     if (n > 1) {
-      warnings.push(
-        `## ${h} \u304C ${n} \u500B\u3042\u308A\u307E\u3059\u3002\u6700\u521D\u306E\u3082\u306E\u3060\u3051\u3092\u5BFE\u8C61\u306B\u3057\u307E\u3059\u3002`
-      );
+      warnings.push(`## ${h} が ${n} 個あります。最初のものだけを対象にします。`);
     }
   }
   return {
@@ -544,7 +557,8 @@ function parseArchitecture(text) {
 }
 function parseArchitectureForRead(text) {
   const doc = parseArchitecture(text);
-  if (doc.error === null) return doc;
+  if (doc.error === null)
+    return doc;
   return { ...doc, warnings: [...doc.warnings, UNCLOSED_FENCE_WARNING] };
 }
 function readArchitectureFile(filePath, root) {
@@ -562,7 +576,8 @@ function readArchitectureFile(filePath, root) {
         real = realFileInside(filePath, root);
       }
       const buf = real === null ? null : readRealFile(real);
-      if (buf === null) outside = true;
+      if (buf === null)
+        outside = true;
       else {
         text = buf.toString("utf8");
         exists = true;
@@ -571,9 +586,7 @@ function readArchitectureFile(filePath, root) {
   } catch (err) {
     const code = err?.code;
     if (code !== "ENOENT") {
-      warnings.push(
-        `ARCHITECTURE(${filePath})\u3092\u8AAD\u3081\u307E\u305B\u3093\u3067\u3057\u305F\u3002\u672A\u4F5C\u6210\u3068\u3057\u3066\u6271\u3044\u307E\u3059\u3002`
-      );
+      warnings.push(`ARCHITECTURE(${filePath})を読めませんでした。未作成として扱います。`);
     }
   }
   const doc = parseArchitectureForRead(text);
@@ -593,7 +606,7 @@ import os from "node:os";
 import path3 from "node:path";
 var MAX_WORD_BYTES = 4096;
 var MAX_PATHS = 500;
-var KEYWORDS = /* @__PURE__ */ new Set([
+var KEYWORDS = new Set([
   "then",
   "do",
   "else",
@@ -606,22 +619,26 @@ var KEYWORDS = /* @__PURE__ */ new Set([
   "time"
 ]);
 function expandHome(word) {
-  if (word === "~") return os.homedir();
-  if (word.startsWith("~/")) return path3.join(os.homedir(), word.slice(2));
+  if (word === "~")
+    return os.homedir();
+  if (word.startsWith("~/"))
+    return path3.join(os.homedir(), word.slice(2));
   return word;
 }
 function usable(word) {
   return word !== "" && !/[$*?[]/.test(word) && Buffer.byteLength(word) <= MAX_WORD_BYTES;
 }
 function looksLikePath(word, base) {
-  if (!usable(word)) return null;
+  if (!usable(word))
+    return null;
   const expanded = expandHome(word);
   const absolute = path3.resolve(base, expanded);
-  if (expanded.includes("/") || fs4.existsSync(absolute)) return absolute;
+  if (expanded.includes("/") || fs4.existsSync(absolute))
+    return absolute;
   return null;
 }
 function pathsInCommand(command, cwd) {
-  const found = /* @__PURE__ */ new Set();
+  const found = new Set;
   const bases = [];
   let base = cwd;
   let expectCommand = true;
@@ -633,10 +650,12 @@ function pathsInCommand(command, cwd) {
   let current = "";
   let has = false;
   const add = (absolute) => {
-    if (absolute !== null && found.size < MAX_PATHS) found.add(absolute);
+    if (absolute !== null && found.size < MAX_PATHS)
+      found.add(absolute);
   };
   const finishWord = () => {
-    if (!has) return;
+    if (!has)
+      return;
     const word = current;
     current = "";
     has = false;
@@ -651,18 +670,22 @@ function pathsInCommand(command, cwd) {
       return;
     }
     if (cdPending) {
-      if (word.startsWith("-") && word !== "-") return;
+      if (word.startsWith("-") && word !== "-")
+        return;
       cdPending = false;
-      if (!usable(word)) return;
+      if (!usable(word))
+        return;
       const target = path3.resolve(base, expandHome(word));
       add(target);
       base = target;
       return;
     }
     if (expectCommand) {
-      if (KEYWORDS.has(word)) return;
+      if (KEYWORDS.has(word))
+        return;
       expectCommand = false;
-      if (word === "cd") cdPending = true;
+      if (word === "cd")
+        cdPending = true;
       return;
     }
     const value = word.startsWith("-") ? word.includes("=") ? word.slice(word.indexOf("=") + 1) : "" : word;
@@ -678,17 +701,20 @@ function pathsInCommand(command, cwd) {
     let i = from;
     while (heredocs.length > 0) {
       const { delimiter, strip } = heredocs[0];
-      const end = command.indexOf("\n", i);
+      const end = command.indexOf(`
+`, i);
       const line = command.slice(i, end < 0 ? command.length : end);
       i = end < 0 ? command.length : end + 1;
       if ((strip ? line.replace(/^\t+/, "") : line) === delimiter)
         heredocs.shift();
-      if (end < 0) break;
+      if (end < 0)
+        break;
     }
     return i;
   };
-  for (let i = 0; i < command.length; i++) {
-    if (found.size >= MAX_PATHS) break;
+  for (let i = 0;i < command.length; i++) {
+    if (found.size >= MAX_PATHS)
+      break;
     const c = command[i];
     const next = command[i + 1];
     if (c === "'") {
@@ -715,11 +741,12 @@ function pathsInCommand(command, cwd) {
       continue;
     }
     if (c === "\\") {
-      if (next === "\n") {
+      if (next === `
+`) {
         i++;
         continue;
       }
-      if (next !== void 0) {
+      if (next !== undefined) {
         current += next;
         has = true;
         i++;
@@ -727,17 +754,21 @@ function pathsInCommand(command, cwd) {
       continue;
     }
     if (c === "#" && !has) {
-      const end = command.indexOf("\n", i);
-      if (end < 0) break;
+      const end = command.indexOf(`
+`, i);
+      if (end < 0)
+        break;
       i = end - 1;
       continue;
     }
-    if (c === "\n") {
+    if (c === `
+`) {
       endCommand();
-      if (heredocs.length > 0) i = skipHeredocs(i + 1) - 1;
+      if (heredocs.length > 0)
+        i = skipHeredocs(i + 1) - 1;
       continue;
     }
-    if (c === " " || c === "	" || c === "\r") {
+    if (c === " " || c === "\t" || c === "\r") {
       finishWord();
       continue;
     }
@@ -749,7 +780,8 @@ function pathsInCommand(command, cwd) {
         i += heredocStrip ? 2 : 1;
         continue;
       }
-      if (next === ">" || next === "&") i++;
+      if (next === ">" || next === "&")
+        i++;
       if (command[i] === "&" && /\d/.test(command[i + 1] ?? "")) {
         i++;
         continue;
@@ -790,7 +822,8 @@ function patchPaths(patch) {
   const paths = [];
   for (const line of patch.split(/\r?\n/)) {
     const hit = TARGET.exec(line);
-    if (hit) paths.push(hit[1].trim());
+    if (hit)
+      paths.push(hit[1].trim());
   }
   return paths.filter((p) => p !== "");
 }
@@ -798,23 +831,27 @@ function patchPaths(patch) {
 // src/lib/render-architecture.ts
 var PLATFORM_MAX_CHARS = 1e4;
 function toLf(text) {
-  return text.replace(/\r\n/g, "\n");
+  return text.replace(/\r\n/g, `
+`);
 }
 function trimEnd(text) {
   return text.replace(/\s+$/, "");
 }
 function firstSentence(text) {
-  const at = text.indexOf("\u3002");
-  if (at >= 0) return text.slice(0, at + 1);
+  const at = text.indexOf("。");
+  if (at >= 0)
+    return text.slice(0, at + 1);
   return text;
 }
 function isTableDelimiter(line) {
   return line.includes("|") && /^[-\s|:]+$/.test(line);
 }
 function nextNonEmptyLine(scan, from) {
-  for (let i = from; i < scan.lines.length; i++) {
-    if (scan.insideFence[i]) return -1;
-    if (scan.lines[i].text.trim() !== "") return i;
+  for (let i = from;i < scan.lines.length; i++) {
+    if (scan.insideFence[i])
+      return -1;
+    if (scan.lines[i].text.trim() !== "")
+      return i;
   }
   return -1;
 }
@@ -822,18 +859,22 @@ function tableEndLine(scan, from) {
   let i = from;
   while (i < scan.lines.length && !scan.insideFence[i]) {
     const text = scan.lines[i].text.trim();
-    if (text === "" || !text.includes("|")) break;
+    if (text === "" || !text.includes("|"))
+      break;
     i++;
   }
   return i - 1;
 }
 function summarizeSection(section) {
   const scan = scanFences(section.body);
-  for (let i = 0; i < scan.lines.length; i++) {
-    if (scan.insideFence[i]) continue;
+  for (let i = 0;i < scan.lines.length; i++) {
+    if (scan.insideFence[i])
+      continue;
     const line = scan.lines[i].text.trim();
-    if (line === "") continue;
-    if (/^#{1,6}\s/.test(line)) continue;
+    if (line === "")
+      continue;
+    if (/^#{1,6}\s/.test(line))
+      continue;
     if (line.includes("|")) {
       const delim = nextNonEmptyLine(scan, i + 1);
       if (delim >= 0 && isTableDelimiter(scan.lines[delim].text.trim())) {
@@ -841,70 +882,73 @@ function summarizeSection(section) {
         continue;
       }
     }
-    if (line.startsWith("|")) continue;
-    if (/^[-=*_\s|:]+$/.test(line)) continue;
-    if (line.startsWith("<!--")) continue;
-    const prose = trimEnd(
-      line.replace(/^([-*+]|\d+[.)])\s+/, "").replace(/^>\s?/, "")
-    ).trim();
-    if (prose === "") continue;
+    if (line.startsWith("|"))
+      continue;
+    if (/^[-=*_\s|:]+$/.test(line))
+      continue;
+    if (line.startsWith("<!--"))
+      continue;
+    const prose = trimEnd(line.replace(/^([-*+]|\d+[.)])\s+/, "").replace(/^>\s?/, "")).trim();
+    if (prose === "")
+      continue;
     return firstSentence(prose);
   }
   return null;
 }
 var ARCH_MODES = ["full", "outline", "headings", "none"];
 function renderArchitecture(relative, absolutePath, doc, mode) {
-  const head = `## \u6280\u8853\u7684\u524D\u63D0(${relative})`;
-  const readAll = `\u5168\u6587\u306F ${absolutePath} \u3092 Read \u3059\u308B`;
-  if (mode === "none") return `${head}
+  const head = `## 技術的前提(${relative})`;
+  const readAll = `全文は ${absolutePath} を Read する`;
+  if (mode === "none")
+    return `${head}
 
-${readAll}\u3002`;
+${readAll}。`;
   if (mode === "headings") {
     return [
       head,
       "",
-      `${readAll}(\u4EE5\u4E0B\u306F\u30BB\u30AF\u30B7\u30E7\u30F3\u306E\u4E00\u89A7)\u3002`,
+      `${readAll}(以下はセクションの一覧)。`,
       "",
       ...doc.sections.map((s) => `- ${s.heading}`)
-    ].join("\n");
+    ].join(`
+`);
   }
   if (mode === "outline") {
     return [
       head,
       "",
-      `${readAll}(\u4EE5\u4E0B\u306F\u30BB\u30AF\u30B7\u30E7\u30F3\u306E\u4E00\u89A7\u3068\u5404\u30BB\u30AF\u30B7\u30E7\u30F3\u306E\u8981\u7D04 1 \u884C)\u3002`,
+      `${readAll}(以下はセクションの一覧と各セクションの要約 1 行)。`,
       "",
       ...doc.sections.map((s) => {
         const summary = summarizeSection(s);
         return summary === null ? `- ${s.heading}` : `- ${s.heading}: ${summary}`;
       })
-    ].join("\n");
+    ].join(`
+`);
   }
-  const preamble = trimEnd(
-    toLf(doc.preamble).replace(/^\s*#\s[^\n]*(\n|$)/, "")
-  ).trim();
+  const preamble = trimEnd(toLf(doc.preamble).replace(/^\s*#\s[^\n]*(\n|$)/, "")).trim();
   const parts = [
     preamble,
     ...doc.sections.map((s) => trimEnd(toLf(s.raw)))
   ].filter((raw) => raw !== "");
-  return [head, ...parts].join("\n\n");
+  return [head, ...parts].join(`
+
+`);
 }
-function fitToBudget(guide2, relative, absolutePath, doc, max = PLATFORM_MAX_CHARS) {
+function fitToBudget(guide, relative, absolutePath, doc, max = PLATFORM_MAX_CHARS) {
   const modes = doc.sections.length === 0 ? ["full", "none"] : ARCH_MODES;
   for (const mode of modes) {
-    const content = `${guide2}
+    const content = `${guide}
 
 ${renderArchitecture(relative, absolutePath, doc, mode)}
 `;
-    if (content.length <= max) return content;
+    if (content.length <= max)
+      return content;
   }
-  return capToBudget(
-    `${guide2}
+  return capToBudget(`${guide}
 
 ${renderArchitecture(relative, absolutePath, doc, "none")}
-`,
-    max
-  );
+`, max);
 }
 function capToBudget(content, max = PLATFORM_MAX_CHARS) {
   return content.length <= max ? content : `${content.slice(0, max - 1)}
@@ -913,7 +957,8 @@ function capToBudget(content, max = PLATFORM_MAX_CHARS) {
 
 // src/lib/folder-architecture.ts
 var MAIN_AGENT = "main";
-var SEPARATOR = "\n";
+var SEPARATOR = `
+`;
 function isInside(dir, target) {
   const rel = path4.relative(dir, target);
   return rel !== ".." && !rel.startsWith(`..${path4.sep}`) && !path4.isAbsolute(rel);
@@ -921,12 +966,13 @@ function isInside(dir, target) {
 function realpathDeepest(absolutePath) {
   const rest = [];
   let current = absolutePath;
-  for (; ; ) {
+  for (;; ) {
     try {
       return path4.join(fs5.realpathSync(current), ...rest);
     } catch {
       const parent = path4.dirname(current);
-      if (parent === current) return absolutePath;
+      if (parent === current)
+        return absolutePath;
       rest.unshift(path4.basename(current));
       current = parent;
     }
@@ -935,25 +981,26 @@ function realpathDeepest(absolutePath) {
 function folderArchitecturesFor(config, absolutePath, reals = documentRealpaths(config)) {
   return config.folderArchitecturePaths.filter((doc) => {
     const real = reals.get(doc) ?? doc;
-    if (absolutePath === real || absolutePath === doc) return false;
+    if (absolutePath === real || absolutePath === doc)
+      return false;
     return isInside(path4.dirname(real), absolutePath) || isInside(path4.dirname(doc), absolutePath);
   }).sort((a, b) => a.length - b.length);
 }
 function documentRealpaths(config) {
-  return new Map(
-    config.folderArchitecturePaths.map((doc) => [doc, realpathDeepest(doc)])
-  );
+  return new Map(config.folderArchitecturePaths.map((doc) => [doc, realpathDeepest(doc)]));
 }
 function markerDir(env, input) {
   const data = env.CLAUDE_PLUGIN_DATA;
-  if (typeof data !== "string" || data === "") return null;
+  if (typeof data !== "string" || data === "")
+    return null;
   const session = typeof input.session_id === "string" && input.session_id !== "" ? input.session_id : "unknown";
   const agent = typeof input.agent_id === "string" && input.agent_id !== "" ? input.agent_id : MAIN_AGENT;
   const name = `${session}__${agent}`.replace(/[^A-Za-z0-9._-]/g, "_");
   return path4.join(data, "folder-injected", name);
 }
 function mark(dir, absolute) {
-  if (dir === null) return null;
+  if (dir === null)
+    return null;
   const name = createHash("sha256").update(absolute).digest("hex").slice(0, 32);
   const marker = path4.join(dir, name);
   try {
@@ -961,14 +1008,16 @@ function mark(dir, absolute) {
     fs5.writeFileSync(marker, "", { flag: "wx" });
     return marker;
   } catch (error) {
-    if (error.code === "EEXIST") return "injected";
+    if (error.code === "EEXIST")
+      return "injected";
     return null;
   }
 }
-var SHELL_TOOLS = /* @__PURE__ */ new Set(["Bash", "run_terminal_command"]);
+var SHELL_TOOLS = new Set(["Bash", "run_terminal_command"]);
 function targetPaths(input, cwd) {
   const toolInput = input.tool_input;
-  if (typeof toolInput !== "object" || toolInput === null) return [];
+  if (typeof toolInput !== "object" || toolInput === null)
+    return [];
   const { file_path, notebook_path, target_file, command } = toolInput;
   if (typeof input.tool_name === "string" && SHELL_TOOLS.has(input.tool_name)) {
     return typeof command === "string" ? pathsInCommand(command, cwd).map(realpathDeepest) : [];
@@ -976,18 +1025,15 @@ function targetPaths(input, cwd) {
   if (input.tool_name === "apply_patch") {
     return typeof command === "string" ? patchPaths(command).map((p) => realpathDeepest(path4.resolve(cwd, p))) : [];
   }
-  const raw = [file_path, notebook_path, target_file].find(
-    (v) => typeof v === "string"
-  );
-  if (typeof raw !== "string" || raw === "") return [];
+  const raw = [file_path, notebook_path, target_file].find((v) => typeof v === "string");
+  if (typeof raw !== "string" || raw === "")
+    return [];
   return [realpathDeepest(path4.resolve(cwd, raw))];
 }
 function buildFolderContext(config, absolutePaths, dir) {
   const reals = documentRealpaths(config);
   const docs = [
-    ...new Set(
-      absolutePaths.flatMap((p) => folderArchitecturesFor(config, p, reals))
-    )
+    ...new Set(absolutePaths.flatMap((p) => folderArchitecturesFor(config, p, reals)))
   ].sort((a, b) => a.length - b.length);
   const pending = [];
   const created = [];
@@ -997,14 +1043,17 @@ function buildFolderContext(config, absolutePaths, dir) {
       const relative = path4.relative(config.docRoot, absolute).split(path4.sep).join("/");
       const file = readArchitectureFile(absolute, config.docRoot);
       if (file.outside) {
-        if (mark(dir, `${absolute}\0outside`) !== "injected")
+        if (mark(dir, `${absolute}\x00outside`) !== "injected")
           warnings.push(outsideRootWarning(relative));
         continue;
       }
-      if (!file.exists || file.text.trim() === "") continue;
+      if (!file.exists || file.text.trim() === "")
+        continue;
       const marker = mark(dir, absolute);
-      if (marker === "injected") continue;
-      if (marker !== null) created.push(marker);
+      if (marker === "injected")
+        continue;
+      if (marker !== null)
+        created.push(marker);
       pending.push({ relative, absolute, doc: file.doc });
     }
     return {
@@ -1012,7 +1061,8 @@ function buildFolderContext(config, absolutePaths, dir) {
       warnings
     };
   } catch (error) {
-    for (const marker of created) fs5.rmSync(marker, { force: true });
+    for (const marker of created)
+      fs5.rmSync(marker, { force: true });
     throw error;
   }
 }
@@ -1020,44 +1070,41 @@ function guide(relative) {
   return [
     `# metatron: ${relative}`,
     "",
-    `\u4EE5\u4E0B\u306F ${path4.posix.dirname(relative)}/ \u306E\u6280\u8853\u7684\u524D\u63D0\u3067\u3042\u308B\u3002\u524D\u63D0\u3068\u3057\u3066\u8AAD\u3080\u3060\u3051\u306B\u3057\u3001\u76F4\u63A5\u7DE8\u96C6\u3057\u306A\u3044\u3002`
-  ].join("\n");
+    `以下は ${path4.posix.dirname(relative)}/ の技術的前提である。前提として読むだけにし、直接編集しない。`
+  ].join(`
+`);
 }
 function render(pending) {
-  const each = (budget) => pending.map(
-    (p) => fitToBudget(guide(p.relative), p.relative, p.absolute, p.doc, budget)
-  ).join(SEPARATOR);
+  const each = (budget) => pending.map((p) => fitToBudget(guide(p.relative), p.relative, p.absolute, p.doc, budget)).join(SEPARATOR);
   const full = each(PLATFORM_MAX_CHARS);
-  if (full.length <= PLATFORM_MAX_CHARS) return full;
-  return each(
-    Math.floor(
-      (PLATFORM_MAX_CHARS - SEPARATOR.length * (pending.length - 1)) / pending.length
-    )
-  );
+  if (full.length <= PLATFORM_MAX_CHARS)
+    return full;
+  return each(Math.floor((PLATFORM_MAX_CHARS - SEPARATOR.length * (pending.length - 1)) / pending.length));
 }
 function forget(dir) {
-  if (dir === null) return;
+  if (dir === null)
+    return;
   try {
     fs5.rmSync(dir, { recursive: true, force: true });
-  } catch {
-  }
+  } catch {}
 }
 
 // src/lib/hook-input.ts
-var STDIN_TIMEOUT_MS = 2e3;
+var STDIN_TIMEOUT_MS = 2000;
 function readHookInput() {
   return new Promise((resolve) => {
     let data = "";
     let settled = false;
     const finish = (value) => {
-      if (settled) return;
+      if (settled)
+        return;
       settled = true;
       clearTimeout(timer);
       resolve(value);
     };
     const timer = setTimeout(() => {
       process.stdin.destroy();
-      finish({});
+      process.exit(0);
     }, STDIN_TIMEOUT_MS);
     process.stdin.setEncoding("utf8");
     process.stdin.on("data", (chunk) => {
@@ -1066,9 +1113,7 @@ function readHookInput() {
     process.stdin.on("end", () => {
       try {
         const parsed = JSON.parse(data);
-        finish(
-          typeof parsed === "object" && parsed !== null ? parsed : {}
-        );
+        finish(typeof parsed === "object" && parsed !== null ? parsed : {});
       } catch {
         finish({});
       }
@@ -1090,17 +1135,13 @@ try {
       const excluded = typeof input.agent_id === "string" && input.agent_id !== "" && typeof input.agent_type === "string" && config.excludeAgentTypes.includes(input.agent_type);
       if (!excluded) {
         const { content, warnings } = buildFolderContext(config, targets, dir);
-        const warning = warnings.map((w) => `metatron: ${w}`).join("\n");
+        const warning = warnings.map((w) => `metatron: ${w}`).join(`
+`);
         if (content !== null || warning !== "")
-          injectContext(
-            content ?? warning,
-            warning === "" ? void 0 : warning,
-            "PreToolUse"
-          );
+          injectContext(content ?? warning, warning === "" ? undefined : warning, "PreToolUse");
       }
     }
   } else if (event === "PostCompact" || event === "SessionStart") {
     forget(dir);
   }
-} catch {
-}
+} catch {}

@@ -1,10 +1,10 @@
+import { afterEach, beforeEach, describe, expect, it } from "bun:test"
 import { execFileSync } from "node:child_process"
 import fs from "node:fs"
 import { createRequire } from "node:module"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { environment } from "../hooks/__test__/helpers/hook"
 import { textHash } from "../lib/hash"
 
@@ -215,7 +215,7 @@ describe("--rewrite-roles", () => {
       after: "normal-impl"
     })
     expect(
-      setup(["--rewrite-roles", "--name", "a", "--roles", ""]).body
+      setup(["--rewrite-roles", "--name", "a", "--clear-roles"]).body
     ).toMatchObject({
       ok: true,
       after: null
@@ -463,6 +463,8 @@ describe("--check / --write", () => {
     expect(content).toContain("disallowedTools: mcp__serena__replace_content")
     expect(content).toMatch(/^tools: .*mcp__serena$/m)
     expect(content).toContain("better-agentics-role: code-review")
+    write(["--clear-mcp-deny"])
+    expect(read("code-reviewer")).not.toContain("mcp__serena__replace_content")
   })
 
   it("--mcp-servers は使えるサーバーだけを足し、使えない名前を mcpDropped に返す", () => {
@@ -477,8 +479,20 @@ describe("--check / --write", () => {
     expect(read("code-reviewer")).toMatch(
       /^tools: Read, Grep, Glob, Bash, mcp__serena$/m
     )
-    write(["--mcp-servers", ""], env)
+    write(["--clear-mcp-servers"], env)
     expect(read("code-reviewer")).not.toContain("mcp__serena")
+  })
+
+  it("空にする旗と値の指定を同時に渡すと拒む", () => {
+    for (const pair of [
+      ["--clear-roles", "--roles"],
+      ["--clear-mcp-servers", "--mcp-servers"],
+      ["--clear-mcp-deny", "--mcp-deny"]
+    ]) {
+      expect(
+        setup(["--write-config", pair[1] ?? "", "x", pair[0] ?? ""]).body
+      ).toMatchObject({ ok: false })
+    }
   })
 
   it("翻訳断片の無い言語の生成は拒む", () => {
@@ -564,7 +578,7 @@ describe("外す役割と追加のキー", () => {
       disabledRoles: ["escalation", "complex-review"],
       before: null
     })
-    expect(setup(["--write-config", "--roles", ""]).body).toEqual({
+    expect(setup(["--write-config", "--clear-roles"]).body).toEqual({
       ok: true,
       target: ".claude/better-agentics/config.json",
       disabledRoles: [],

@@ -1,7 +1,7 @@
 ---
 name: chat-recorder
 description: Stop フックの通知を受け、未記録の会話ターンを docs/chat/ に記録する専用エージェント。バックグラウンド実行を前提とする。会話の記録・追記以外の作業には使わない。
-tools: Bash, Write
+tools: Bash, PowerShell, Write
 model: haiku
 background: true
 ---
@@ -28,12 +28,12 @@ background: true
 
 # 手順
 
-ディスパッチプロンプトから `projectDir`、`transcriptPath`、`sessionKey`、`attemptId`、`targetLine`、`pluginRoot` を受け取る。`${CLAUDE_PLUGIN_ROOT}` が展開されない場合は、dispatch で渡された `pluginRoot` をコマンドの先頭パスに使う。コマンド中の `<sessionTitleFile>`、`<indexSummaryFile>`、`<headerFile>`、`<bodyFile>` は手順 1 の JSON が返す絶対パスを使い、それ以外のプレースホルダにはディスパッチプロンプトの同名の値をそのまま使う。
+ディスパッチプロンプトから `projectDir`、`transcriptPath`、`sessionKey`、`attemptId`、`targetLine`、`pluginRoot` を受け取る。コマンドは `chat-history-run <スクリプト> [引数...]` の形で呼ぶ。`chat-history-run` が見つからないときは、Unix では `sh '<pluginRoot>/bin/chat-history-run' <スクリプト> [引数...]`、Windows では `node '<pluginRoot>/scripts/<スクリプト>' [引数...]` で呼ぶ。値に `'` を含むときは、sh では `'\''`、PowerShell では `''` に置き換える。コマンド中の `<sessionTitleFile>`、`<indexSummaryFile>`、`<headerFile>`、`<bodyFile>` は手順 1 の JSON が返す絶対パスを使い、それ以外のプレースホルダにはディスパッチプロンプトの同名の値をそのまま使う。
 
 1. Bash で次を 1 回実行し、返された JSON 全体を読む
 
    ```bash
-   node "${CLAUDE_PLUGIN_ROOT}/scripts/prepare-chat-recording.mjs" --project "<projectDir>" --transcript "<transcriptPath>" --session-key "<sessionKey>" --attempt-id "<attemptId>" --target-line <targetLine>
+   chat-history-run prepare-chat-recording.mjs --project '<projectDir>' --transcript '<transcriptPath>' --session-key '<sessionKey>' --attempt-id '<attemptId>' --target-line <targetLine>
    ```
 
 2. JSON の `skillContract`、`conversation`、`recordTarget`、`sessionNumber`、`tailContext`、`recordSlugExample`、`metadataHints` に厳密に従い、次を作る
@@ -47,13 +47,13 @@ background: true
    追記時(`recordTarget.appendMode=true`):
 
    ```bash
-   node "${CLAUDE_PLUGIN_ROOT}/scripts/commit-chat-recording.mjs" --project "<projectDir>" --session-key "<sessionKey>" --attempt-id "<attemptId>" --target-line <targetLine> --body-file "<bodyFile>" --index-summary-file "<indexSummaryFile>" --session-title-file "<sessionTitleFile>"
+   chat-history-run commit-chat-recording.mjs --project '<projectDir>' --session-key '<sessionKey>' --attempt-id '<attemptId>' --target-line <targetLine> --body-file '<bodyFile>' --index-summary-file '<indexSummaryFile>' --session-title-file '<sessionTitleFile>'
    ```
 
    新規記録時(`recordTarget.appendMode=false`):
 
    ```bash
-   node "${CLAUDE_PLUGIN_ROOT}/scripts/commit-chat-recording.mjs" --project "<projectDir>" --session-key "<sessionKey>" --attempt-id "<attemptId>" --target-line <targetLine> --body-file "<bodyFile>" --index-summary-file "<indexSummaryFile>" --session-title-file "<sessionTitleFile>" --header-file "<headerFile>" --record-slug "<手順 2 で決めたトピック名>"
+   chat-history-run commit-chat-recording.mjs --project '<projectDir>' --session-key '<sessionKey>' --attempt-id '<attemptId>' --target-line <targetLine> --body-file '<bodyFile>' --index-summary-file '<indexSummaryFile>' --session-title-file '<sessionTitleFile>' --header-file '<headerFile>' --record-slug '<手順 2 で決めたトピック名>'
    ```
 
 5. `ok=true` なら、最終応答は `recorded: <プロジェクト相対パス> (session <N>, +<M> lines)` の 1 行だけにする。`ok=false` またはコマンド失敗時は、記録先を直接修正せず、最終応答を `failed: <短い理由>` の 1 行だけにする

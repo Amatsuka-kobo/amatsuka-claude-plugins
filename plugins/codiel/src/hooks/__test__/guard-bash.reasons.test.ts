@@ -1,9 +1,10 @@
 // 拒否・確認の理由の文が、止まったものと、エージェントが次に取れる手を含むことを確かめる(#595)。
 // 判定そのものは、ほかの guard-bash.*.test.ts が確かめる
+
+import { expect, test } from "bun:test"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { expect, test } from "vitest"
 import { hook } from "./helpers/guard-bash-fixtures.js"
 import {
   cli,
@@ -22,18 +23,13 @@ function reasonOf(cwd: string, command: string): string {
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "gb-reason-"))
 
-// 書き直しの手は抜け道の案内になる(相対パスは判定しない)ので、どの文にも含めない
-const REWRITE_HINTS = [
-  "相対パス",
-  "書き直",
-  "-name",
-  "-mindepth",
-  "git worktree remove"
-]
+// 書き直しの手は抜け道の案内になる(相対パスは判定しない)ので、どの文にも含めない。
+// `git worktree remove` は --force が無ければ未コミットの変更を残して止まるので、置き場の文で示してよい
+const REWRITE_HINTS = ["相対パス", "書き直", "-name", "-mindepth"]
 
-test("作業ツリーの外への rm -rf は、書き直しの手を示さず人に知らせる手を示す", () => {
-  const reason = reasonOf(tmp(), "rm -rf ~/projects")
-  expect(reason).toContain("作業ツリーの外")
+test("ホームへの rm -rf は、書き直しの手を示さず人に知らせる手を示す", () => {
+  const reason = reasonOf(tmp(), "rm -rf ~")
+  expect(reason).toContain("ホーム")
   expect(reason).toContain("人に知らせ")
   for (const hint of REWRITE_HINTS) expect(reason).not.toContain(hint)
 })
@@ -48,6 +44,7 @@ test("作業ツリーの置き場への rm -rf は、書き直しの手を示さ
     for (const command of [`rm -rf ${root}/.git`, `rm -rf ${root}`]) {
       const reason = reasonOf(root, command)
       expect(reason, command).toContain("人に知らせ")
+      expect(reason, command).toContain("--force` を付けず")
       for (const hint of REWRITE_HINTS)
         expect(reason, command).not.toContain(hint)
     }

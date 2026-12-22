@@ -1,8 +1,8 @@
+import { expect, test } from "bun:test"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { expect, test } from "vitest"
 import { readAntibody, writeAntibodyCreate } from "../lib/antibody-store.js"
 import { sha256Hex } from "../lib/infection-store.js"
 import { recurrenceKey } from "../lib/recurrence.js"
@@ -331,27 +331,29 @@ test("expired active を best-effort で expired にし、confirmed の expiry �
   })
 })
 
-test("hooks.json は PreToolUse を inoculate script に結線する", () => {
+test("hooks.json は PreToolUse を inoculate script に結線し、起動に失敗しても止めない", () => {
   const hooksPath = fileURLToPath(
     new URL("../../hooks/hooks.json", import.meta.url)
   )
   const hooks = JSON.parse(fs.readFileSync(hooksPath, "utf8")) as {
     hooks: Record<
       string,
-      Array<{ matcher?: string; hooks: Array<{ command: string }> }>
+      Array<{
+        matcher?: string
+        hooks: Array<{ command: string; onFailure?: string }>
+      }>
     >
   }
 
-  expect(hooks.hooks.PreToolUse).toEqual([
-    {
-      matcher: "Bash|Edit|Write",
-      hooks: [
-        {
-          type: "command",
-          command: `node "\${CLAUDE_PLUGIN_ROOT}/scripts/inoculate.mjs"`,
-          timeout: 15
-        }
-      ]
-    }
-  ])
+  // 1行の形そのものは agent-policy の launchers.test.ts が全プラグインで確かめる
+  const [group, ...rest] = hooks.hooks.PreToolUse
+  expect(rest).toEqual([])
+  expect(group.matcher).toBe("Bash|Edit|Write")
+  expect(group.hooks).toHaveLength(1)
+  expect(group.hooks[0]).toMatchObject({
+    type: "command",
+    timeout: 15,
+    onFailure: "continue"
+  })
+  expect(group.hooks[0].command).toContain(`bin/raphael-run" inoculate.mjs`)
 })

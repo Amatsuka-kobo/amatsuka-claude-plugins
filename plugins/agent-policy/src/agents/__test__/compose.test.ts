@@ -1,8 +1,8 @@
+import { afterEach, beforeEach, describe, expect, it } from "bun:test"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { compose, describeRoles, preambleOf } from "../compose"
 import { type FragmentDir, loadFragments } from "../fragments"
 import { textHash } from "../hash"
@@ -664,8 +664,8 @@ describe("英語断片での合成", () => {
     const en = loadFragments([EN], "claude")
     expect([...en.keys()].sort()).toEqual([...ja.keys()].sort())
     for (const [id, fragment] of en) {
-      expect(fragment.kind, id).toBe(ja.get(id)?.kind)
-      expect(fragment.tools, id).toEqual(ja.get(id)?.tools)
+      expect(fragment.kind, id).toBe<unknown>(ja.get(id)?.kind)
+      expect(fragment.tools, id).toEqual<unknown>(ja.get(id)?.tools)
       expect(fragment.defaultName, id).toBe(ja.get(id)?.defaultName)
     }
   })

@@ -85,3 +85,54 @@ workspace を組んだ検証用のリポジトリで、指定したプラグイ�
 - bun test に無い6つの `vi.*` の置き換え方
 - 挙動の違う項目のうち、テストだけの問題と実装を直す必要がある問題の切り分け
 - guidepost の http-handler の失敗の原因
+
+## 追記: 途中で止まった原因と切り替え後の結果(2026-12-21、#507)
+
+1回の実行が途中で止まった原因は、`--isolate` の実行中にテストのファイルが `process.exit` を呼ぶと、ランナーごと終了コード0で終わることである。`--parallel` はこれをワーカーの異常終了として失敗に数え、終了コード1で終わるので、`test` スクリプトは `--parallel` で動かす。
+
+### 止まったファイル
+
+12-15 に使った dd5671dd の木を取り出し、Bun 1.4.5 の `bun test --parallel --timeout=20000 plugins` で動かすと、290ファイルが75秒で終わり、1ファイルだけが「worker crashed: exit code 0」になった。
+
+| 項目 | 値 |
+| --- | --- |
+| ファイル | `plugins/codiel/src/__test__/raguel-records.test.ts` |
+| 終わり方 | import した `hooks/guard-write.ts` が、読み込んだ時点で hook の本体を動かし、空の標準入力を読んで `process.exit` を呼んだ |
+| `--isolate` で同じファイルと別のファイルを並べた結果 | 集計を出さず、後ろのファイルを動かさずに終了コード0で終わった |
+| 今の木 | このファイルは 37b60255(#537)で無くなっている |
+
+`process.exit(0)` を呼ぶだけのテストで、Bun 1.4.5 と 1.5.0 の両方の動きを確かめた。
+
+| オプション | 結果 | 終了コード |
+| --- | --- | --- |
+| `--isolate` | 集計を出さずに終わる | 0 |
+| `--parallel=2` | 「worker crashed: exit code 0」を失敗に数え、集計を出す | 1 |
+
+`/tmp` は原因ではない。この機械の `/tmp`(tmpfs)の直下は約1万800エントリー、深さ3までで約11万エントリーだった。今の木を `--isolate` で動かすと、`TMPDIR` が `/tmp` のときは470秒、`$HOME` の下の空のディレクトリのときは448秒で、どちらも全266ファイルが完走した。
+
+### 切り替え後の全件の実行
+
+Bun 1.5.0 で、`TMPDIR` を `/var/tmp` の下の空のディレクトリにし、PATH の先頭に pwsh 7.7.1・Bun 1.5.0・Deno 2.9.9・Node.js 26.15.1 を置いて動かした。`$HOME` の下を `TMPDIR` にすると、prompt-smith の sandbox のテスト3件が、祖先の `~/.claude` を見つけて失敗する。
+
+| コマンド | ファイル | テスト | pass | skip | fail | 時間 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 切り替え前の `vitest run` | 266 | 5398 | 5362 | 36 | 0 | 120秒 |
+| `bun test --isolate`(参考、import を置き換える前の木、`TMPDIR=/tmp`) | 266 | 5398 | 5349 | 48 | 1 | 470秒 |
+| `bun run test` | 266 | 5398 | 5350 | 48 | 0 | 96秒 |
+| `LAUNCHERS_REQUIRE_ALL_RUNTIMES=1 bun run test` | 266 | 5398 | 5363 | 35 | 0 | 96秒 |
+
+- `--isolate` の1件の失敗は、codiel の `get --active` が返す `legacyRuns` の並びである。Bun の `readdirSync` は名前順に並べず、tmpfs では作った順の逆になる。テストで並びを揃えてから比べる形に直した。
+- `LAUNCHERS_REQUIRE_ALL_RUNTIMES=1` で増える13件は、「CI では node・bun・deno が揃っている」を確かめるテストである。
+- 故障を NODE_OPTIONS で子プロセスに入れるテストが13件ある。metatron の12件(I7・I29 の3件・F18・F19 の2件・K3・OR5・OR5b の2件・OR5c)と、Windows の CI だけで動く cogni-code の `cmd-shim.test.ts` の python.exe の1件である。bun は NODE_OPTIONS を読まないので、子プロセスを PATH の node で起動して Bun でも動かす。metatron の12件は node が PATH に無いときだけ飛ぶ。
+- cogni-code の Windows のテストは、npm の本体と .cmd が起動する node を `process.execPath` の隣から探していたので、bun test では8件が失敗した。PATH の node から引く形に直した。
+
+### 設定の置き場
+
+| 設定 | 置き場 | 理由 |
+| --- | --- | --- |
+| 分離 | `test` スクリプトの `--parallel` | `process.exit` を失敗に数える |
+| 時間切れの20秒 | `test` スクリプトの `--timeout=20000` | `bunfig.toml` の `[test] timeout` は読まれない |
+| `TZ=Asia/Tokyo` | `bunfig.toml` の `preload`(`test-preload.ts`) | 指定しないと bun test は UTC で動く |
+| テストの型 | `tsconfig.json` の `types` の `bun-types/test` | `bun` を入れると `fetch` などの大域の型が Bun のものに変わり、Node.js と Deno でも動く `src/` の型検査が緩む |
+
+bun-types の `toBe`・`toEqual`・`toStrictEqual`・`toContain` は、期待値の型を実際の値の型に合わせるよう求める。vitest では通っていた31箇所は、期待値の型を `<unknown>` で外した。raphael の `detect-edit-churn.test.ts` の `test.each` は、bun-types が残余引数の末尾に完了のコールバックを含めるため、引数を配列の型に変換した。

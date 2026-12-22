@@ -1,7 +1,34 @@
 #!/usr/bin/env node
 
-// src/list-issues.ts
+// src/safe-spawn.ts
 import { spawnSync } from "node:child_process";
+import path from "node:path";
+function safeSpawn(command, args, options = {}) {
+  const key = Object.keys(process.env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
+  const searchPath = (process.env[key] ?? "").split(path.delimiter).filter((e) => path.isAbsolute(e)).join(path.delimiter);
+  if (searchPath === "") {
+    return {
+      status: null,
+      stdout: "",
+      stderr: "",
+      error: new Error(`spawn ${command} ENOENT`)
+    };
+  }
+  const res = spawnSync(command, args, {
+    ...options,
+    env: { ...process.env, [key]: searchPath },
+    encoding: "utf8",
+    windowsHide: true
+  });
+  return {
+    status: res.status,
+    stdout: res.stdout ?? "",
+    stderr: res.stderr ?? "",
+    error: res.error
+  };
+}
+
+// src/list-issues.ts
 function fail(step, error) {
   console.log(JSON.stringify({ ok: false, step, error }, null, 2));
   process.exit(0);
@@ -9,30 +36,27 @@ function fail(step, error) {
 var args = process.argv.slice(2);
 var staleDaysThreshold = 90;
 var now = Date.now();
-for (let i = 0; i < args.length; i++) {
+for (let i = 0;i < args.length; i++) {
   if (args[i] === "--stale-days") {
     const v = args[++i];
     if (!/^\d+$/.test(v ?? ""))
-      fail(
-        "args",
-        `--stale-days \u306F\u6B63\u306E\u6574\u6570\u3067\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044: ${v ?? "(missing)"}`
-      );
+      fail("args", `--stale-days は正の整数で指定してください: ${v ?? "(missing)"}`);
     staleDaysThreshold = Number(v);
   } else if (args[i] === "--now") {
     const t = Date.parse(args[++i] ?? "");
     if (Number.isNaN(t))
-      fail("args", "--now \u306F ISO 8601 \u5F62\u5F0F\u3067\u6307\u5B9A\u3057\u3066\u304F\u3060\u3055\u3044");
+      fail("args", "--now は ISO 8601 形式で指定してください");
     now = t;
   } else {
-    fail("args", `\u4E0D\u660E\u306A\u5F15\u6570: ${args[i]}`);
+    fail("args", `不明な引数: ${args[i]}`);
   }
 }
 function gh(...a) {
-  const res = spawnSync("gh", a, { encoding: "utf8" });
+  const res = safeSpawn("gh", a);
   if (res.status !== 0) {
     return {
       ok: false,
-      error: (res.stderr || res.stdout || String(res.error ?? "gh \u306E\u5B9F\u884C\u306B\u5931\u6557")).trim()
+      error: (res.stderr || res.stdout || String(res.error ?? "gh の実行に失敗")).trim()
     };
   }
   return { ok: true, stdout: res.stdout };
@@ -41,40 +65,27 @@ function parsePaginated(stdout, step) {
   try {
     return JSON.parse(stdout.trim()).flat();
   } catch (e) {
-    fail(
-      step,
-      `JSON \u30D1\u30FC\u30B9\u306B\u5931\u6557: ${e instanceof Error ? e.message : String(e)}`
-    );
+    fail(step, `JSON パースに失敗: ${e instanceof Error ? e.message : String(e)}`);
   }
 }
 var userRes = gh("api", "user");
-if (!userRes.ok) fail("user", userRes.error);
+if (!userRes.ok)
+  fail("user", userRes.error);
 var currentLogin;
 try {
   currentLogin = JSON.parse(userRes.stdout).login;
 } catch (e) {
-  fail(
-    "user",
-    `JSON \u30D1\u30FC\u30B9\u306B\u5931\u6557: ${e instanceof Error ? e.message : String(e)}`
-  );
+  fail("user", `JSON パースに失敗: ${e instanceof Error ? e.message : String(e)}`);
 }
-var issuesRes = gh(
-  "api",
-  "--paginate",
-  "--slurp",
-  "repos/{owner}/{repo}/issues?state=open&per_page=100"
-);
-if (!issuesRes.ok) fail("issues", issuesRes.error);
+var issuesRes = gh("api", "--paginate", "--slurp", "repos/{owner}/{repo}/issues?state=open&per_page=100");
+if (!issuesRes.ok)
+  fail("issues", issuesRes.error);
 var rawIssues = parsePaginated(issuesRes.stdout, "issues");
-var labelsRes = gh(
-  "api",
-  "--paginate",
-  "--slurp",
-  "repos/{owner}/{repo}/labels?per_page=100"
-);
-if (!labelsRes.ok) fail("labels", labelsRes.error);
+var labelsRes = gh("api", "--paginate", "--slurp", "repos/{owner}/{repo}/labels?per_page=100");
+if (!labelsRes.ok)
+  fail("labels", labelsRes.error);
 var rawLabels = parsePaginated(labelsRes.stdout, "labels");
-var DAY = 24 * 60 * 60 * 1e3;
+var DAY = 24 * 60 * 60 * 1000;
 var issues = rawIssues.filter((i) => !i.pull_request).map((i) => {
   const staleDays = Math.floor((now - Date.parse(i.updated_at)) / DAY);
   return {
@@ -94,10 +105,4 @@ var labels = rawLabels.map((l) => ({
   name: l.name,
   description: l.description ?? ""
 }));
-console.log(
-  JSON.stringify(
-    { ok: true, currentLogin, staleDaysThreshold, issues, labels },
-    null,
-    2
-  )
-);
+console.log(JSON.stringify({ ok: true, currentLogin, staleDaysThreshold, issues, labels }, null, 2));

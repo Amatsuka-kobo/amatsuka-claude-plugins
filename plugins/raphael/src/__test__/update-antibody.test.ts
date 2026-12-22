@@ -1,8 +1,8 @@
+import { expect, test } from "bun:test"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { expect, test } from "vitest"
 import {
   antibodiesDirectory,
   readAntibody,
@@ -1043,6 +1043,98 @@ test("audit は読み取れない抗体ファイルを errors に載せる", asy
     expect(audit.results).toEqual([])
     expect(audit.errors).toHaveLength(1)
     expect(audit.errors[0]?.file).toBe("broken.md")
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("--input はファイルから JSON を読み、stdin の内容を無視する", async () => {
+  const dir = project()
+  try {
+    const file = path.join(dir, "request.json")
+    fs.writeFileSync(file, JSON.stringify(createRequest()))
+    const created = await invoke(dir, ["create", "--input", file], "not json")
+    expect(created).toMatchObject({ code: 0, stderr: "" })
+    const id = (json(created).antibody as Antibody).id
+
+    fs.writeFileSync(file, JSON.stringify({ body: "Changed guidance." }))
+    expect(
+      (await invoke(dir, ["patch", "--input", file, id], "not json")).code
+    ).toBe(0)
+    expect(readAntibody(dir, id).body).toBe("Changed guidance.")
+
+    fs.writeFileSync(file, JSON.stringify({ ids: ["not-present"] }))
+    expect(
+      (await invoke(dir, ["mark-distilled", "--input", file], "not json")).code
+    ).toBe(0)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("--input のファイルが無い・--input に値が無いときは exit 2 で書き込まない", async () => {
+  const dir = project()
+  try {
+    const missing = await invoke(dir, [
+      "create",
+      "--input",
+      path.join(dir, "none.json")
+    ])
+    expect(missing.code).not.toBe(0)
+    expect(json(missing)).toMatchObject({ ok: false })
+    const noValue = await invoke(dir, ["create", "--input"])
+    expect(noValue).toMatchObject({ code: 2 })
+    expect(json(noValue)).toMatchObject({
+      ok: false,
+      error: { field: "input" }
+    })
+    expect(fs.existsSync(antibodiesDirectory(dir))).toBe(false)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("create --dry-run は抗体を書かずに検査結果を返す", async () => {
+  const dir = project()
+  try {
+    const dryRun = await invoke(dir, ["create", "--dry-run"], createRequest())
+    expect(dryRun).toMatchObject({ code: 0, stderr: "" })
+    expect(json(dryRun)).toMatchObject({
+      ok: true,
+      dry_run: true,
+      antibody: { source: "infection-1", body: "Run focused tests." }
+    })
+    expect(fs.existsSync(antibodiesDirectory(dir))).toBe(false)
+
+    const extra = await invoke(dir, ["create", "--dry-run"], {
+      ...createRequest(),
+      unknown: 1
+    })
+    expect(extra).toMatchObject({ code: 2 })
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("body の無い操作は stdin を読まない(不正な入力でも成功する)", async () => {
+  const dir = project()
+  try {
+    const value = antibody()
+    writeAntibodyCreate(dir, value)
+    expect(
+      (await invoke(dir, ["set-status", value.id, "confirmed"], "not json"))
+        .code
+    ).toBe(0)
+    expect(
+      (await invoke(dir, ["record-fire", value.id], "not json")).code
+    ).toBe(0)
+    expect((await invoke(dir, ["extend", value.id], "not json")).code).toBe(0)
+    expect((await invoke(dir, ["audit"], "not json")).code).toBe(0)
+    expect(
+      (await invoke(dir, ["--dry-run", "migrate-stats"], "not json")).code
+    ).toBe(0)
+    // body を使う操作は、stdin が不正なら従来どおり拒否する
+    expect((await invoke(dir, ["create"], "not json")).code).toBe(2)
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }

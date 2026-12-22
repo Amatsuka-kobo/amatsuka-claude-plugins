@@ -1,4 +1,4 @@
-import { expect, test } from "vitest"
+import { expect, test } from "bun:test"
 import { labelWidth } from "../geometry.js"
 
 test("labelWidth は全角を 12、それ以外を 7 として数える", () => {

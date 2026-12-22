@@ -330,11 +330,14 @@ function withPath(value) {
   return { ...process.env, [pathKey()]: value };
 }
 function gitToplevel(cwd) {
+  return gitRevParse(cwd, ["--show-toplevel"]);
+}
+function gitRevParse(cwd, args) {
   const gitPath = (process.env[pathKey()] ?? "").split(path2.delimiter).filter((e) => path2.isAbsolute(e)).join(path2.delimiter);
   if (gitPath === "")
     return null;
   try {
-    const res = spawnSync("git", ["rev-parse", "--show-toplevel"], {
+    const res = spawnSync("git", ["rev-parse", ...args], {
       cwd,
       env: withPath(gitPath),
       encoding: "utf8",
@@ -346,7 +349,7 @@ function gitToplevel(cwd) {
     const out = res.stdout?.trim();
     if (!out)
       return null;
-    return path2.resolve(out);
+    return path2.resolve(cwd, out);
   } catch {
     return null;
   }

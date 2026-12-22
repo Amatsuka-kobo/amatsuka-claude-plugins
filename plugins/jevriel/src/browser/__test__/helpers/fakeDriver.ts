@@ -1,4 +1,4 @@
-import { vi } from "vitest"
+import { vi } from "bun:test"
 import type { GoalDriver, PlannedAction } from "../../driver.js"
 import type { AriaNode } from "../../snapshot.js"
 
@@ -14,7 +14,7 @@ export function fakeDriver(
   } = {}
 ) {
   const url = options.url ?? "https://example.test/?token=private"
-  const driver: GoalDriver = {
+  const driver = {
     observe: vi.fn(async () => {
       if (options.observeError) throw options.observeError
       return {
@@ -29,12 +29,12 @@ export function fakeDriver(
     act: vi.fn(async (_action: PlannedAction) => {
       if (options.actError) throw options.actError
     }),
-    selectOptions: vi.fn(async () => null),
+    selectOptions: vi.fn<GoalDriver["selectOptions"]>(async () => null),
     blockedNavigation: vi.fn(() => options.blocked ?? null),
     screenshot: vi.fn(async (_file: string) => {}),
     finish: vi.fn(async (dir: string | null) =>
       dir ? ["final.png", "trace.zip"] : []
     )
-  }
+  } satisfies GoalDriver
   return driver
 }

@@ -1,7 +1,7 @@
 {
   "name": "gh-utility-scripts",
-  "version": "0.6.1-dev",
+  "version": "0.6.2-dev",
   "private": true,
   "type": "module",
-  "scripts": { "build": "tsx build.ts" }
+  "scripts": { "build": "bun run build.ts" }
 }

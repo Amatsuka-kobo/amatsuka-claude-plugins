@@ -1,8 +1,9 @@
 // 1.3 で始めた run の state(raguelContract・raguelRunId・評価の記録を持つ)を 1.4 の codiel-state が
 // そのまま続けられることを確かめる。Raguel の記録は置かない
+
+import { expect, test } from "bun:test"
 import fs from "node:fs"
 import path from "node:path"
-import { expect, test } from "vitest"
 import {
   git,
   init,

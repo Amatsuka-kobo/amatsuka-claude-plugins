@@ -9,9 +9,9 @@
 | 区分 | 採用技術 |
 | --- | --- |
 | 言語 | TypeScript 6.0(ESM) |
-| ランタイム | Node.js 26.15・Bun 1.4.5・Deno 2.9.9 |
+| ランタイム | Node.js 26.15・Bun 1.5・Deno 2.9 |
 
-- ランタイムと pnpm のバージョンは `mise.toml` で固定する。
+- ランタイムのバージョンは `mise.toml` で固定する。
 - プラグインの CLI は、環境変数 `AMATSUKA_JS_RUNTIME` で選んだランタイムで動かす。
 - バンドルは Bun.build(`target: "node"`)で作り、ESM の `.mjs` を出力する。出力は Node.js 22 以上・Deno 2.9 以上でも動く形に保つ。
 - 共通の開発依存はルートの `package.json` に、プラグイン固有のランタイム依存はそのプラグインの `package.json` に置く。
@@ -58,7 +58,7 @@
   "impl": ["plugins/*/src/**", "plugins/*/build.ts"],
   "prompt": ["plugins/*/skills/**", "plugins/*/agents/**", "plugins/*/commands/**", "plugins/*/references/**", "plugins/*/assets/**", "plugins/*/workflows/**", ".claude/**", ".agents/**"],
   "bundle": ["plugins/*/bin/**", "plugins/*/scripts/**", "plugins/*/dist/**"],
-  "manifest": [".claude-plugin/**", "plugins/*/.claude-plugin/**", "plugins/*/.grok-plugin/**", "plugins/*/.codex-plugin/**", "plugins/*/hooks/**", "package.json", "plugins/*/package.json", "pnpm-workspace.yaml", "tsconfig.json", "tsconfig.build.json", "biome.json", "vitest.config.ts", "scripts/**", "tools/**", ".vscode/**", ".github/**", ".gitattributes"],
+  "manifest": [".claude-plugin/**", "plugins/*/.claude-plugin/**", "plugins/*/.grok-plugin/**", "plugins/*/.codex-plugin/**", "plugins/*/hooks/**", "package.json", "plugins/*/package.json", "tsconfig.json", "tsconfig.build.json", "biome.json", "bunfig.toml", "test-preload.ts", "scripts/**", "tools/**", ".vscode/**", ".github/**", ".gitattributes"],
   "docs": ["ARCHITECTURE.md", "harness-docs/**", "docs/**", "plugins/*/docs/**", "plugins/*/README.md", "README.md", "CLAUDE.md"]
 }
 ```
@@ -67,11 +67,11 @@
 
 | 用途 | コマンド | 前提 |
 | --- | --- | --- |
-| 1 つのプラグインだけをビルドする | `pnpm --filter "./plugins/<plugin>" build` | `mise install` と `pnpm install` 済み |
+| 1 つのプラグインだけをビルドする | `bun run --filter "./plugins/<plugin>" build` | `mise install` と `bun install` 済み |
 
 ## テスト方針
 
-- ユニットテストは vitest で書く。E2E テストは持たない。
+- ユニットテストは `bun:test` で書く。E2E テストは持たない。
 - テストは対象ソースと同じディレクトリの `__test__/` に `<対象ファイル名>.test.ts` として置く(`src/lib/architecture.ts` のテストは `src/lib/__test__/architecture.test.ts`)。
 - 複数のモジュールにまたがる統合テストは、入口のあるディレクトリの `__test__/` に置く。
 - 複数のテストから使うヘルパーは `__test__/helpers/` に置き、`.test.ts` を付けない。
@@ -114,7 +114,7 @@
 
 ### 配布物と取得物
 
-- 配布物層(`plugins/*/scripts/`・`plugins/*/dist/`)を手で編集しない。`src/` を変えて `pnpm run build` で再生成する。
+- 配布物層(`plugins/*/scripts/`・`plugins/*/dist/`)を手で編集しない。`src/` を変えて `bun run build` で再生成する。
 - ShellScript の `plugins/codiel/scripts/install-harness.sh` は、直接編集する。
 - `plugins/*/bin/` のランチャー(`<plugin>-run`・`<plugin>-run.ps1`・`<plugin>-mcp`)は、直接編集する。中身は全プラグインで同じにする。
 - ネイティブコードと辞書は、バンドル・git・`package.json` に入れず、初回に取得して `${CLAUDE_PLUGIN_DATA}` に置く。
@@ -138,11 +138,11 @@
 
 ### ソースとビルド
 
-- `plugins/*/src/` を変えたら、`pnpm run build` を実行する。
+- `plugins/*/src/` を変えたら、`bun run build` を実行する。
 - 複数のプラグインが独立に実装する同じ規則を変えたら、その規則を持つ全プラグインの実装を追随させる。
-- `pnpm-workspace.yaml` は、スクリプトを持つプラグインを追加・削除するときだけ変える。
-- `pnpm-workspace.yaml` を変えたら、`pnpm install` を実行して `pnpm run build` を通す。
-- `tsconfig.json`・`biome.json`・`vitest.config.ts` を変えたら、全プラグインで検査を通す。
+- ルートの `package.json` の `workspaces` は、スクリプトを持つプラグインを追加・削除するときだけ変える。
+- `workspaces` を変えたら、`bun install` を実行して `bun run build` を通す。
+- `tsconfig.json`・`biome.json`・`bunfig.toml`・`test-preload.ts` を変えたら、全プラグインで検査を通す。
 
 ### バージョン
 
@@ -158,6 +158,7 @@
 - `hooks/hooks.json` を変えたら、Grok Build 向けの `hooks/grok-hooks.json` にも同じ変更が要るか確かめる。
 - `.claude-plugin/marketplace.json` は、プラグインを追加・削除するときだけ変える。
 - `marketplace.json` を変えたら、対応する `plugins/<plugin>/.claude-plugin/plugin.json` があることを確かめる。
+- プラグインを追加・削除したら、`.github/workflows/<plugin>.yml` も追加・削除する。
 - `CLAUDE.md` を変えたら、ARCHITECTURE と内容が重ならないことを確かめる。
 
 ### 書式の契約

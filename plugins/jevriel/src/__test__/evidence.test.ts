@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test"
 import {
   mkdir,
   mkdtemp,
@@ -8,7 +9,6 @@ import {
 } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { isAbsolute, join } from "node:path"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   captureFlags,
   createRunDir,
@@ -196,7 +196,9 @@ describe("finalizeEvidence", () => {
       dir,
       files: ["step-1.png", "log.json", "result.json"]
     })
-    expect(savedFiles).toEqual(finalized.evidence?.files.slice().sort())
+    expect(savedFiles).toEqual<unknown>(
+      finalized.evidence?.files.slice().sort()
+    )
     expect(result).toEqual(finalized)
     expect(JSON.parse(await readFile(join(dir, "log.json"), "utf8"))).toEqual(
       []
@@ -228,7 +230,7 @@ describe("finalizeEvidence", () => {
       files: []
     })
     expect(finalized.evidence?.dir).toBe(dir)
-    expect(await readdir(dir)).toEqual(["log.json", "result.json"])
+    expect((await readdir(dir)).sort()).toEqual(["log.json", "result.json"])
   })
 
   it("does not write when the directory is null", async () => {

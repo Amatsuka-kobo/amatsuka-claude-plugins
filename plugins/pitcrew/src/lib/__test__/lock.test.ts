@@ -1,8 +1,8 @@
+import { expect, test } from "bun:test"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { expect, test } from "vitest"
 import { runTsAsync } from "../../testing/run-ts.js"
 import { withRunLock } from "../lock.js"
 

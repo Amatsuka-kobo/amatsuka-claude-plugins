@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "bun:test"
 import { mulberry32, splitEvalSet } from "../lib/split-eval-set.js"
 
 const makeSet = (positives: number, negatives: number) => [

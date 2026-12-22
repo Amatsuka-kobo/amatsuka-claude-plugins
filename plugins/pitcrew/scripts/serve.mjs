@@ -10,10 +10,7 @@ import path from "node:path";
 function writeFileAtomic(filePath, content) {
   const dir = path.dirname(filePath);
   fs.mkdirSync(dir, { recursive: true });
-  const tmp = path.join(
-    dir,
-    `.tmp-${process.pid}-${crypto.randomBytes(4).toString("hex")}`
-  );
+  const tmp = path.join(dir, `.tmp-${process.pid}-${crypto.randomBytes(4).toString("hex")}`);
   try {
     fs.writeFileSync(tmp, content);
     fs.renameSync(tmp, filePath);
@@ -51,15 +48,19 @@ function serializeFrontmatter(data) {
     }
   }
   lines.push("---");
-  return lines.join("\n");
+  return lines.join(`
+`);
 }
 function parseFrontmatter(text) {
   const m = text.match(/^---\n([\s\S]*?)\n---\n?/);
-  if (!m) return { data: {}, body: text };
+  if (!m)
+    return { data: {}, body: text };
   const data = {};
-  for (const line of m[1].split("\n")) {
+  for (const line of m[1].split(`
+`)) {
     const kv = line.match(/^([A-Za-z][\w-]*):\s*(.*)$/);
-    if (!kv) continue;
+    if (!kv)
+      continue;
     const [, key, raw] = kv;
     const value = raw.trimEnd();
     if (value.startsWith("[") && value.endsWith("]")) {
@@ -86,8 +87,8 @@ function defaults() {
     port: DEFAULT_PORT
   };
 }
-function configPath(projectDir2) {
-  return path2.join(projectDir2, ".claude", "pitcrew.local.md");
+function configPath(projectDir) {
+  return path2.join(projectDir, ".claude", "pitcrew.local.md");
 }
 function oneOf(value, allowed) {
   return typeof value === "string" && allowed.includes(value) ? value : null;
@@ -95,17 +96,18 @@ function oneOf(value, allowed) {
 function asArray(value) {
   return Array.isArray(value) ? value.filter((v) => v !== "") : null;
 }
-function loadConfig(projectDir2) {
+function loadConfig(projectDir) {
   const cfg = defaults();
   let raw;
   try {
-    raw = fs2.readFileSync(configPath(projectDir2), "utf8");
+    raw = fs2.readFileSync(configPath(projectDir), "utf8");
   } catch {
     return cfg;
   }
   const { data } = parseFrontmatter(raw);
   const viewer = oneOf(data.viewer, ["browser", "tui", "files"]);
-  if (viewer) cfg.viewer = viewer;
+  if (viewer)
+    cfg.viewer = viewer;
   const targets = asArray(data.capture_targets);
   if (targets)
     cfg.captureTargets = {
@@ -114,28 +116,35 @@ function loadConfig(projectDir2) {
       test: targets.includes("test")
     };
   const globs = asArray(data.artifact_globs);
-  if (globs && globs.length > 0) cfg.artifactGlobs = globs;
+  if (globs && globs.length > 0)
+    cfg.artifactGlobs = globs;
   const commands = asArray(data.test_commands);
-  if (commands) cfg.testCommands = commands;
+  if (commands)
+    cfg.testCommands = commands;
   const timing = oneOf(data.injection_timing, [
     "hybrid",
     "turn-boundary",
     "immediate"
   ]);
-  if (timing) cfg.injectionTiming = timing;
+  if (timing)
+    cfg.injectionTiming = timing;
   const theme = oneOf(data.theme, ["device", "light", "dark"]);
-  if (theme) cfg.theme = theme;
+  if (theme)
+    cfg.theme = theme;
   if (typeof data.port === "string" && /^\d+$/.test(data.port)) {
-    const port2 = Number(data.port);
-    if (port2 >= 1 && port2 <= 65535) cfg.port = port2;
+    const port = Number(data.port);
+    if (port >= 1 && port <= 65535)
+      cfg.port = port;
   }
   return cfg;
 }
 function validStringArray(value) {
-  if (!Array.isArray(value)) return null;
+  if (!Array.isArray(value))
+    return null;
   const out = [];
   for (const v of value) {
-    if (typeof v !== "string" || v === "" || /[,\n\r]/.test(v)) return null;
+    if (typeof v !== "string" || v === "" || /[,\n\r]/.test(v))
+      return null;
     out.push(v);
   }
   return out;
@@ -154,17 +163,19 @@ function validateConfig(input) {
   if (typeof targets.diff !== "boolean" || typeof targets.artifact !== "boolean" || typeof targets.test !== "boolean")
     return { error: "captureTargets" };
   const globs = validStringArray(obj.artifactGlobs);
-  if (globs === null || globs.length === 0) return { error: "artifactGlobs" };
+  if (globs === null || globs.length === 0)
+    return { error: "artifactGlobs" };
   const commands = validStringArray(obj.testCommands);
-  if (commands === null) return { error: "testCommands" };
+  if (commands === null)
+    return { error: "testCommands" };
   const timing = obj.injectionTiming;
   if (timing !== "hybrid" && timing !== "turn-boundary" && timing !== "immediate")
     return { error: "injectionTiming" };
   const theme = obj.theme;
   if (theme !== "device" && theme !== "light" && theme !== "dark")
     return { error: "theme" };
-  const port2 = obj.port;
-  if (typeof port2 !== "number" || !Number.isInteger(port2) || port2 < 1 || port2 > 65535)
+  const port = obj.port;
+  if (typeof port !== "number" || !Number.isInteger(port) || port < 1 || port > 65535)
     return { error: "port" };
   return {
     config: {
@@ -178,49 +189,53 @@ function validateConfig(input) {
       testCommands: commands,
       injectionTiming: timing,
       theme,
-      port: port2
+      port
     }
   };
 }
 var CONFIG_BODY = `
-# pitcrew \u8A2D\u5B9A
+# pitcrew 設定
 
-\`/pitcrew:config\` \u3067\u751F\u6210\u3002\u624B\u3067\u7DE8\u96C6\u3057\u3066\u3082\u6709\u52B9(\u6B21\u306E hook \u8D77\u52D5\u304B\u3089\u53CD\u6620\u3055\u308C\u308B)\u3002
+\`/pitcrew:config\` で生成。手で編集しても有効(次の hook 起動から反映される)。
 
 - viewer: browser | tui | files
-- capture_targets: diff / artifact / test \u306E\u7D44\u307F\u5408\u308F\u305B(\u5916\u3057\u305F\u7A2E\u5225\u306F\u6355\u6349\u3057\u306A\u3044)
-- artifact_globs: \u6210\u679C\u7269\u3068\u3057\u3066\u6355\u6349\u3059\u308B glob(\u8A2D\u5B9A\u6642\u306F\u65E2\u5B9A docs/**/*.md \u3092\u7F6E\u304D\u63DB\u3048\u3002\u7A7A\u914D\u5217\u306F\u65E2\u5B9A\u306E\u307E\u307E\u3002docs/chat/ \u306F\u5E38\u306B\u9664\u5916)
-- test_commands: \u30C6\u30B9\u30C8\u30FB\u30D3\u30EB\u30C9\u5224\u5B9A\u306E\u8FFD\u52A0\u30B3\u30DE\u30F3\u30C9\u63A5\u982D\u8F9E(\u65E2\u5B9A\u30EA\u30B9\u30C8\u306B\u8FFD\u52A0)
+- capture_targets: diff / artifact / test の組み合わせ(外した種別は捕捉しない)
+- artifact_globs: 成果物として捕捉する glob(設定時は既定 docs/**/*.md を置き換え。空配列は既定のまま。docs/chat/ は常に除外)
+- test_commands: テスト・ビルド判定の追加コマンド接頭辞(既定リストに追加)
 - injection_timing: hybrid | turn-boundary | immediate
-- theme: \u30D6\u30E9\u30A6\u30B6\u30D3\u30E5\u30FC\u30A2\u306E\u521D\u671F\u30C6\u30FC\u30DE(device | light | dark)
-- port: \u30D6\u30E9\u30A6\u30B6\u30D3\u30E5\u30FC\u30A2\u306E\u5F85\u53D7\u30DD\u30FC\u30C8
+- theme: ブラウザビューアの初期テーマ(device | light | dark)
+- port: ブラウザビューアの待受ポート
 `;
-function saveConfig(projectDir2, config2) {
+function saveConfig(projectDir, config) {
   const targets = [];
-  if (config2.captureTargets.diff) targets.push("diff");
-  if (config2.captureTargets.artifact) targets.push("artifact");
-  if (config2.captureTargets.test) targets.push("test");
+  if (config.captureTargets.diff)
+    targets.push("diff");
+  if (config.captureTargets.artifact)
+    targets.push("artifact");
+  if (config.captureTargets.test)
+    targets.push("test");
   const lines = [
     "---",
-    `viewer: ${config2.viewer}`,
+    `viewer: ${config.viewer}`,
     `capture_targets: [${targets.join(", ")}]`,
-    `artifact_globs: [${config2.artifactGlobs.map((g) => JSON.stringify(g)).join(", ")}]`,
-    `test_commands: [${config2.testCommands.map((c) => JSON.stringify(c)).join(", ")}]`,
-    `injection_timing: ${config2.injectionTiming}`,
-    `theme: ${config2.theme}`,
-    `port: "${config2.port}"`,
+    `artifact_globs: [${config.artifactGlobs.map((g) => JSON.stringify(g)).join(", ")}]`,
+    `test_commands: [${config.testCommands.map((c) => JSON.stringify(c)).join(", ")}]`,
+    `injection_timing: ${config.injectionTiming}`,
+    `theme: ${config.theme}`,
+    `port: "${config.port}"`,
     "---"
   ];
-  const file = configPath(projectDir2);
+  const file = configPath(projectDir);
   fs2.mkdirSync(path2.dirname(file), { recursive: true });
-  writeFileAtomic(file, `${lines.join("\n")}
+  writeFileAtomic(file, `${lines.join(`
+`)}
 ${CONFIG_BODY}`);
 }
 
 // src/lib/run.ts
 import path3 from "node:path";
-function pitcrewDir(projectDir2) {
-  return path3.join(projectDir2, ".pitcrew");
+function pitcrewDir(projectDir) {
+  return path3.join(projectDir, ".pitcrew");
 }
 
 // src/server/http.ts
@@ -239,12 +254,14 @@ function asString(value) {
   return typeof value === "string" && value !== "" ? value : null;
 }
 function asPaths(value) {
-  if (Array.isArray(value)) return value;
-  if (typeof value === "string" && value !== "") return [value];
+  if (Array.isArray(value))
+    return value;
+  if (typeof value === "string" && value !== "")
+    return [value];
   return [];
 }
-function readItems(projectDir2, status) {
-  const dir = path4.join(pitcrewDir(projectDir2), status);
+function readItems(projectDir, status) {
+  const dir = path4.join(pitcrewDir(projectDir), status);
   let names;
   try {
     names = fs3.readdirSync(dir);
@@ -253,10 +270,12 @@ function readItems(projectDir2, status) {
   }
   const items = [];
   for (const name of names.sort().reverse()) {
-    if (!name.endsWith(".md")) continue;
+    if (!name.endsWith(".md"))
+      continue;
     let raw;
     try {
-      if (!fs3.statSync(path4.join(dir, name)).isFile()) continue;
+      if (!fs3.statSync(path4.join(dir, name)).isFile())
+        continue;
       raw = fs3.readFileSync(path4.join(dir, name), "utf8");
     } catch {
       continue;
@@ -285,41 +304,38 @@ function countMd(dir) {
     return 0;
   }
 }
-function listState(projectDir2) {
-  const base = pitcrewDir(projectDir2);
+function listState(projectDir) {
+  const base = pitcrewDir(projectDir);
   let hasRun = false;
   let startedAt = null;
   let lastCaptureAt = null;
   let phase = null;
   try {
-    const parsed = JSON.parse(
-      fs3.readFileSync(path4.join(base, "run.json"), "utf8")
-    );
+    const parsed = JSON.parse(fs3.readFileSync(path4.join(base, "run.json"), "utf8"));
     hasRun = true;
-    if (typeof parsed.startedAt === "string") startedAt = parsed.startedAt;
+    if (typeof parsed.startedAt === "string")
+      startedAt = parsed.startedAt;
     if (typeof parsed.lastCaptureAt === "string")
       lastCaptureAt = parsed.lastCaptureAt;
-    if (typeof parsed.phase === "string") phase = parsed.phase;
-  } catch {
-  }
+    if (typeof parsed.phase === "string")
+      phase = parsed.phase;
+  } catch {}
   return {
     hasRun,
     startedAt,
     lastCaptureAt,
     phase,
-    review: readItems(projectDir2, "review"),
-    reviewed: readItems(projectDir2, "reviewed"),
+    review: readItems(projectDir, "review"),
+    reviewed: readItems(projectDir, "reviewed"),
     openComments: countMd(path4.join(base, "comments")),
     processedComments: countMd(path4.join(base, "comments", "processed"))
   };
 }
-function readItemBody(projectDir2, status, name) {
-  if (!isSafeName(name)) return null;
+function readItemBody(projectDir, status, name) {
+  if (!isSafeName(name))
+    return null;
   try {
-    return fs3.readFileSync(
-      path4.join(pitcrewDir(projectDir2), status, name),
-      "utf8"
-    );
+    return fs3.readFileSync(path4.join(pitcrewDir(projectDir), status, name), "utf8");
   } catch {
     return null;
   }
@@ -328,38 +344,32 @@ function readItemBody(projectDir2, status, name) {
 // src/lib/viewer-ops.ts
 import fs4 from "node:fs";
 import path5 from "node:path";
-function approveItem(projectDir2, name) {
-  if (!isSafeName(name)) return false;
-  const base = pitcrewDir(projectDir2);
+function approveItem(projectDir, name) {
+  if (!isSafeName(name))
+    return false;
+  const base = pitcrewDir(projectDir);
   try {
     fs4.mkdirSync(path5.join(base, "reviewed"), { recursive: true });
-    fs4.renameSync(
-      path5.join(base, "review", name),
-      path5.join(base, "reviewed", name)
-    );
+    fs4.renameSync(path5.join(base, "review", name), path5.join(base, "reviewed", name));
     return true;
   } catch {
     return false;
   }
 }
-function approveItems(projectDir2, names) {
-  const base = pitcrewDir(projectDir2);
+function approveItems(projectDir, names) {
+  const base = pitcrewDir(projectDir);
   const moved = [];
   const failed = [];
   try {
     fs4.mkdirSync(path5.join(base, "reviewed"), { recursive: true });
-  } catch {
-  }
+  } catch {}
   for (const name of names) {
     if (!isSafeName(name)) {
       failed.push(name);
       continue;
     }
     try {
-      fs4.renameSync(
-        path5.join(base, "review", name),
-        path5.join(base, "reviewed", name)
-      );
+      fs4.renameSync(path5.join(base, "review", name), path5.join(base, "reviewed", name));
       moved.push(name);
     } catch {
       failed.push(name);
@@ -367,10 +377,10 @@ function approveItems(projectDir2, names) {
   }
   return { moved, failed };
 }
-function nextCommentNumber(projectDir2) {
+function nextCommentNumber(projectDir) {
   const dirs = [
-    path5.join(pitcrewDir(projectDir2), "comments"),
-    path5.join(pitcrewDir(projectDir2), "comments", "processed")
+    path5.join(pitcrewDir(projectDir), "comments"),
+    path5.join(pitcrewDir(projectDir), "comments", "processed")
   ];
   let max = 0;
   for (const dir of dirs) {
@@ -382,27 +392,26 @@ function nextCommentNumber(projectDir2) {
     }
     for (const name of names) {
       const m = name.match(/^c-(\d+)\.md$/);
-      if (m) max = Math.max(max, Number(m[1]));
+      if (m)
+        max = Math.max(max, Number(m[1]));
     }
   }
   return max + 1;
 }
-function writeComment(projectDir2, comment) {
+function writeComment(projectDir, comment) {
   const body = comment.body.trim();
-  if (body === "") return null;
+  if (body === "")
+    return null;
   const fm = {
     urgency: comment.urgency,
     ...comment.paths.length > 0 ? { paths: comment.paths } : {},
     ...comment.reviewId ? { reviewId: comment.reviewId } : {},
     ...comment.base ? { base: comment.base } : {}
   };
-  const name = `c-${String(nextCommentNumber(projectDir2)).padStart(3, "0")}.md`;
-  writeFileAtomic(
-    path5.join(pitcrewDir(projectDir2), "comments", name),
-    `${serializeFrontmatter(fm)}
+  const name = `c-${String(nextCommentNumber(projectDir)).padStart(3, "0")}.md`;
+  writeFileAtomic(path5.join(pitcrewDir(projectDir), "comments", name), `${serializeFrontmatter(fm)}
 ${body}
-`
-  );
+`);
   return name;
 }
 
@@ -411,25 +420,30 @@ import fs5 from "node:fs";
 import path6 from "node:path";
 var SUBDIRS = ["", "review", "reviewed", "comments", "comments/processed"];
 var DEBOUNCE_MS = 200;
-var POLL_MS = 2e3;
-function watchPitcrew(projectDir2, onChange) {
-  const base = pitcrewDir(projectDir2);
-  const watchers = /* @__PURE__ */ new Map();
+var POLL_MS = 2000;
+function watchPitcrew(projectDir, onChange) {
+  const base = pitcrewDir(projectDir);
+  const watchers = new Map;
   let stopped = false;
   let debounce = null;
   const fire = () => {
-    if (stopped) return;
-    if (debounce) clearTimeout(debounce);
+    if (stopped)
+      return;
+    if (debounce)
+      clearTimeout(debounce);
     debounce = setTimeout(() => {
       debounce = null;
-      if (!stopped) onChange();
+      if (!stopped)
+        onChange();
     }, DEBOUNCE_MS);
   };
   const ensureWatchers = () => {
-    if (stopped) return;
+    if (stopped)
+      return;
     for (const sub of SUBDIRS) {
       const dir = sub === "" ? base : path6.join(base, sub);
-      if (watchers.has(dir)) continue;
+      if (watchers.has(dir))
+        continue;
       try {
         const w = fs5.watch(dir, fire);
         w.on("error", () => {
@@ -437,21 +451,23 @@ function watchPitcrew(projectDir2, onChange) {
           w.close();
         });
         watchers.set(dir, w);
-      } catch {
-      }
+      } catch {}
     }
   };
   ensureWatchers();
   const poll = setInterval(() => {
     const before = watchers.size;
     ensureWatchers();
-    if (watchers.size > before) fire();
+    if (watchers.size > before)
+      fire();
   }, POLL_MS);
   return () => {
     stopped = true;
     clearInterval(poll);
-    if (debounce) clearTimeout(debounce);
-    for (const w of watchers.values()) w.close();
+    if (debounce)
+      clearTimeout(debounce);
+    for (const w of watchers.values())
+      w.close();
     watchers.clear();
   };
 }
@@ -462,13 +478,14 @@ function tokenEquals(a, b) {
   const bb = Buffer.from(b);
   return ab.length === bb.length && crypto2.timingSafeEqual(ab, bb);
 }
-function authorized(req, token2) {
+function authorized(req, token) {
   const url = new URL(req.url ?? "/", "http://localhost");
   const query = url.searchParams.get("token");
-  if (query !== null) return tokenEquals(query, token2);
+  if (query !== null)
+    return tokenEquals(query, token);
   const header = req.headers.authorization;
   if (typeof header === "string" && header.startsWith("Bearer "))
-    return tokenEquals(header.slice("Bearer ".length), token2);
+    return tokenEquals(header.slice("Bearer ".length), token);
   return false;
 }
 function sendJson(res, status, body) {
@@ -480,7 +497,8 @@ function readBody(req) {
     let data = "";
     let tooLarge = false;
     req.on("data", (chunk) => {
-      if (tooLarge) return;
+      if (tooLarge)
+        return;
       data += chunk.toString("utf8");
       if (data.length > 1e6) {
         tooLarge = true;
@@ -493,58 +511,60 @@ function readBody(req) {
   });
 }
 function hasLineBreak(value) {
-  return value.includes("\n") || value.includes("\r");
+  return value.includes(`
+`) || value.includes("\r");
 }
 var GITIGNORE_RECOMMENDED = [".pitcrew/", ".claude/pitcrew.local.md"];
-function gitignoreMissing(projectDir2) {
+function gitignoreMissing(projectDir) {
   let lines;
   try {
-    lines = fs6.readFileSync(path7.join(projectDir2, ".gitignore"), "utf8").split("\n");
+    lines = fs6.readFileSync(path7.join(projectDir, ".gitignore"), "utf8").split(`
+`);
   } catch {
     return [...GITIGNORE_RECOMMENDED];
   }
-  const entries = new Set(
-    lines.map((line) => line.trim()).filter((line) => line !== "" && !line.startsWith("#")).map((line) => line.replace(/\/+$/, ""))
-  );
-  return GITIGNORE_RECOMMENDED.filter(
-    (rec) => !entries.has(rec.replace(/\/+$/, ""))
-  );
+  const entries = new Set(lines.map((line) => line.trim()).filter((line) => line !== "" && !line.startsWith("#")).map((line) => line.replace(/\/+$/, "")));
+  return GITIGNORE_RECOMMENDED.filter((rec) => !entries.has(rec.replace(/\/+$/, "")));
 }
 function createPitcrewServer(opts) {
-  const { projectDir: projectDir2, token: token2, html: html2 } = opts;
-  const sseClients = /* @__PURE__ */ new Set();
-  const stopWatch = watchPitcrew(projectDir2, () => {
+  const { projectDir, token, html } = opts;
+  const sseClients = new Set;
+  const stopWatch = watchPitcrew(projectDir, () => {
     for (const client of sseClients) {
       try {
-        client.write("data: changed\n\n");
+        client.write(`data: changed
+
+`);
       } catch {
         sseClients.delete(client);
       }
     }
   });
-  const server2 = http.createServer((req, res) => {
-    void handle(req, res).catch(() => {
-      if (!res.headersSent) sendJson(res, 500, { error: "internal" });
-      else res.end();
+  const server = http.createServer((req, res) => {
+    handle(req, res).catch(() => {
+      if (!res.headersSent)
+        sendJson(res, 500, { error: "internal" });
+      else
+        res.end();
     });
   });
   async function handle(req, res) {
     const url = new URL(req.url ?? "/", "http://localhost");
-    if (!authorized(req, token2)) {
+    if (!authorized(req, token)) {
       sendJson(res, 401, { error: "unauthorized" });
       return;
     }
     if (req.method === "GET" && url.pathname === "/") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-      res.end(html2);
+      res.end(html);
       return;
     }
     if (req.method === "GET" && url.pathname === "/api/state") {
-      sendJson(res, 200, listState(projectDir2));
+      sendJson(res, 200, listState(projectDir));
       return;
     }
     if (req.method === "GET" && url.pathname === "/api/config") {
-      sendJson(res, 200, loadConfig(projectDir2));
+      sendJson(res, 200, loadConfig(projectDir));
       return;
     }
     if (req.method === "POST" && url.pathname === "/api/config") {
@@ -560,10 +580,10 @@ function createPitcrewServer(opts) {
         sendJson(res, 400, { error: result.error });
         return;
       }
-      saveConfig(projectDir2, result.config);
+      saveConfig(projectDir, result.config);
       sendJson(res, 200, {
         ok: true,
-        gitignoreMissing: gitignoreMissing(projectDir2)
+        gitignoreMissing: gitignoreMissing(projectDir)
       });
       return;
     }
@@ -574,22 +594,27 @@ function createPitcrewServer(opts) {
         sendJson(res, 400, { error: "bad status" });
         return;
       }
-      const body = readItemBody(projectDir2, status, name);
-      if (body === null) sendJson(res, 404, { error: "not found" });
-      else sendJson(res, 200, { body });
+      const body = readItemBody(projectDir, status, name);
+      if (body === null)
+        sendJson(res, 404, { error: "not found" });
+      else
+        sendJson(res, 200, { body });
       return;
     }
     if (req.method === "POST" && url.pathname === "/api/approve") {
       let name = "";
       try {
         const parsed = JSON.parse(await readBody(req));
-        if (typeof parsed.name === "string") name = parsed.name;
+        if (typeof parsed.name === "string")
+          name = parsed.name;
       } catch {
         sendJson(res, 400, { error: "bad json" });
         return;
       }
-      if (approveItem(projectDir2, name)) sendJson(res, 200, { ok: true });
-      else sendJson(res, 404, { error: "not found" });
+      if (approveItem(projectDir, name))
+        sendJson(res, 200, { ok: true });
+      else
+        sendJson(res, 404, { error: "not found" });
       return;
     }
     if (req.method === "POST" && url.pathname === "/api/approve-batch") {
@@ -609,11 +634,11 @@ function createPitcrewServer(opts) {
         sendJson(res, 400, { error: "empty names" });
         return;
       }
-      if (names.length > 1e3) {
+      if (names.length > 1000) {
         sendJson(res, 400, { error: "too many names" });
         return;
       }
-      const result = approveItems(projectDir2, names);
+      const result = approveItems(projectDir, names);
       sendJson(res, 200, {
         ok: true,
         moved: result.moved,
@@ -640,9 +665,11 @@ function createPitcrewServer(opts) {
         sendJson(res, 400, { error: "bad field" });
         return;
       }
-      const name = writeComment(projectDir2, comment);
-      if (name === null) sendJson(res, 400, { error: "empty body" });
-      else sendJson(res, 200, { ok: true, name });
+      const name = writeComment(projectDir, comment);
+      if (name === null)
+        sendJson(res, 400, { error: "empty body" });
+      else
+        sendJson(res, 200, { ok: true, name });
       return;
     }
     if (req.method === "GET" && url.pathname === "/api/events") {
@@ -651,7 +678,9 @@ function createPitcrewServer(opts) {
         "cache-control": "no-cache",
         connection: "keep-alive"
       });
-      res.write("data: changed\n\n");
+      res.write(`data: changed
+
+`);
       sseClients.add(res);
       req.on("close", () => {
         sseClients.delete(res);
@@ -660,7 +689,7 @@ function createPitcrewServer(opts) {
     }
     sendJson(res, 404, { error: "not found" });
   }
-  server2.on("close", () => {
+  server.on("close", () => {
     stopWatch();
     for (const client of sseClients) {
       try {
@@ -671,24 +700,25 @@ function createPitcrewServer(opts) {
     }
     sseClients.clear();
   });
-  return server2;
+  return server;
 }
 
 // src/server/serve.ts
 function parseArgs(argv) {
-  let port2 = null;
+  let port = null;
   let dir = process.cwd();
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === "--port" && argv[i + 1] !== void 0) {
+  for (let i = 0;i < argv.length; i++) {
+    if (argv[i] === "--port" && argv[i + 1] !== undefined) {
       const n = Number(argv[i + 1]);
-      if (Number.isInteger(n) && n >= 0 && n <= 65535) port2 = n;
+      if (Number.isInteger(n) && n >= 0 && n <= 65535)
+        port = n;
       i++;
-    } else if (argv[i] === "--dir" && argv[i + 1] !== void 0) {
+    } else if (argv[i] === "--dir" && argv[i + 1] !== undefined) {
       dir = path8.resolve(argv[i + 1]);
       i++;
     }
   }
-  return { port: port2, dir };
+  return { port, dir };
 }
 var { port: portArg, dir: projectDir } = parseArgs(process.argv.slice(2));
 var config = loadConfig(projectDir);
@@ -701,34 +731,26 @@ server.listen(port, "127.0.0.1", () => {
   const addr = server.address();
   const actualPort = typeof addr === "object" && addr !== null ? addr.port : port;
   const url = `http://127.0.0.1:${actualPort}/?token=${token}`;
-  writeFileAtomic(
-    serveJsonPath,
-    `${JSON.stringify(
-      {
-        port: actualPort,
-        token,
-        pid: process.pid,
-        startedAt: (/* @__PURE__ */ new Date()).toISOString(),
-        url
-      },
-      null,
-      2
-    )}
-`
-  );
+  writeFileAtomic(serveJsonPath, `${JSON.stringify({
+    port: actualPort,
+    token,
+    pid: process.pid,
+    startedAt: new Date().toISOString(),
+    url
+  }, null, 2)}
+`);
   console.log(`pitcrew viewer: ${url}`);
 });
 server.on("error", (err) => {
-  console.error(`pitcrew viewer \u306E\u8D77\u52D5\u306B\u5931\u6557\u3057\u307E\u3057\u305F: ${String(err)}`);
+  console.error(`pitcrew viewer の起動に失敗しました: ${String(err)}`);
   process.exit(1);
 });
 function shutdown() {
   try {
     fs7.rmSync(serveJsonPath, { force: true });
-  } catch {
-  }
+  } catch {}
   server.close(() => process.exit(0));
-  setTimeout(() => process.exit(0), 1e3).unref();
+  setTimeout(() => process.exit(0), 1000).unref();
 }
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);

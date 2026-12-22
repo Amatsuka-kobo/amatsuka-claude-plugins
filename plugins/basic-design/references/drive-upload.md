@@ -7,8 +7,10 @@
 この文書の 1 つ上のディレクトリがプラグインのルートである。`<plugin-root>` をその絶対パスに置き換える。
 
 ```bash
-node "<plugin-root>/scripts/check-drive-config.mjs"
+basic-design-run check-drive-config.mjs
 ```
+
+`basic-design-run` が見つからないときは、Unix では `sh "<plugin-root>/bin/basic-design-run" <スクリプト> [引数...]`、Windows では `node "<plugin-root>/scripts/<スクリプト>" [引数...]` で呼ぶ。
 
 - `configured: false` → **何もしない。ユーザーに Drive の話を一切しない**。手順はここで終了
 - `configured: true` → `driveFolderId` を使って手順 2 へ

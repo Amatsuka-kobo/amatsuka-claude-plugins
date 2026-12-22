@@ -27,7 +27,7 @@ export function bundledScript(script: string): string {
     const dir = fs.mkdtempSync(path.join(PLUGIN_ROOT, ".test-bundle-"))
     const cleanup = () => fs.rmSync(dir, { recursive: true, force: true })
     process.on("exit", cleanup)
-    // vitest は forks のワーカーを SIGTERM で止めることがあり、その場合 exit は発火しない。
+    // SIGTERM で止められたときは exit が発火しないので、ここで後始末して終わる。bun test は終了時に exit を呼ばないので、下の removeStaleBundles が残りを消す。
     process.on("SIGTERM", () => {
       cleanup()
       process.exit(143)

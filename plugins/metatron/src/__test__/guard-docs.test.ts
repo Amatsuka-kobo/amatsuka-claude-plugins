@@ -2,11 +2,11 @@
 // テストは子プロセス実行(stdin に JSON を流し stdout を読む)。
 // stdout が空なら「素通し」(permissionDecision を出さない)と判定する。
 
+import { expect, test } from "bun:test"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { expect, test } from "vitest"
 import { runTs } from "../testing/run-ts.js"
 
 const HOOK = fileURLToPath(new URL("../guard-docs.ts", import.meta.url))
@@ -79,7 +79,8 @@ test("D1: ARCHITECTURE への Write は deny。理由はスキルへ誘導し、
   const reason = r?.permissionDecisionReason ?? ""
   expect(reason).toContain(SKILL_LINE)
   expect(path.isAbsolute(CLI)).toBe(true)
-  expect(reason).toContain(`node ${CLI} get config`)
+  expect(reason).toContain("metatron-run metatron.mjs get config")
+  expect(reason).toContain(`node "${CLI}" get config`)
   // 書き込みの CLI 手順を見せると、スキルを起動せずに直行する。
   expect(reason).not.toContain("stage-architecture")
   expect(reason).not.toContain("commit-architecture")

@@ -1,0 +1,80 @@
+# 全プラグインの hooks.json・grok-hooks.json の1行と MCP サーバーの宣言を、3つの OS と Node.js・Bun・Deno のそれぞれで実際に動かす。
+# 各ジョブは選んだ実行環境だけを PATH に残して流し、node で流した結果と出力が一致することを確かめる。
+# 取り決めは harness-docs/design/2026-12-16-js-runtime-switching-design.md の1〜3と5を参照。
+name: runtime-smoke
+
+on:
+  pull_request:
+    paths:
+      - "plugins/*/hooks/**"
+      - "plugins/*/bin/**"
+      - "plugins/*/scripts/**"
+      - "plugins/*/dist/**"
+      - "plugins/*/.mcp.json"
+      - "plugins/*/.claude-plugin/plugin.json"
+      - "plugins/*/.codex-plugin/**"
+      - "plugins/agent-policy/src/__test__/runtime-smoke.test.ts"
+      - "plugins/agent-policy/src/__test__/helpers/commands.ts"
+      - ".gitattributes"
+      - "mise.toml"
+      - ".github/workflows/runtime-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: runtime-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: smoke (${{ matrix.os }}, ${{ matrix.runtime }}${{ matrix.node && format(', Node.js {0}', matrix.node) || '' }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        runtime: [node, bun, deno]
+        # 空なら mise.toml の Node.js を使う
+        node: [""]
+        # 配布物は Node.js 22 以上で動く形に保つので、下限でも流す
+        include:
+          - os: ubuntu-latest
+            runtime: node
+            node: "22"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # core.autocrlf は既定のまま取り出し、配布物とランチャーが Windows の取り出し方でも動くことを確かめる
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # node は、選んだ実行環境の結果と比べる基準にも使うので、どのジョブでも入れる
+      # node-version が空でなければ、node-version-file より優先される
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          node-version-file: mise.toml
+      # bun と deno のバージョンは、mise.toml の値を使う
+      - id: versions
+        run: |
+          bun="$(sed -n 's/^bun = "\(.*\)"$/\1/p' mise.toml)"
+          deno="$(sed -n 's/^deno = "\(.*\)"$/\1/p' mise.toml)"
+          test -n "$bun" && test -n "$deno"
+          echo "bun=$bun" >> "$GITHUB_OUTPUT"
+          echo "deno=$deno" >> "$GITHUB_OUTPUT"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ steps.versions.outputs.bun }}
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: ${{ steps.versions.outputs.deno }}
+      - run: bun install --frozen-lockfile
+      # 選んだ実行環境とシェルが揃っていなければ、テストを飛ばさずに失敗させる
+      - run: bun run test plugins/agent-policy/src/__test__/runtime-smoke.test.ts
+        env:
+          RUNTIME_SMOKE_RUNTIME: ${{ matrix.runtime }}
+          LAUNCHERS_REQUIRE_ALL_RUNTIMES: "1"

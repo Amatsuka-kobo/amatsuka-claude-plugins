@@ -1,8 +1,8 @@
+import { afterEach, expect, test } from "bun:test"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { afterEach, expect, test } from "vitest"
 import { runTs } from "../../src/testing/run-ts.js"
 import {
   atomicWriteJson,

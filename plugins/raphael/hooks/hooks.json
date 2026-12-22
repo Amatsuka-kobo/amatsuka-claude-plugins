@@ -7,8 +7,9 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/inoculate.mjs\"",
-            "timeout": 15
+            "command": "echo `# <#` >/dev/null; exec sh \"${CLAUDE_PLUGIN_ROOT}/bin/raphael-run\" inoculate.mjs #> | Out-Null; $global:LASTEXITCODE = 1; $r = $env:AMATSUKA_JS_RUNTIME; if (!$r) { $r = 'node' }; $w = ($PSVersionTable.PSEdition -eq 'Desktop') -or $IsWindows; $n = '/dev/null'; if ($w) { $n = 'NUL' }; if (-not ($r -cmatch '^(node|bun|deno)\\z')) { [Console]::Error.WriteLine(\"AMATSUKA_JS_RUNTIME must be node, bun or deno (got: $r). Set one of them, or unset it to use node.\"); exit 1 }; $p = @(); if ($r -ceq 'bun') { $p = \"--config=$n\", '--no-env-file' }; if ($r -ceq 'deno') { $p = 'run', '-A', '--no-config' }; $e = Get-Command $r -CommandType Application -All -ErrorAction Ignore | Where-Object { !$w -or $_.Extension -eq '.exe' } | Select-Object -First 1; if (!$e) { [Console]::Error.WriteLine(\"$r not found in PATH as an .exe (AMATSUKA_JS_RUNTIME=$r). Add $r to the PATH of the process that starts the agent, or unset AMATSUKA_JS_RUNTIME to use node.\"); exit 1 }; & $e.Source @p \"${CLAUDE_PLUGIN_ROOT}/scripts/inoculate.mjs\"; exit $global:LASTEXITCODE",
+            "timeout": 15,
+            "onFailure": "continue"
           }
         ]
       }
@@ -19,7 +20,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/detect-infection.mjs\"",
+            "command": "echo `# <#` >/dev/null; exec sh \"${CLAUDE_PLUGIN_ROOT}/bin/raphael-run\" detect-infection.mjs #> | Out-Null; $global:LASTEXITCODE = 1; $r = $env:AMATSUKA_JS_RUNTIME; if (!$r) { $r = 'node' }; $w = ($PSVersionTable.PSEdition -eq 'Desktop') -or $IsWindows; $n = '/dev/null'; if ($w) { $n = 'NUL' }; if (-not ($r -cmatch '^(node|bun|deno)\\z')) { [Console]::Error.WriteLine(\"AMATSUKA_JS_RUNTIME must be node, bun or deno (got: $r). Set one of them, or unset it to use node.\"); exit 1 }; $p = @(); if ($r -ceq 'bun') { $p = \"--config=$n\", '--no-env-file' }; if ($r -ceq 'deno') { $p = 'run', '-A', '--no-config' }; $e = Get-Command $r -CommandType Application -All -ErrorAction Ignore | Where-Object { !$w -or $_.Extension -eq '.exe' } | Select-Object -First 1; if (!$e) { [Console]::Error.WriteLine(\"$r not found in PATH as an .exe (AMATSUKA_JS_RUNTIME=$r). Add $r to the PATH of the process that starts the agent, or unset AMATSUKA_JS_RUNTIME to use node.\"); exit 1 }; & $e.Source @p \"${CLAUDE_PLUGIN_ROOT}/scripts/detect-infection.mjs\"; exit $global:LASTEXITCODE",
             "timeout": 15
           }
         ]
@@ -31,7 +32,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/detect-infection.mjs\"",
+            "command": "echo `# <#` >/dev/null; exec sh \"${CLAUDE_PLUGIN_ROOT}/bin/raphael-run\" detect-infection.mjs #> | Out-Null; $global:LASTEXITCODE = 1; $r = $env:AMATSUKA_JS_RUNTIME; if (!$r) { $r = 'node' }; $w = ($PSVersionTable.PSEdition -eq 'Desktop') -or $IsWindows; $n = '/dev/null'; if ($w) { $n = 'NUL' }; if (-not ($r -cmatch '^(node|bun|deno)\\z')) { [Console]::Error.WriteLine(\"AMATSUKA_JS_RUNTIME must be node, bun or deno (got: $r). Set one of them, or unset it to use node.\"); exit 1 }; $p = @(); if ($r -ceq 'bun') { $p = \"--config=$n\", '--no-env-file' }; if ($r -ceq 'deno') { $p = 'run', '-A', '--no-config' }; $e = Get-Command $r -CommandType Application -All -ErrorAction Ignore | Where-Object { !$w -or $_.Extension -eq '.exe' } | Select-Object -First 1; if (!$e) { [Console]::Error.WriteLine(\"$r not found in PATH as an .exe (AMATSUKA_JS_RUNTIME=$r). Add $r to the PATH of the process that starts the agent, or unset AMATSUKA_JS_RUNTIME to use node.\"); exit 1 }; & $e.Source @p \"${CLAUDE_PLUGIN_ROOT}/scripts/detect-infection.mjs\"; exit $global:LASTEXITCODE",
             "timeout": 15
           }
         ]
@@ -42,7 +43,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/detect-infection.mjs\"",
+            "command": "echo `# <#` >/dev/null; exec sh \"${CLAUDE_PLUGIN_ROOT}/bin/raphael-run\" detect-infection.mjs #> | Out-Null; $global:LASTEXITCODE = 1; $r = $env:AMATSUKA_JS_RUNTIME; if (!$r) { $r = 'node' }; $w = ($PSVersionTable.PSEdition -eq 'Desktop') -or $IsWindows; $n = '/dev/null'; if ($w) { $n = 'NUL' }; if (-not ($r -cmatch '^(node|bun|deno)\\z')) { [Console]::Error.WriteLine(\"AMATSUKA_JS_RUNTIME must be node, bun or deno (got: $r). Set one of them, or unset it to use node.\"); exit 1 }; $p = @(); if ($r -ceq 'bun') { $p = \"--config=$n\", '--no-env-file' }; if ($r -ceq 'deno') { $p = 'run', '-A', '--no-config' }; $e = Get-Command $r -CommandType Application -All -ErrorAction Ignore | Where-Object { !$w -or $_.Extension -eq '.exe' } | Select-Object -First 1; if (!$e) { [Console]::Error.WriteLine(\"$r not found in PATH as an .exe (AMATSUKA_JS_RUNTIME=$r). Add $r to the PATH of the process that starts the agent, or unset AMATSUKA_JS_RUNTIME to use node.\"); exit 1 }; & $e.Source @p \"${CLAUDE_PLUGIN_ROOT}/scripts/detect-infection.mjs\"; exit $global:LASTEXITCODE",
             "timeout": 15
           }
         ]
@@ -53,7 +54,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/check-distill-needed.mjs\"",
+            "command": "echo `# <#` >/dev/null; exec sh \"${CLAUDE_PLUGIN_ROOT}/bin/raphael-run\" check-distill-needed.mjs #> | Out-Null; $global:LASTEXITCODE = 1; $r = $env:AMATSUKA_JS_RUNTIME; if (!$r) { $r = 'node' }; $w = ($PSVersionTable.PSEdition -eq 'Desktop') -or $IsWindows; $n = '/dev/null'; if ($w) { $n = 'NUL' }; if (-not ($r -cmatch '^(node|bun|deno)\\z')) { [Console]::Error.WriteLine(\"AMATSUKA_JS_RUNTIME must be node, bun or deno (got: $r). Set one of them, or unset it to use node.\"); exit 1 }; $p = @(); if ($r -ceq 'bun') { $p = \"--config=$n\", '--no-env-file' }; if ($r -ceq 'deno') { $p = 'run', '-A', '--no-config' }; $e = Get-Command $r -CommandType Application -All -ErrorAction Ignore | Where-Object { !$w -or $_.Extension -eq '.exe' } | Select-Object -First 1; if (!$e) { [Console]::Error.WriteLine(\"$r not found in PATH as an .exe (AMATSUKA_JS_RUNTIME=$r). Add $r to the PATH of the process that starts the agent, or unset AMATSUKA_JS_RUNTIME to use node.\"); exit 1 }; & $e.Source @p \"${CLAUDE_PLUGIN_ROOT}/scripts/check-distill-needed.mjs\"; exit $global:LASTEXITCODE",
             "timeout": 15
           }
         ]

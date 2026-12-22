@@ -4,7 +4,7 @@
 // -F(型付きフィールド)をここに閉じ込める。sub_issue_id は Issue「番号」ではなく内部「ID」である点に注意。
 // 成否の判断(STOP するか等)はスキル側が行い、このスクリプトは常に exit 0。
 // 使い方: node link-sub-issue.mjs <owner/repo> <親番号> <子番号>
-import { spawnSync } from "node:child_process"
+import { safeSpawn } from "./safe-spawn.js"
 
 function fail(step: string, error: string): never {
   console.log(JSON.stringify({ ok: false, step, error }, null, 2))
@@ -33,7 +33,7 @@ const child = parseIssueNumber(childArg, "子 Issue 番号")
 function gh(
   ...args: string[]
 ): { ok: true; stdout: string } | { ok: false; error: string } {
-  const res = spawnSync("gh", args, { encoding: "utf8" })
+  const res = safeSpawn("gh", args)
   if (res.status !== 0) {
     return {
       ok: false,

@@ -1,5 +1,5 @@
+import { describe, expect, test, vi } from "bun:test"
 import { PassThrough } from "node:stream"
-import { describe, expect, test, vi } from "vitest"
 import {
   JsonRpcConnection,
   JsonRpcError,

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it } from "bun:test"
 import { pool } from "../lib/pool.js"
 
 describe("pool", () => {

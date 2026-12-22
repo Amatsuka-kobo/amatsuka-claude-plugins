@@ -1,11 +1,14 @@
 // `metatron check` の終了コードと出力。実行は tsx 経由の子プロセス。
 
+import { afterAll, expect, test } from "bun:test"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
-import { afterAll, expect, test } from "vitest"
-import { runTs } from "../../testing/run-ts.js"
+import { NODE_EXEC_PATH, runTs } from "../../testing/run-ts.js"
+
+// 故障を NODE_OPTIONS の --import で子プロセスに入れる。子プロセスは PATH の node で起動するので、node が無ければ飛ばす
+const testWithNodeImport = test.skipIf(NODE_EXEC_PATH === null)
 
 const CLI = fileURLToPath(new URL("../../metatron-cli.ts", import.meta.url))
 const FAULT_CHECKS = fileURLToPath(
@@ -127,7 +130,7 @@ test("K2: ARCHITECTURE・ブロック・読める定義・一致するファイ�
   }
 })
 
-test("K3: 想定外の内部エラーは 3 で、違反の 1 と区別する", () => {
+testWithNodeImport("K3: 想定外の内部エラーは 3 で、違反の 1 と区別する", () => {
   const root = project({ "ARCHITECTURE.md": architecture(DEFINITION) })
   const result = run(root, {
     ...process.env,
