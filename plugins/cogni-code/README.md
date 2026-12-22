@@ -163,6 +163,7 @@ Codex CLI・Grok Build・Antigravity からも、同じ9つのツールを使え
 - `pyright` は、実装の検索に対応しません。定義の範囲を返さないので、`inspect` の定義の本文は、定義の行から40行になり、定義の後ろの行も含みます。結果にその旨が出ます。
 - `bash-language-server` は、`implementation` と `call_hierarchy` に対応しません。診断には `shellcheck` が必要です。`shellcheck` が PATH に無いと、誤りのあるスクリプトにも診断が出ません。受け入れ試験は、`shellcheck` 0.12.0で行いました。
 - `vscode-html-language-server` は、閉じていないタグを指摘しません。指摘するのは、`<style>` の中の CSS などです。
+- `terraform-ls`(内蔵の対応表には無く、設定ファイルで加えて使う)は、開いたファイルにエラーが無いと、診断の通知を送りません。エラーの無い `.tf` の `diagnostics` は、1件につき最長20秒待った後に「判定できなかった」になります。エラーが無いことは、`terraform validate` で確かめてください。エラーのあるファイルの診断は返ります。シンボルを調べるツールも、エラーの無いファイルを初めて開く呼び出しで最長10秒待ち、結果が欠けているかもしれない旨を添えます。0.39.1で確かめました。
 - Markdown は、内蔵の対応表に入れていません。`vscode-markdown-language-server` は VS Code 専用の要求をクライアントへ送るので、VS Code の外では、シンボルも診断も取れません。Markdown の言語サーバーを使うときは、設定ファイルで加えます。
 
 ## 6. 設定ファイル

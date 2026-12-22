@@ -173,7 +173,9 @@ test("診断の取り方を、方法ごとの文面で書く", async () => {
 test("判定できなかったファイルは「判定できなかった」と書き、「指摘なし」とは書かない", async () => {
   const s = setup({ user: [{ args: [] }] })
   const text = await s.run([s.write("a.txt", "ERR")])
-  expect(text).toContain("言語サーバーから診断が届かず、判定できなかった")
+  expect(text).toContain(
+    "言語サーバーから診断が届かず、判定できなかった。エラーが無いときに通知を送らない言語サーバーもある。その言語の検査コマンドなど、別の手段で確かめる"
+  )
   expect(text).not.toContain("指摘なし")
 })
 
