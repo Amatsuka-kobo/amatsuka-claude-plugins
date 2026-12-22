@@ -14,6 +14,7 @@ export type RoleId =
   | "code-review"
   | "complex-review"
   | "adversarial-review"
+  | "advisor"
 
 export interface Role {
   id: RoleId
@@ -101,6 +102,12 @@ export const ROLES: readonly Role[] = [
     label: "敵対的レビュー",
     kind: "readonly",
     tools: ["Read", "Grep", "Glob", "Bash"]
+  },
+  {
+    id: "advisor",
+    label: "設計・計画・実装のアドバイザー",
+    kind: "readonly",
+    tools: ["Read", "Grep", "Glob"]
   }
 ]
 
@@ -111,8 +118,7 @@ export const RETIRED_ROLE_REPLACEMENTS: Readonly<
 > = {
   "final-review": "complex-review",
   "gate-review": "complex-review",
-  "design-plan": null,
-  advisor: null
+  "design-plan": null
 }
 
 export function isRetiredRole(id: string): boolean {
