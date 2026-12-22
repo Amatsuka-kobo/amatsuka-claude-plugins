@@ -430,8 +430,8 @@ digraph fixing_review_findings {
   rankdir=TB;
   node [fontname="sans-serif"];
 
-  findings [label="review-<n>.md の\n全所見(重大度によらず)を一覧化", shape=box];
-  verify [label="技術的に検証して\n所見ごとに採否と理由を記録する\n(必要なら読み取り調査の単位にする)", shape=box];
+  findings [label="review-<n>.md の\n所見を一覧化", shape=box];
+  verify [label="review フェーズの所見はすべて直す。\n再レビューは critical/high を直し、\nmedium/low は直さない。\n直す所見は技術的に検証し、\n所見ごとに採否と理由を記録する\n(必要なら読み取り調査の単位にする)", shape=box];
   valid [label="採否は?", shape=diamond];
   dispatch [label="修正の単位を始める\n(fix-mode の (b): 所見+根拠+提案+対象ファイル)", shape=box];
   rebut [label="不採用の critical/high:\nPRコメントで反論\n(修正しない)\n反論済み一覧に追記", shape=box, style=filled, fillcolor="#ffe0b3"];
