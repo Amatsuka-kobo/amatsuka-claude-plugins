@@ -708,7 +708,13 @@ var CODE_PHASES = new Set([
   "test-loop",
   "fix-loop"
 ]);
-var SKIPPABLE = new Set(["discuss", "design", "fix-loop"]);
+var SKIPPABLE = new Set([
+  "discuss",
+  "design",
+  "test-spec",
+  "test-code",
+  "fix-loop"
+]);
 var LIGHT_ONLY_SKIPPABLE = new Set(["discuss", "design"]);
 var MODE_SKIPPED = {
   standard: ["workflow"],
@@ -2405,7 +2411,7 @@ function main(argv, root = process.cwd()) {
     if (phase === "adjust")
       fail(`adjust は skip-phase で飛ばせません。triage の後は codiel-state adjust-start --slug ${flags.slug ?? "<slug>"} で入り、codiel-state adjust-end で出ます`);
     if (!SKIPPABLE.has(phase))
-      fail(`${phase} はスキップできません(skip-phase は discuss・design・fix-loop のみ対応)`);
+      fail(`${phase} はスキップできません(skip-phase は discuss・design・test-spec・test-code・fix-loop のみ対応)`);
     if (!flags.reason)
       fail("--reason が必要です");
     const latest = load();
@@ -2424,7 +2430,7 @@ function main(argv, root = process.cwd()) {
       for (const prev of STAGES[i])
         if (st.phases[prev].status !== "passed")
           fail(`前フェーズが未完了です: ${prev}(${st.phases[prev].status})`);
-    if (flags.sub && CODE_PHASES.has(phase)) {
+    if (phase === "test-code" || flags.sub && CODE_PHASES.has(phase)) {
       const head = gitHead(gitRoot);
       if (!head)
         fail(`HEAD を読めません(git rev-parse HEAD が失敗した): ${gitRoot}`);
@@ -2432,6 +2438,8 @@ function main(argv, root = process.cwd()) {
       if (problem)
         fail(problem);
       ph.passedHead = head;
+      if (phase === "test-code")
+        delete st.rebaseHead;
     }
     ph.status = "passed";
     ph.verdict = "SKIPPED";
