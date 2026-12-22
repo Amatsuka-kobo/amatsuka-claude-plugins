@@ -136,8 +136,7 @@ run があれば自動的に再開します。人の確認を待って `awaiting
 [fix-loop]       review の所見は重大度によらずすべて直し、再レビューの所見は critical・high を直す
                  → 回帰テスト → 再レビュー。再レビューに critical・high が無くなるまで反復
                  (所見が 0 件なら skip)
-[triage]         fix-loop で不採用にした medium/low の指摘のうち、後で直す価値があり run の範囲の
-                 外にあるものを、人に聞かずにフォローアップの Issue に起票(Issue テンプレートが
+[triage]         fix-loop で不採用にした medium/low の指摘のうち、後で直す価値があるものを、人に聞かずにフォローアップの Issue に起票(Issue テンプレートが
                  無ければ本文は intent 草案の形。課題を置くサービスが無ければ intent 草案を書く)。
                  ほかは見送り、理由を記録する
 [adjust]         既定では行わない(`AMATSUKA_CODIEL_ENABLE_ADJUST_PHASE` で有効にする)。人と AI が

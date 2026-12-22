@@ -486,7 +486,7 @@ digraph filing_followup_issues {
 
   read_report [label="reports/review-<n>.md の\nfix-loop で不採用にした\nmedium/low 所見を抽出", shape=box];
   any [label="対象の所見が\n1件以上あるか?", shape=diamond];
-  judge [label="所見ごとに起票の基準に照らす\n(後で直す価値があり、\nこの run の範囲の外。\n人に聞かない)", shape=diamond];
+  judge [label="所見ごとに起票の基準に照らす\n(後で直す価値があるか。\n人に聞かない)", shape=diamond];
   skip [label="review-<n>.md に\n「→ 見送り: <理由>」を追記\n(持続層へは finalize が写す)", shape=box];
   for_each [label="起票対象ごとに処理\n(同じ箇所か原因の所見は1件にまとめる)", shape=box];
   mode [label="ticket?", shape=diamond];
