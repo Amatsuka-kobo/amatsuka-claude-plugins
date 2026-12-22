@@ -1,6 +1,6 @@
 {
   "name": "codiel-scripts",
-  "version": "1.4.1-dev",
+  "version": "1.4.1",
   "private": true,
   "type": "module",
   "scripts": {
