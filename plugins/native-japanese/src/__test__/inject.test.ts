@@ -24,8 +24,13 @@ const STUB = fileURLToPath(
   new URL("../testing/fetch-morph-stub.mjs", import.meta.url)
 )
 
-// 実物の取得を起動しないよう、CLAUDE_PLUGIN_DATA を外した環境で動かす。
-const { CLAUDE_PLUGIN_DATA: _, ...BASE_ENV } = process.env
+// 実物の取得を起動しないよう CLAUDE_PLUGIN_DATA を、端末の設定で結果が変わらないよう
+// AMATSUKA_JAPANESE_MODE を外した環境で動かす。
+const {
+  CLAUDE_PLUGIN_DATA: _,
+  AMATSUKA_JAPANESE_MODE: __,
+  ...BASE_ENV
+} = process.env
 
 function inject(input: string, script = SCRIPT): string {
   return runTs(script, [], { input, env: BASE_ENV })
@@ -440,4 +445,80 @@ test("PreToolUse で目印を作ったときに、7日より古い目印を消�
   } finally {
     fs.rmSync(data, { recursive: true, force: true })
   }
+})
+
+function injectWithMode(
+  event: string,
+  mode: string,
+  script = SCRIPT,
+  env: NodeJS.ProcessEnv = {}
+): string {
+  const out = runTs(script, [], {
+    input: JSON.stringify({ hook_event_name: event, session_id: "s1" }),
+    env: { ...BASE_ENV, ...env, AMATSUKA_JAPANESE_MODE: mode }
+  })
+  return JSON.parse(out).hookSpecificOutput.additionalContext
+}
+
+function sections(body: string): string[] {
+  return body.split(/^(?=## )/m)
+}
+
+test.each([
+  "",
+  "normal",
+  "Business",
+  "../modes/business",
+  "constructor"
+])("AMATSUKA_JAPANESE_MODE が %p のときは、未設定と同じ文を注入する", (mode) => {
+  for (const event of ["SessionStart", "UserPromptSubmit"])
+    expect(injectWithMode(event, mode)).toBe(additionalContext(event))
+})
+
+test.each([
+  "business",
+  "friendly"
+])("%s では、くだけた形のセクションと要約の1行目だけを入れ替える", (mode) => {
+  const [first = "", ...rest] = sections(
+    fs.readFileSync(
+      fileURLToPath(
+        new URL(`../../references/modes/${mode}.md`, import.meta.url)
+      ),
+      "utf8"
+    )
+  )
+  const tone = rest.join("").trimEnd()
+  const base = sections(additionalContext("SessionStart"))
+  const expected = base.map((s) =>
+    s.startsWith("## くだけた形") ? `${tone}\n\n` : s
+  )
+  expect(expected).not.toEqual(base)
+
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), "native-japanese-mode-"))
+  try {
+    const bodies = [
+      injectWithMode("SessionStart", mode),
+      injectWithMode("SubagentStart", mode),
+      injectWithMode("PreToolUse", mode, SCRIPT, { CLAUDE_PLUGIN_DATA: data })
+    ]
+    for (const body of bodies) {
+      expect(sections(body)).toEqual(expected)
+      expect(body.length).toBeLessThanOrEqual(10000)
+    }
+  } finally {
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+
+  const reminder = injectWithMode("UserPromptSubmit", mode)
+  const lines = additionalContext("UserPromptSubmit").split("\n")
+  expect(reminder.split("\n")).toEqual([first.trim(), ...lines.slice(1)])
+  expect(reminder.length).toBeLessThanOrEqual(650)
+})
+
+test("モードのファイルを読めないときは、未設定と同じ文を注入する", () => {
+  const discipline = "# 見出し\n\n## くだけた形\n\n本文\n"
+  withPluginRoot(discipline, (script) => {
+    for (const event of ["SubagentStart", "UserPromptSubmit"])
+      expect(injectWithMode(event, "business", script)).toBe(discipline)
+  })
 })

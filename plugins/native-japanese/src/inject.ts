@@ -4,6 +4,8 @@
 // references/after-read.md を、ignore-file の目印の行を除いて additionalContext として注入する。
 // PreToolUse では、セッションごとに最初の1回だけ references/discipline.md を注入する。
 // SessionStart の出力をモデルに渡さない Grok Build 向けで、Grok Build 向けの hook の宣言だけが使う。
+// 環境変数 AMATSUKA_JAPANESE_MODE が MODES の値のときは、discipline.md と reminder.md のうち
+// 口調を定める部分だけを references/modes/<モード>.md の文に入れ替える。
 // どの失敗でも何も書かず exit 0 で終える。
 // SessionStart では、形態素解析の取得を切り離した子プロセスで起動する。
 
@@ -18,6 +20,8 @@ const FILES: Record<string, string> = {
   PostToolUse: "../references/after-read.md",
   PreToolUse: "../references/discipline.md"
 }
+// 口調のモード。追加するときは references/modes/<モード>.md を置き、ここに値を加える
+const MODES = ["business", "friendly"]
 const DOCUMENT = /\.(?:md|mdx|markdown|txt|rst|adoc)$/i
 // 注入の目印を残す日数。これより古い目印は、次に目印を作るときに消す
 const MARKER_DAYS = 7
@@ -80,6 +84,7 @@ body = body.replace(
   ""
 )
 if (body.trim() === "") process.exit(0)
+body = applyMode(body, FILES[event] as string)
 
 process.stdout.write(
   `${JSON.stringify({
@@ -89,6 +94,33 @@ process.stdout.write(
     }
   })}\n`
 )
+
+// モードのファイルは、1行目が要約の1行目、「## 」から後が「くだけた形」のセクションと入れ替わる。
+// 未設定か MODES に無い値のときと、ファイルを読めないときは、本文をそのまま返す
+function applyMode(text: string, file: string): string {
+  const mode = process.env.AMATSUKA_JAPANESE_MODE
+  if (!mode || !MODES.includes(mode)) return text
+  let tone: string
+  try {
+    tone = fs.readFileSync(
+      new URL(`../references/modes/${mode}.md`, import.meta.url),
+      "utf8"
+    )
+  } catch {
+    return text
+  }
+  const heading = tone.search(/^## /m)
+  if (heading < 0) return text
+  // 置換の文字列にある $ を特別な記号として読ませないよう、関数で渡す
+  if (file.endsWith("/reminder.md"))
+    return text.replace(/^.*/, () => tone.slice(0, heading).trim())
+  if (file.endsWith("/discipline.md"))
+    return text.replace(
+      /^## くだけた形[ \t]*\r?\n[\s\S]*?(?=^## |$(?![\s\S]))/m,
+      () => `${tone.slice(heading).trimEnd()}\n\n`
+    )
+  return text
+}
 
 // このセッションで初めて呼ばれたときだけ true を返す。目印のファイルを排他で作れたら初めてとみなす。
 // 目印を置けないとき(置き場が無い、session_id をファイル名にできない)は false を返し、注入しない。

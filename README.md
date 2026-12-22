@@ -273,6 +273,8 @@ Claude Code のほか、Codex CLI と Grok Build でも使えます。届く働�
 
 敬体と常体などの口調を別の指示で決めている場合は、その項目だけ別の指示が優先されます。
 
+環境変数 `AMATSUKA_JAPANESE_MODE` で、会話の口調を `normal`(既定)・`business`(くだけた形を使わない敬体)・`friendly`(タメ口)から選べます。`business` と `friendly` は、`CLAUDE.md` や output style の口調の指定より優先します。
+
 コード内のコメントと文書は、Write・Edit などで書き込んだ直後に形態素解析と規律に従って検査し、規律違反が見つかればに差し戻して書き直させます。文の組み立ての検査に使う形態素解析の辞書(約 13MB)は、初回のセッション開始時に取得します。
 
 ### better-agentics
