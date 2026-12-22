@@ -313,6 +313,17 @@ describe("hover", () => {
     expect(lines).toContain("  | type of foo")
   })
 
+  test("通知待ちで、やり直しても (loading...) が含まれていたら、読み込みが終わっていない旨を添える", async () => {
+    const s = setup({
+      args: ["--diag=push", "--lsp=all", "--hover-loading=5"]
+    })
+    const file = s.write("a.txt", TEXT)
+    const lines = body(await s.tools.hover({ file, line: 3, symbol: "foo" }))
+    expect(lines[0]).toBe(
+      "読み込みが終わっておらず、結果が欠けているかもしれない"
+    )
+  })
+
   test("言語サーバーが $/progress で作業中なら、索引の作成中の旨を添える", async () => {
     const s = setup({ args: ["--diag=static", "--lsp=all", "--progress"] })
     const file = s.write("a.txt", TEXT)

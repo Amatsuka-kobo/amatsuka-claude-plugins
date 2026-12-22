@@ -23777,32 +23777,33 @@ class Diagnostics {
     }
   }
   async push(doc, budget) {
-    const undetermined = {
+    const undetermined = () => ({
       method: "push",
       status: "undetermined",
+      ...budget.remainingMs <= 0 ? { reason: "budget-exhausted" } : {},
       diagnostics: []
-    };
+    });
     const rechecks = doc.server.sawVersionedPublish && (!doc.server.hasRegistration(WATCHED_FILES) || RECHECKS_THOUGH_REGISTERED.has(doc.server.infoName ?? ""));
     if (rechecks && doc.server.isStale(doc.file)) {
       if (budget.remainingMs <= 0)
-        return undetermined;
+        return undetermined();
       doc.server.closeDocument(doc.file);
       await doc.server.sync(doc.file, doc.languageId, doc.text);
       const fresh = await this.awaitPublish(doc, budget, true);
-      return fresh ? this.pushed(doc, fresh) : undetermined;
+      return fresh ? this.pushed(doc, fresh) : undetermined();
     }
     let found = await this.awaitPublish(doc, budget, false);
     let sentNow = doc.sync.sentTarget;
     if (!found) {
       if (budget.remainingMs <= 0)
-        return undetermined;
+        return undetermined();
       sentNow = true;
       doc.server.closeDocument(doc.file);
       await doc.server.sync(doc.file, doc.languageId, doc.text);
       found = await this.awaitPublish(doc, budget, true);
     }
     if (!found)
-      return undetermined;
+      return undetermined();
     const result = this.pushed(doc, found);
     if (rechecks && !doc.changesKnown && !sentNow && result.diagnostics.length === 0)
       return { ...result, status: "unverified", reason: "changes-unknown" };
@@ -24587,7 +24588,7 @@ function emit(doc, list, room) {
 function formatResult(doc, result, room) {
   const lines = headerLines(infoOf(doc), `診断の取り方: ${METHOD_TEXT[result.method]}`);
   if (result.status === "undetermined") {
-    lines.push("言語サーバーから診断が届かず、判定できなかった。エラーが無いときに通知を送らない言語サーバーもある。その言語の検査コマンドなど、別の手段で確かめる");
+    lines.push(result.reason === "budget-exhausted" ? "1回の呼び出しで待てる時間の合計を使い切ったので、判定できなかった。このファイルだけを渡して、もう1度呼ぶ" : "言語サーバーから診断が届かず、判定できなかった。エラーが無いときに通知を送らない言語サーバーもある。その言語の検査コマンドなど、別の手段で確かめる");
     return lines.join(`
 `);
   }
