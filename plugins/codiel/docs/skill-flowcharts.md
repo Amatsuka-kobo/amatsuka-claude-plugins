@@ -278,7 +278,7 @@ digraph scripting_tests {
   tidy_tests [label="そのファイルのテストを実行\n(失敗があれば整理せず報告)\n新しいケースで使う準備コードとヘルパーを整理\n(制約は scripting-tests の「テストの整理(既存のテストの整理・書いた後の整理)」)\n再実行でパスしたら整理だけをコミット", shape=box];
   update [label="既存を Read してから\nEdit で追随", shape=box];
   map_expect [label="期待結果を cases.md から\n一字も改変せず写像", shape=box];
-  run [label="テストを実行\n(Red の対象は git diff で決まる)", shape=box];
+  run [label="テストを実行\n(Red の対象は git diff で決まる。\nテストを直すだけの run の名指しのテストと\n変更前の振る舞いを固定するケースは外す)", shape=box];
   reason [label="失敗・成功の理由は?", shape=diamond];
   env_fail [label="環境の失敗として\n最終の返答の報告に挙げる\n(Red にも NG にも数えない)", shape=box, style=filled, fillcolor="#fff2cc"];
   test_bug [label="テストの記述の誤りを\n直して再実行", shape=box];
