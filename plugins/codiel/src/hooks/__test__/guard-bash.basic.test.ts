@@ -49,6 +49,19 @@ test("run が gh issue create を、フェーズを理由に拒まない", () =>
   expect(hook(root, "gh issue create -t x")).toBe(null)
 })
 
+test("triage より前の gh issue create も、本文のマーカー・--web・--template は拒む", () => {
+  const root = setupRun()
+  for (const [args, reason] of [
+    ["--body x", "codiel:generated"],
+    ["-t x --web", "--web"],
+    ["--template t.md", "--template"]
+  ]) {
+    const r = hook(root, `gh issue create ${args}`)
+    expect(r?.permissionDecision, args).toBe("deny")
+    expect(r?.permissionDecisionReason, args).toContain(reason)
+  }
+})
+
 test("run あり(phase=pr, test-loop passed)で gh pr create は素通し(無出力)", () => {
   const root = setupRunAtPr()
   const r = hook(root, "gh pr create --label codiel")

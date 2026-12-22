@@ -113,6 +113,7 @@ test("workflow フェーズの間も、Issue の作成は拒否しない", () =>
     "sh -c 'gh issue new --title t'"
   ])
     expect(decisionOf(main, cmd), cmd).toBeNull()
+  expect(decisionOf(main, `cd ${wt} && gh issue create --body x`)).toBe("deny")
 })
 
 test("別名の gh pr new も、サブの state と create と同じ条件で判定する(#594)", () => {

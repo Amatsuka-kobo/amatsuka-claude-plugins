@@ -1,6 +1,6 @@
 # guard-bash の確認と拒否の方針
 
-guard-bash の確認(ask)と拒否(deny)の分岐と、誤検知を生むコマンドの読み方に、残す・絞る・外すのどれかを決めた一覧である(#593)。#594 は規則を、#595 は理由の文を、この一覧に沿って変える。行番号は、今の `plugins/codiel/src/hooks/guard-bash.ts` のものである。「—」は、外した分岐である。
+guard-bash の確認(ask)と拒否(deny)の分岐と、誤検知を生むコマンドの読み方に、残す・絞る・外すのどれかを決めた一覧である(#593)。#594 は規則を、#595 は理由の文を、この一覧に沿って変える。行番号は 2026-12-22 の `feat/685-codiel-guard-bash-issue-phase` の `plugins/codiel/src/hooks/guard-bash.ts` のものである。「—」は、外した分岐である。
 
 ## 方針を決めた基準
 
@@ -28,7 +28,7 @@ AGENTS.md の「AIハーネスを作成・編集するとき」に合わせ、�
 | 4 | 2345 | deny | main・master への push(`src:dest`・`refs/heads/` を含む) | 常に | 保護ブランチ | review を経ない変更が既定のブランチに入る | 安全 | 残す |
 | 5 | 2345 | deny | シェルからの state.json とサブの archive への書き込み・削除 | 常に | フェーズの順序と通過の記録 | フェーズを飛ばしても記録上は通ったことになる | 安全 | 残す |
 | 6 | 2364 | deny | シェルからの `.codiel/config.json` への書き込み | run | guard-write のテストと run の文書の保護 | testsDir と runsDir を変えると保護が黙って外れる | 安全 | 残す |
-| 7 | 2471 | deny | フェーズに合わない `gh pr create`。pr フェーズで test-loop の合格の後だけ通し、adjust の間は通さない(`lib.ts` の `ghPostPhaseProblem`)。`gh issue create` はフェーズで拒まない | run | test-loop を経ない PR | 外部に公開され、通知が飛ぶ | 安全 | 残す。別名の `gh pr new` が workflow の外で #7 と #13〜#19 を抜ける穴を塞ぐ(#594)。別名は `ghInvocationsOf` で `create` に読み替え、`postCommandDirs` の `GH_STATE_COMMANDS` との比較にも当てる |
+| 7 | 2471 | deny | フェーズに合わない `gh pr create`。pr フェーズで test-loop の合格の後だけ通し、adjust の間は通さない(`lib.ts` の `ghPostPhaseProblem`)。`gh issue create` はフェーズで拒まない | run | test-loop を経ない PR | 外部に公開され、通知が飛ぶ | 安全 | 残す。別名の `gh pr new`・`gh issue new` が workflow の外で #7 と #13〜#19 を抜ける穴を塞ぐ(#594)。別名は `ghInvocationsOf` で `create` に読み替え、`postCommandDirs` の `GH_STATE_COMMANDS` との比較にも当てる |
 | 8 | 2551 | deny | フェーズに合わない push。pr・fix-loop・triage・finalize で test-loop の合格の後だけ通す(`lib.ts` の `pushPhaseProblem`) | run(workflow を除く) | test-loop を経た成果物 | テストを経ないコードがリモートと PR に出る | 安全 | 残す。読み方の F1 を絞る |
 | 9 | 2488 | deny | adjust の間の push | run | adjust-end の検査 | 検査の前のコミットが PR に出る | 安全 | 残す |
 | 10 | 2569 | deny | adjust の途中で止めた run があるときの push と PR の作成 | `.codiel/runs` があるプロジェクト | 同上 | 同上 | 安全 | 残す |
