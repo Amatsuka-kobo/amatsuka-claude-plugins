@@ -185,9 +185,11 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
                ▶ ゲートなし(人間が直接指示するフェーズのため)
    ▼
 [finalize]     intent の原文(`## ASIS` / `## TOBE`)の要望ごとに「達成 / 未達 / 要確認 /
-               持ち越し」を結果レポートに記録する。持ち越しを除いてすべて達成のときだけ
+               持ち越し」を判定する。持ち越しを除いてすべて達成のときだけ
                intent の `status` を `done` にする。未達・要確認が残れば `in-progress` の
-               ままにする。state を `awaiting_outcome` にして終了する
+               ままにする。PR がマージかクローズ済みなら、push も新しい PR の作成もせず、
+               コミットを run ブランチに残す。結果レポートには、人の判断が必要な事柄と
+               人が次に行う操作だけを載せる。state を `awaiting_outcome` にして終了する
                ▶ `codiel-state finalize`
 ```
 
@@ -784,6 +786,7 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
 - `orchestrating-runs`(`references/failure-records.md`、`- 写し先:` の追加): 領域ファイルのコミットが完了してから `- 写し先:` を追加するのは、再開で領域ファイルの変更が失われ得る間に、取り込み済みと記録しないためである。
 - `orchestrating-runs`(`references/resume.md`、古い run の判定): `phases` に `test-code` を持たない state は M4 より前に作られた run である。`state.status` が `awaiting_human` なのに `awaiting_human` のフェーズが0件の run は、旧バージョンが修正回数の上限で止めた run である。
 - `orchestrating-runs`(`references/phase-finalize.md`、結果レポートの組み立て順): `codiel-state finalize` を呼ぶ前に結果レポートを組み立てるのは、`finalize` の直後に compaction が起きても、レポートの出力だけで終えられるようにするためである。
+- `orchestrating-runs`(`references/phase-finalize.md`、開いていない PR): push も新しい PR の作成もしないのは、どちらも取り消しにくく、PR を閉じたのは人の判断だからである。マージ済みの PR のブランチへの push は PR に届かず、finalize では PR の作成を hook が拒む。
 - `orchestrating-runs`(`references/outcome-sync.md`、`codiel-state get --active`): `codiel-state get --active` は、codiel 0.x(`state.version === 1`)の run については `awaiting_outcome` のものだけを返す。
 - `capturing-intent`(現状調査の委譲): 現状調査を委譲するときに `CLAUDE.md` などの解決済みの絶対パスを渡すのは、コンテキスト注入が委譲先に継承されないためである。
 - `capturing-intent`(`references/intent-only.md`): 退避切り替えで `git restore --source=HEAD --staged --worktree` を使うのは、止まった run の intent が run ブランチで追跡対象になっており、index まで戻さないと `git switch` が拒否されるためである。書き戻した後に `git add` するのは、ベースブランチで未追跡のままだとパス指定のコミットの対象にならないためである。
