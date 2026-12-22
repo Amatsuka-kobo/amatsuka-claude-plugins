@@ -73,7 +73,7 @@ Codiel は `docs/intents/design/` にも持続層を持ちます。run で決ま
 
 `basicDesignDir` の下に成果物が既にあるプロジェクトでは、置き場がその側に切り替わります。`.codiel/config.json` の `basicDesignDir`(無ければ `docs/design`)の下にファイルが 1 つでもあれば、intent-sync は種別ごとの成果物を編集して更新し、成果物が無い種別は `basicDesignDir` の側に、同じ種別の形式で新しく作ります。その場合、`docs/intents/design/` には書きません。基本設計の成果物を別の場所に置いているときは、`basicDesignDir` に repoRoot からの相対パスを書いてください。
 
-サービスと連携する run では、Codiel が対応する Issue と PR にラベル `codiel` を付けます(Backlog は課題のカテゴリーだけ)。ラベルは `/codiel:init`、intent の確定時、pr フェーズの push の前のどこかで、承認を得て作ります。Issue 番号から始めた run では、ラベルがあれば Issue に聞かずに付けます。GitHub の run の中の PR は `gh pr create --label codiel` で作り、ラベルの無い PR の作成は hooks が拒否します。pr フェーズでラベルが無ければ、作るか、自分で用意してから続けるか、run を中止するかを聞き、Codiel の手順にラベルの無いまま PR を作る道はありません。`gh api`・`curl`・hub などで PR を作る操作は、ラベルを付けられないので run の中では拒否します。後続の作業として triage で起票する Issue には付けません。
+サービスと連携する run では、Codiel が対応する Issue と PR にラベル `codiel` を付けます(Backlog は課題のカテゴリーだけ)。ラベルは、`/codiel:init` と intent の確定時には承認を得て作ります。pr フェーズの push の前と workflow フェーズの始めにラベルが無ければ、確認せずに作ります。Issue 番号から始めた run では、ラベルがあれば Issue に聞かずに付けます。GitHub の run の中の PR は `gh pr create --label codiel` で作り、ラベルの無い PR の作成は hooks が拒否します。ラベルを作れないときは、作り直すか、自分で用意してから続けるか、run を中止するかを聞きます。Codiel の手順にラベルの無いまま PR を作る道はありません。`gh api`・`curl`・hub などで PR を作る操作は、ラベルを付けられないので run の中では拒否します。後続の作業として triage で起票する Issue には付けません。
 
 run で起きた失敗は、領域ファイルの `## 失敗の記録` に残します。記録するのは、
 完了後に不具合を incident として申告したときと、review で設計時に想定していなかった漏れが見つかったときです。
@@ -178,7 +178,7 @@ run の途中でフェーズを止めて聞く場面では、オーケストレ�
 - discuss の論点、design のウォークスルー
 - 新しい画面名の決定と、受け入れ基準の変更の確認
 - broken のテストの修正の承認
-- pr フェーズの初めの、run の外のファイルの扱いと、`codiel` ラベルが無いとき
+- pr フェーズの初めの、run の外のファイルの扱いと、`codiel` ラベルを作れないとき
 - intent-sync での、持続層の記述の改訂・削除の案と、領域名の決定(`domains` が空のとき)
 - finalize で、派生文や設計・実装が intent の原文と食い違うとき
 - 作業者が判断できずに返したときと、委譲や環境の失敗が続いたとき
