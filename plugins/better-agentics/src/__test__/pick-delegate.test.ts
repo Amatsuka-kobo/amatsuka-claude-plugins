@@ -117,6 +117,18 @@ describe("pick-delegate", () => {
     expect(output.agents[0]?.preamble).toContain("# サブエージェントの規律")
   })
 
+  it("consult は advisor を同梱の前置き付きで返す", () => {
+    const output = run(
+      JSON.stringify({ reason: "consult", task: { summary: "x" }, lang: "ja" })
+    ) as { agents: { preamble: string }[] }
+    expect(output).toMatchObject({
+      ok: true,
+      reason: "consult",
+      agents: [{ role: "advisor", model: "fable", effort: "high" }]
+    })
+    expect(output.agents[0]?.preamble).toContain("役割 ID: advisor")
+  })
+
   it("壊れた設定ファイルなら invalid-config を返す", () => {
     fs.mkdirSync(path.join(project, ".claude", "better-agentics"), {
       recursive: true

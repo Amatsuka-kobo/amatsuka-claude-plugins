@@ -34,7 +34,8 @@ const EXPECTED_CLAUDE_ASSIGNMENTS: Record<RoleId, ModelId[]> = {
   "knowledge-elicitation": ["haiku"],
   "code-review": ["sonnet"],
   "complex-review": ["fable"],
-  "adversarial-review": ["opus"]
+  "adversarial-review": ["opus"],
+  advisor: ["fable"]
 }
 
 const EXPECTED_RECOMMENDED: Record<RoleId, ModelId[]> = {
@@ -50,7 +51,8 @@ const EXPECTED_RECOMMENDED: Record<RoleId, ModelId[]> = {
   "knowledge-elicitation": ["haiku", "gpt-luna"],
   "code-review": ["gpt-sol", "sonnet"],
   "complex-review": ["gpt-astra", "fable"],
-  "adversarial-review": ["opus", "gpt-sol"]
+  "adversarial-review": ["opus", "gpt-sol"],
+  advisor: ["fable"]
 }
 
 function sortedRoleIds(value: Record<RoleId, ModelId[]>): RoleId[] {
@@ -77,7 +79,7 @@ describe("POLICIES", () => {
 })
 
 describe("ASSIGNMENTS", () => {
-  it("claude-model-policy だけに現行の全 13 役割を保持する", () => {
+  it("claude-model-policy だけに現行の全 14 役割を保持する", () => {
     expect(Object.keys(ASSIGNMENTS)).toEqual(["claude-model-policy"])
     expect(sortedRoleIds(ASSIGNMENTS["claude-model-policy"])).toEqual(
       ALL_ROLE_IDS
@@ -89,7 +91,7 @@ describe("ASSIGNMENTS", () => {
 })
 
 describe("RECOMMENDED", () => {
-  it("custom プロファイル向け推奨が全 13 役割と固定値を持つ", () => {
+  it("custom プロファイル向け推奨が全 14 役割と固定値を持つ", () => {
     expect(sortedRoleIds(RECOMMENDED)).toEqual(ALL_ROLE_IDS)
     expect(RECOMMENDED).toEqual(EXPECTED_RECOMMENDED)
   })
@@ -110,7 +112,8 @@ describe("EFFORT", () => {
       "knowledge-elicitation": { haiku: "low", "gpt-luna": "low" },
       "code-review": { sonnet: "high", "gpt-sol": "high" },
       "complex-review": { "gpt-astra": "high", fable: "high" },
-      "adversarial-review": { opus: "high", "gpt-sol": "high" }
+      "adversarial-review": { opus: "high", "gpt-sol": "high" },
+      advisor: { fable: "high" }
     })
     expect(EFFORT_ORDER).toEqual(["low", "medium", "high", "xhigh", "max"])
   })
@@ -218,8 +221,12 @@ describe("rolesFor", () => {
     ])
   })
 
-  it("fable が escalation と complex-review を返す", () => {
-    expect(rolesFor("fable")).toEqual(["escalation", "complex-review"])
+  it("fable が escalation・complex-review・advisor を返す", () => {
+    expect(rolesFor("fable")).toEqual([
+      "escalation",
+      "complex-review",
+      "advisor"
+    ])
   })
 
   it("claude-model-policy に登場しないモデルには空配列を返す", () => {
