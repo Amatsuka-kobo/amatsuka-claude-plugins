@@ -282,6 +282,7 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
     reports/
       test-run-<n>.md       # 各回のテスト実行結果
       review-<n>.md         # 各回のレビュー所見
+      decisions.md          # 人に聞かず決めた判断(サブの分は subs/<サブ>/reports/)
     rewinds/<m>/            # フェーズを戻す前の state と、戻したフェーズの steps・waits(reopen が移す)
     intent-drafts/          # 承認前の intent のドラフト(既存の intent から始めたとき・昇格・再開・adjust。§15)
     issue-drafts/           # 承認前の Workflow モードの Issue 本文(state.json より先にできる。§15)

@@ -49,3 +49,4 @@ test-code・implement・test-loop の並列の単位として登録した要素�
 | test-loop のどの仕様のディレクトリにも属さない失敗の修正 | `steps/test-loop-project/report.md` |
 | test-loop の回帰(自分の実行結果と `e2e/` 単位の報告の統合) | `reports/test-run-<n>.md` |
 | fix-loop の回帰 | `reports/test-run-<n+1>.md` |
+| 判断の記録(本文 §2.5) | `reports/decisions.md` |

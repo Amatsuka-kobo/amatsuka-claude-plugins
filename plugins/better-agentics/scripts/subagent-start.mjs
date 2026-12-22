@@ -141,6 +141,14 @@ var ROLES = [
     model: "opus",
     effort: "high",
     reason: "review"
+  },
+  {
+    id: "advisor",
+    label: "設計・計画・実装のアドバイザー",
+    kind: "readonly",
+    model: "fable",
+    effort: "high",
+    reason: "consult"
   }
 ];
 function roleById(id) {
