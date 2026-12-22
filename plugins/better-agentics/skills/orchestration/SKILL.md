@@ -1,6 +1,6 @@
 ---
 name: orchestration
-description: 調査・設計・実装を自分で進めるオーケストレーターが、レビュー・作業の分担・行き詰まりの 3 つの場面でだけサブエージェントへ委譲し、委譲先を委譲先決定スクリプトに選ばせるための規律。`AMATSUKA_AGENT_ENABLE_ORCHESTRATION` が有効なとき、SessionStart の注入文で指示された場合、またはユーザーが明示的に指定した場合に、セッションの最初の実務タスク(設計・実装・調査・デバッグなど一手で終わらない作業)へ着手する前に必ず読む。
+description: 調査・設計・実装を自分で進めるオーケストレーターが、レビュー・作業の分担・行き詰まり・判断の相談の場面でだけサブエージェントへ委譲し、委譲先を委譲先決定スクリプトに選ばせるための規律。`AMATSUKA_AGENT_ENABLE_ORCHESTRATION` が有効なとき、SessionStart の注入文で指示された場合、またはユーザーが明示的に指定した場合に、セッションの最初の実務タスク(設計・実装・調査・デバッグなど一手で終わらない作業)へ着手する前に必ず読む。
 allowed-tools: Bash(better-agentics-run pick-delegate.mjs *), PowerShell(better-agentics-run pick-delegate.mjs *), Write(/${CLAUDE_PLUGIN_DATA}/tmp/**)
 ---
 
@@ -18,11 +18,12 @@ allowed-tools: Bash(better-agentics-run pick-delegate.mjs *), PowerShell(better-
 | `review` | 設計・実装計画の文書ファイル以外の文書やコードをレビューするとき |
 | `split` | 作業の一部を委譲先に進めさせるとき |
 | `stuck` | 自分で原因を追っても解決しないとき |
+| `consult` | 記録を根拠に決められるはずの判断を、自分で決められないとき |
 
 - 委譲先は `pick-delegate` が返した委譲先で起動する。自分で選ぶのは、`pick-delegate` が候補(`options`)を返したときだけとする。
 - 並列化やコストのために分担する `split` では、委譲している間も自分の分担を進める。自分の分担が無く待つだけになる委譲は、長く機械的な作業(多数のファイルへの一括変更など)に限る。
 - レビューは、ユーザーに頼まれたときも自分で行うと決めたときも委譲する。
-- `design-plan-review`・`review`・`stuck` と、文脈の保護のための探索の `split` は、待つだけになってもよい。
+- `design-plan-review`・`review`・`stuck`・`consult` と、文脈の保護のための探索の `split` は、待つだけになってもよい。
 - `pick-delegate` が `ok: false` を返したら、理由を問わず委譲も作業の続行もせず、`error` の種別と `message` をユーザーへ報告して指示を待つ。
 - 「委譲先が断ったとき」のセクションが委譲しないと定める `no-candidates` は、指示を待たずにそのセクションに従う。
 - それ以外の `ok: false` も、外側の手順に従っている間は「外側の手順」のセクションに従う。
@@ -47,6 +48,7 @@ better-agentics-run pick-delegate.mjs --input ${CLAUDE_PLUGIN_DATA}/tmp/<名前>
 | `design-plan-review` | `{"reason": "design-plan-review", "task": {"summary": string, "artifacts": string[]}}` |
 | `split` | `{"reason": "split", "tasks": [{"id": string, "summary": string, "needsContext"?: boolean}]}`。`id` は配列内で一意にする。会話の文脈が無いと仕様を書き切れない作業にだけ `needsContext: true` を付ける。外側の手順に従って作業している間は付けない |
 | `stuck` | `{"reason": "stuck", "task": {"summary": string}}` |
+| `consult` | `{"reason": "consult", "task": {"summary": string}}` |
 
 どの `reason` にも、最上位に `parentModel` と `lang` を付ける。`excludeRoles` は、委譲先を選び直すときと、候補から選んだ委譲先を引くときだけ付ける。
 
@@ -56,7 +58,7 @@ better-agentics-run pick-delegate.mjs --input ${CLAUDE_PLUGIN_DATA}/tmp/<名前>
 | `lang` | 会話の言語のコード(`ja`・`en` など)。省くと `en` |
 | `excludeRoles` | その呼び出しだけ候補から外す役割 ID の配列 |
 
-- `review`・`design-plan-review`・`stuck` の出力は `agents`、`split` の出力は `assignments` に委譲先を持つ。`review` が `agents` の代わりに `options` を返したときは、「候補から選ぶとき」のセクションに従う。
+- `review`・`design-plan-review`・`stuck`・`consult` の出力は `agents`、`split` の出力は `assignments` に委譲先を持つ。`review` が `agents` の代わりに `options` を返したときは、「候補から選ぶとき」のセクションに従う。
 - `split` の `assignments` は、入力の `id` ごとに委譲先を 1 つ持つ。
 - 委譲先は `role`・`mode`・`agentType` を持ち、`mode` で Agent ツールへの渡し方が決まる。
 
@@ -218,6 +220,14 @@ PR のマージと、worktree とブランチの片付けは、ユーザーと�
 
 依頼文には、試行の履歴(何を試し、何が返ったか)、失敗出力の原文、未解決の制約を載せる。
 
+## consult
+
+記録を根拠に決められるはずの判断を自分で決められないときは、`consult` で委譲する。
+
+- 依頼文には、問い・選択肢・根拠にする記録のパス・返す形を載せ、自分の結論は載せない。
+- 返った推奨を採るかは自分で決める。
+- 相談するのは自分だけとし、委譲先への依頼文では相談を指示しない。
+
 ## 委譲先が断ったとき
 
 断った委譲先の役割は、報告の先頭の「役割 ID」で知る。報告に役割 ID が無いときは、次の順で知る。
@@ -232,8 +242,9 @@ PR のマージと、worktree とブランチの片付けは、ユーザーと�
 - 候補が尽きたら、Jev にもユーザーにも判断を求めず、委譲しない。
   - 外側の手順の外では、自分で行う。
   - 外側の手順の中では、委譲先の指定を渡さず、外側の手順の既定の担い手に任せる。
+  - `consult` の候補が尽きたときは、外側の手順の中でも自分で決める。
   - `design-plan-review` と `review` の候補が尽きたときは、自分で見直してよい。ただし必須のレビューを満たしたとはみなさず、委譲によるレビューを行えなかったことを報告に記録する。記録した後は、ユーザーへの提示・完了の報告・push に進んでよい。
-- `excludeRoles` を付けない呼び出しの `no-candidates` は、設定の誤りとして `ok: false` の扱いにする。ただし `stuck` の `no-candidates` は行き詰まりの役割を外す設定を表すので、委譲せずに自分で行う。
+- `excludeRoles` を付けない呼び出しの `no-candidates` は、設定の誤りとして `ok: false` の扱いにする。ただし `stuck` と `consult` の `no-candidates` はその役割を外す設定を表すので、委譲せず、`stuck` は自分で行い、`consult` は自分で決める。
 
 ## 外側の手順
 
@@ -244,12 +255,12 @@ PR のマージと、worktree とブランチの片付けは、ユーザーと�
   - 一方に従うと他方に反するとき。
   - 両方に従うと、同じ目的の手順が重なるとき。例は、同じ変更を両方の手順がそれぞれレビューすることである。
 - Ultracode の既定で優先するのは、作業を Workflow に移すことだけとする。スクリプトの中身はこのスキルの規律に従って書く。
-- 指摘の採否・結果の突き合わせ・ユーザーへの確認が要る時点でスクリプトを終え、結果を受け取ってから自分で行う。続きの作業は次のスクリプトに移す。
+- 指摘の採否・相談で返った推奨の採否・結果の突き合わせ・ユーザーへの確認が要る時点でスクリプトを終え、結果を受け取ってから自分で行う。続きの作業は次のスクリプトに移す。
 - 名前で起動した手順と両立しない部分には、Ultracode の既定を当てない。名前で起動した手順とは、ユーザー・起動のプロンプト・CLAUDE.md・rules・hook の注入文がスキル名かコマンド名を挙げて起動した手順と、その手順が名前を挙げて起動させた手順を指す。
 - 自分から読み込んだスキルと両立しない部分には、Ultracode の既定を当てる。自分から読み込んだスキルとは、説明文を見て読み込んだスキルである。
 - 外側の手順が挙げるエージェントの種類とモデルは、委譲先の指定とみなさない。委譲先は `pick-delegate` で決める。
 - 自分で書く Workflow のスクリプトでは、外側の手順の既定の担い手は、委譲先の指定を省いた `agent()` とする。
-- 外側の手順のスクリプトか自分で書く Workflow のスクリプトが作業の単位ごとに委譲先の指定を受け取るときは、作業の種類で `reason` を選んで `pick-delegate` を呼ぶ。レビューは `review`、行き詰まりの打開は `stuck`、それ以外(実装・設計・修正・テストなど)は `split` とする。
+- 外側の手順のスクリプトか自分で書く Workflow のスクリプトが作業の単位ごとに委譲先の指定を受け取るときは、作業の種類で `reason` を選んで `pick-delegate` を呼ぶ。レビューは `review`、行き詰まりの打開は `stuck`、判断の相談は `consult`、それ以外(実装・設計・修正・テストなど)は `split` とする。
 - 自分で書く Workflow のスクリプトでは、返った委譲先を `mode` の表の Agent ツールの引数と同じく、`agent()` の `agentType`・`model`・`effort` と依頼文の冒頭に渡す。
 - 行き詰まりの打開の単位が文書の修正なら、`stuck` で問わない。スクリプトへ渡す単位なら委譲先の指定を渡さず、外側の手順の既定の担い手に任せる。自分が担い手を決める単位なら、自分で行う。
 - 外側の手順が委譲先を 1 件だけ受け取るときは、返った委譲先のうち `p` が最も高いものを渡す。`options` が返ったときは、基準が作業に最も当たる 1 件を選び、「候補から選ぶとき」の呼び直しで返った委譲先を渡す。
@@ -263,7 +274,7 @@ PR のマージと、worktree とブランチの片付けは、ユーザーと�
 - `preamble` が返ったら、依頼文の冒頭にそのまま置く。前置きが役割と規律を含むので、役割と規律を別に書かない。
 - `preamble` が返らない Custom Agent モードでは、冒頭に担わせる役割を書く。規律は起動時に注入されるので書かない。
 - 目的、確定した事実(パス・行番号)、制約、受け入れ基準を書く。
-- Output Format は、Custom Agent モードでは定義本文に、Standard Agent モードと fork では前置きにあるので、依頼文で指定し直さない。外側の手順が出力の形を定めるときは、その形を依頼文に書く。
+- Output Format は、Custom Agent モードでは定義本文に、Standard Agent モードと fork では前置きにあるので、依頼文で指定し直さない。`consult` の返す形と、外側の手順が定める出力の形は、依頼文に書く。
 - 委譲先にスキルを使わせるときは、依頼文でスキルの名前と SKILL.md の絶対パスを示す。委譲先は、依頼文も、hook が起動時に注入した文も示していないスキルを読まない。
   - 絶対パスは、自分がそのスキルを読み込んだときに示された Base directory から取る。
   - 読み込んでいないユーザーのスキルは `~/.claude/skills/<skill>/SKILL.md`、プロジェクトのスキルは `<project>/.claude/skills/<skill>/SKILL.md` とする。

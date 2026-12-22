@@ -919,6 +919,25 @@ test("sub-reset は、人の答えを待つフェーズがあるサブを作り�
   )
 })
 
+test("skip-phase test-code --sub は HEAD を記録し、start-phase implement と sub-reset --from implement がそのまま働く", () => {
+  const root = withSubWorktree()
+  const wt = wtOf(root)
+  git(root, "branch", "-f", "codiel/demo")
+  passSubWithHead(root, ["design", "dev-plan"])
+  for (const ph of ["test-spec", "test-code"]) {
+    const skip = run(root, ["skip-phase", ph, ...SUB, "--reason", "理由"])
+    expect(skip.code, skip.err).toBe(0)
+  }
+  expect(readSub(root, "sub-a").phases["test-code"].passedHead).toBe(
+    git(wt, "rev-parse", "HEAD")
+  )
+  const start = run(root, ["start-phase", "implement", ...SUB])
+  expect(start.code, start.err).toBe(0)
+  const r = subReset(root, "implement")
+  expect(r.code, r.err).toBe(0)
+  expect(readSub(root, "sub-a").phases["test-code"].verdict).toBe("SKIPPED")
+})
+
 test("sub-reset は、前の state を archive/<m>.json に残し、nextReset と同じ番号を使う", () => {
   const root = prSub()
   const old = readSub(root, "sub-a")

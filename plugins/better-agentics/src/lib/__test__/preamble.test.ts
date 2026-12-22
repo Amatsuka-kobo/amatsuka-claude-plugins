@@ -126,7 +126,7 @@ describe("standardPreamble", () => {
     )
   })
 
-  it("13 役割すべての前置きに禁止語を含まない", () => {
+  it("14 役割すべての前置きに禁止語を含まない", () => {
     for (const role of ROLES) {
       for (const lang of ["ja", "en"]) {
         expect(standardPreamble(role.id, context(lang))).not.toMatch(FORBIDDEN)

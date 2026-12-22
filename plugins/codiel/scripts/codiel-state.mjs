@@ -708,7 +708,13 @@ var CODE_PHASES = new Set([
   "test-loop",
   "fix-loop"
 ]);
-var SKIPPABLE = new Set(["discuss", "design", "fix-loop"]);
+var SKIPPABLE = new Set([
+  "discuss",
+  "design",
+  "test-spec",
+  "test-code",
+  "fix-loop"
+]);
 var LIGHT_ONLY_SKIPPABLE = new Set(["discuss", "design"]);
 var MODE_SKIPPED = {
   standard: ["workflow"],
@@ -1575,7 +1581,8 @@ function requireStepFile(root, latest, value, spec) {
 }
 var CODE_WRITING_PHASES = ["workflow", "implement", "test-loop", "fix-loop"];
 var STEP_DIR_PREFIXES = {
-  implement: ["step-", "merge-"],
+  design: ["design-review"],
+  implement: ["step-", "merge-", "implement-review"],
   "test-spec": ["test-spec-"],
   "test-code": ["test-code-"],
   "test-loop": ["test-loop-"]
@@ -1833,6 +1840,7 @@ function main(argv, root = process.cwd()) {
     Object.assign(state, ticketTarget(root, services.ticket));
     if (domainMode)
       state.domainMode = domainMode;
+    state.adjustEnabled = ["1", "true", "on"].includes(process.env.AMATSUKA_CODIEL_ENABLE_ADJUST_PHASE?.trim().toLowerCase() ?? "");
     const p = runStatePath(root, slug);
     writeState(p, state);
     return ok({ statePath: p, state });
@@ -2368,7 +2376,7 @@ function main(argv, root = process.cwd()) {
     if (!PHASES.includes(phase))
       fail(`不正なフェーズ: ${phase}`);
     if (phase === "adjust")
-      fail(`adjust は start-phase で始められません。triage の後は codiel-state adjust-start --slug ${flags.slug ?? "<slug>"} で入り、codiel-state adjust-end で出ます`);
+      fail(`adjust は start-phase で始められません。triage の後は codiel-state adjust-start --slug ${flags.slug ?? "<slug>"} で入り、codiel-state adjust-end で出ます。state の adjustEnabled が false の run では、adjust に入らず finalize へ進みます`);
     const latest = load();
     const st = latest.state;
     if (st.status !== "active")
@@ -2395,6 +2403,7 @@ function main(argv, root = process.cwd()) {
     }
     st.phases[phase].status = "in_progress";
     st.phase = phase;
+    delete st.testEdit;
     writeState(latest.statePath, st);
     return ok({ statePath: latest.statePath, state: st });
   }
@@ -2403,9 +2412,9 @@ function main(argv, root = process.cwd()) {
     if (!PHASES.includes(phase))
       fail(`不正なフェーズ: ${phase}`);
     if (phase === "adjust")
-      fail(`adjust は skip-phase で飛ばせません。triage の後は codiel-state adjust-start --slug ${flags.slug ?? "<slug>"} で入り、codiel-state adjust-end で出ます`);
+      fail(`adjust は skip-phase で飛ばせません。triage の後は codiel-state adjust-start --slug ${flags.slug ?? "<slug>"} で入り、codiel-state adjust-end で出ます。state の adjustEnabled が false の run では、adjust に入らず finalize へ進みます`);
     if (!SKIPPABLE.has(phase))
-      fail(`${phase} はスキップできません(skip-phase は discuss・design・fix-loop のみ対応)`);
+      fail(`${phase} はスキップできません(skip-phase は discuss・design・test-spec・test-code・fix-loop のみ対応)`);
     if (!flags.reason)
       fail("--reason が必要です");
     const latest = load();
@@ -2418,13 +2427,13 @@ function main(argv, root = process.cwd()) {
       fail(`${phase} をスキップできるのは scale が light の run だけです(scale: ${st.scale})`);
     const ph = st.phases[phase];
     if (ph.status !== "pending")
-      fail(`フェーズ ${phase} は ${ph.status} のためスキップできません(開始済みのループは pass-gate で通過する)`);
+      fail(`フェーズ ${phase} は ${ph.status} のためスキップできません(skip-phase は start-phase の前にだけ使える。${phase === "fix-loop" ? "開始済みのループは pass-gate で通過する" : "開始済みなら、成果物を作ってから pass-gate で通過する"})`);
     const stageIdx = STAGES.findIndex((s) => s.includes(phase));
     for (let i = 0;i < stageIdx; i++)
       for (const prev of STAGES[i])
         if (st.phases[prev].status !== "passed")
           fail(`前フェーズが未完了です: ${prev}(${st.phases[prev].status})`);
-    if (flags.sub && CODE_PHASES.has(phase)) {
+    if (phase === "test-code" || flags.sub && CODE_PHASES.has(phase)) {
       const head = gitHead(gitRoot);
       if (!head)
         fail(`HEAD を読めません(git rev-parse HEAD が失敗した): ${gitRoot}`);
@@ -2432,6 +2441,8 @@ function main(argv, root = process.cwd()) {
       if (problem)
         fail(problem);
       ph.passedHead = head;
+      if (phase === "test-code")
+        delete st.rebaseHead;
     }
     ph.status = "passed";
     ph.verdict = "SKIPPED";
@@ -2618,11 +2629,21 @@ function main(argv, root = process.cwd()) {
   }
   if (cmd === "finalize") {
     const latest = load();
+    const { adjust } = latest.state.phases;
+    const skipAdjust = latest.state.adjustEnabled === false && adjust.status === "pending";
     for (const [name, ph] of Object.entries(latest.state.phases)) {
-      if (name === "finalize")
+      if (name === "finalize" || name === "adjust" && skipAdjust)
         continue;
       if (ph.status !== "passed")
         fail(name === "adjust" ? `adjust が未完了です(${ph.status})。codiel-state adjust-start --slug ${latest.state.runId} で adjust に入り、人と会話してから codiel-state adjust-end --to continue で終えてください` : `フェーズ ${name} が未完了です(${ph.status})`);
+    }
+    if (skipAdjust) {
+      Object.assign(adjust, {
+        status: "passed",
+        verdict: "SKIPPED",
+        note: "adjust が無効の run"
+      });
+      latest.state.phase = "finalize";
     }
     latest.state.phases.finalize.status = "passed";
     latest.state.status = "awaiting_outcome";
@@ -2835,9 +2856,8 @@ function main(argv, root = process.cwd()) {
     const st = latest.state;
     if (TERMINAL.has(st.status))
       fail(`すでに終端状態です: ${st.status}`);
-    const fixLoop = st.phases["fix-loop"].status;
-    if (st.phase !== "fix-loop" || fixLoop !== "in_progress")
-      fail(`set-test-edit は fix-loop が in_progress のときだけ使えます(phase: ${st.phase}、fix-loop: ${fixLoop})`);
+    if (st.phase !== "test-loop" && st.phase !== "fix-loop" || st.phases[st.phase].status !== "in_progress")
+      fail(`set-test-edit は test-loop か fix-loop が in_progress のときだけ使えます(phase: ${st.phase}、status: ${st.phase ? st.phases[st.phase].status : "-"})`);
     st.testEdit = true;
     writeState(latest.statePath, st);
     return ok({ statePath: latest.statePath, state: st });

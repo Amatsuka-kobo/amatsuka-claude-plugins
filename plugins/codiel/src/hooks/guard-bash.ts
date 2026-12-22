@@ -1273,7 +1273,7 @@ function isUnder(p: string, dir: string): boolean {
 //
 // run が active か awaiting_human の間は、これを書き換えるコマンドを止める。config.json は
 // testsDir と runsDir を持つ。実装・テスト・修正のフェーズの間に書き換えると、guard-write の
-// テストの保護と、run の文書の確認が外れるためである。
+// テストの保護が外れるためである。
 // 判定は state.json と同じく parseCommands の語の列に当てる(閉じていないクォートでは
 // splitLoosely)。見るのはリダイレクト・tee・sed -i・cp・mv・rm・dd・install である。
 // 既知の限界はどれも書き込みを見逃す側である。
@@ -1468,7 +1468,7 @@ function strictCommands(cmd: string): StrictCommand[] | null {
 }
 
 // 作業ツリーごとの state で判定する gh の起動
-const GH_STATE_COMMANDS = ["pr create", "pr edit", "issue create"]
+const GH_STATE_COMMANDS = ["pr create", "pr edit"]
 
 // サブと親ブランチの push に付けてよいオプション。触る ref を変えるオプション
 // (--delete・--tags・--all・--mirror・--prune など)は、ここに無いので拒否になる
@@ -1550,10 +1550,7 @@ function embedsPushOrPrOp(words: string[]): boolean {
   if (gh === -1) return false
   const rest = words.slice(gh)
   const has = (w: string) => rest.includes(w)
-  return (
-    (has("pr") && (has("create") || has("edit") || has("new"))) ||
-    (has("issue") && (has("create") || has("new")))
-  )
+  return has("pr") && (has("create") || has("edit") || has("new"))
 }
 
 // パスやファイルの名前の形の語。コマンドの文字列は、空白・クォート・括弧・`$` などを含む
@@ -1561,7 +1558,7 @@ const PATH_SHAPED_RE = /^[A-Za-z0-9_./:=@%+,-]*$/
 
 // push か PR の操作の字面
 const PUSH_OR_PR_TEXT_RE =
-  /\bgit\b[^\n;|&]*\bpush\b|\bgh\b[^\n;|&]*\bpr\b[^\n;|&]*\b(create|edit|new)\b|\bgh\b[^\n;|&]*\bissue\b[^\n;|&]*\b(create|new)\b/
+  /\bgit\b[^\n;|&]*\bpush\b|\bgh\b[^\n;|&]*\bpr\b[^\n;|&]*\b(create|edit|new)\b/
 
 // push の横に書くと、リモートやリポジトリ、サブコマンドの読み方を変えられる git のオプション
 const GIT_RISKY_GLOBAL_RE =
@@ -2360,13 +2357,13 @@ try {
     return run ? [{ root: r, run }] : []
   })
   // run が active・awaiting_human の間は、config.json への書き込みを止める。
-  // testsDir と runsDir を書き換えると、テストの保護と run の文書の確認が外れるため
+  // testsDir と runsDir を書き換えると、テストの保護が外れるため
   for (const { root } of actives) {
     const word = writesCodielConfig(cmd, cwd, root)
     if (word !== undefined)
       emit(
         "deny",
-        `.codiel/config.json(${word})はシェルで書き換えられません。run が active・awaiting_human の間、testsDir と runsDir を書き換えて、テストの保護と run の文書の確認を外すのを防ぐためです。変更するときは、利用者が自分で変更してください`
+        `.codiel/config.json(${word})はシェルで書き換えられません。run が active・awaiting_human の間、testsDir と runsDir を書き換えて、テストの保護を外すのを防ぐためです。変更するときは、利用者が自分で変更してください`
       )
   }
   const extra = remoteWrites(cmd, cwd)
@@ -2388,8 +2385,7 @@ try {
     const strictActions = (strict ?? []).flatMap((c) => ghAction(c.words) ?? [])
     const changesState = (a: (typeof strictActions)[number]) =>
       a.odd ||
-      (a.object === "pr" && ["create", "edit", "new"].includes(a.action)) ||
-      (a.object === "issue" && ["create", "new"].includes(a.action))
+      (a.object === "pr" && ["create", "edit", "new"].includes(a.action))
     const guarded =
       inWorkflow &&
       (pushLike ||
@@ -2468,22 +2464,15 @@ try {
           ...strictGh.filter((inv) => !seen.has(JSON.stringify(inv)))
         ]
       : looseGh
-    const invokes = (command: string) =>
-      ghInvocations.some((inv) => inv.command === command)
-    for (const [command, kind] of [
-      ["issue create", "issue"],
-      ["pr create", "pr"]
-    ] as const) {
-      // adjust は親の run が持つので、サブの state で判定するときも親の adjust を渡す
-      const problem =
-        invokes(command) &&
-        ghPostPhaseProblem(kind, { ...st, adjust: run.state.adjust })
-      if (problem) emit("deny", problem)
-    }
+    // adjust は親の run が持つので、サブの state で判定するときも親の adjust を渡す
+    const problem =
+      ghInvocations.some((inv) => inv.command === "pr create") &&
+      ghPostPhaseProblem({ ...st, adjust: run.state.adjust })
+    if (problem) emit("deny", problem)
     // gh api・curl・hub などによる PR の作成。フェーズは gh pr create と同じに判定し、通っても
     // codiel のラベルを付けられないので拒む
     if (extra.pr) {
-      const problem = ghPostPhaseProblem("pr", {
+      const problem = ghPostPhaseProblem({
         ...st,
         adjust: run.state.adjust
       })

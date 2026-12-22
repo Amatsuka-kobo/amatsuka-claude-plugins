@@ -1,6 +1,6 @@
 {
   "name": "cogni-code-scripts",
-  "version": "0.2.2-dev",
+  "version": "0.2.3-dev",
   "description": "cogni-code — LSP の読み取りと診断の取得を提供する MCP サーバー",
   "type": "module",
   "private": true,
@@ -9,8 +9,8 @@
   "license": "UNLICENSED",
   "scripts": { "build": "bun run build.ts" },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.29.0",
-    "zod": "^4.4.3"
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "vscode-languageserver-protocol": "^3.17.5"

@@ -25,7 +25,7 @@ worktree を操作するときは単独の `cd` を残さず、`git -C <パス>`
 - [ ] 1. `references/outcome-sync.md` を読んで、結末の同期を起動時に1回行う
 - [ ] 2. `codiel-state get --active` で他の active run を確かめ、`capturing-intent` で run を開始または再開する(§1)
 - [ ] 3. 現在のフェーズからフェーズ進行表(§2)の順に進める(`start-phase` → 手順ファイル・参照スキルを読む → 単位の作業(§3・§4) → 成果物の確認 → `pass-gate` または `complete-phase`)
-- [ ] 4. triage を終えると `filing-followup-issues` が `adjust-start` で adjust に入る。`references/adjust.md` に従って人と会話し、人が終わりを告げて `adjust-end --to continue` で終えたら、`references/phase-finalize.md` に従って結果レポートと intent の `status` を確定し、`codiel-state finalize --slug <slug>` を呼んで結果レポートを出力する
+- [ ] 4. triage を終えると `filing-followup-issues` が `adjust-start` で adjust に入る(state の `adjustEnabled` が false の run では入らない)。adjust に入った run は、`references/adjust.md` に従って人と会話し、人が終わりを告げたら同じファイルの「終え方」に従う。`adjust-end --to continue` で終えた後と、`adjustEnabled` が false の run で triage を終えた後は、`references/phase-finalize.md` に従って結果レポートと intent の `status` を確定し、`codiel-state finalize --slug <slug>` を呼んで結果レポートを出力する
 
 ## 0. 前提確認と実行モードの決定
 
@@ -100,7 +100,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
    | 3 | `state.domainMode` の記録がある(行2以外) | 記録された値で開始・続行する(`unscoped` ならマップが読めても維持する) |
    | 4 | `unreadable === null` | `mapped` で開始する |
    | 5 | `unreadable` が `architecture_missing` または `block_missing` | 「ドメインごとの担当範囲を持たせずに実行してよいか」を確認し、許可されたら恒久ファイルを作らず state にだけ記録して `unscoped` で開始・続行する。不許可なら理由(`architecture_missing` か `block_missing`)を示してドメインマップの用意を案内し、新規 run は作らず、既存 run は `stop` せず状態を保って終了する |
-   | 6 | `unreadable` が `invalid_json`・`invalid_shape`・`read_error`・`outside_root` | 読めない理由と `warnings` 全文を示し、(a) マップを修復して再実行する、(b) この run に限り `unscoped` へ切り替える、をユーザーに選ばせる((b) を選んだ事実は完了報告に残す) |
+   | 6 | `unreadable` が `invalid_json`・`invalid_shape`・`read_error`・`outside_root` | 読めない理由と `warnings` 全文を示し、(a) マップを修復して再実行する、(b) この run に限り `unscoped` へ切り替える、をユーザーに選ばせる |
 
 7. 手順1の `warnings` や手順2の `configWarnings` が空でなければ、全文をユーザーに示してから進む(警告だけでは止めない)。
 8. `codiel-run codiel-state.mjs get --active` の出力のうち、`legacyRuns`(古い置き場 `.codiel/runs/<slug>/try-<n>/` の run)を確かめる。
@@ -150,22 +150,23 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 | [intent] | 本体(現状調査は読み取り単位): `capturing-intent` | ユーザー承認後に `pass-gate` |
 | [discuss] | 本体: `preparing-design-agendas` で `agenda.md` を作成後、`facilitating-design-discussions` で対話して `discussion.md` に記録 | `complete-phase`(ゲートなし) |
 | [workflow] | 本体(サブ intent ごとの作業は Workflow の中の担当): `references/phase-workflow.md` | `mode` が `workflow` の run だけで進める。全サブのマージの後に `pass-gate` を1回。ほかの run では `init` が `SKIPPED` にするため進めない |
-| [design] | 本体: `writing-design-docs` | `design.md` 執筆後、`pass-gate` の前に `facilitating-design-discussions` の「設計ウォークスルー」を行い、新しい画面の名前を確定してから `pass-gate` |
+| [design] | 本体と、書いた後に1回だけのレビュー単位: `writing-design-docs` | `design.md` 執筆後、`pass-gate` の前に `facilitating-design-discussions` の「設計ウォークスルー」を行い、レビューの指摘の反映を済ませてから `pass-gate` |
 | [test-spec] | 同定は本体、執筆は仕様のディレクトリごとの書く単位、揃った後に1回だけのレビュー単位と指摘の修正単位: `writing-test-specs`・`references/phase-test-spec.md` | `pass-gate`(dev-plan と独立) |
 | [dev-plan] | 本体: `writing-dev-plans`・`references/phase-test-spec.md` | `pass-gate`(test-spec と独立) |
 | [test-code] | 仕様のディレクトリごとの書く単位(worktree)、全ディレクトリのマージ後に1回だけのレビュー単位と指摘の修正単位: `scripting-tests`・`references/phase-test-code.md` | 全ディレクトリのマージ後に `pass-gate` を1回 |
-| [implement] | ステップごとの書く単位、`e2e/` 実行単位: `implementing`・`fixing-failures`・`references/phase-implement.md` | 全 wave の後に `pass-gate` を1回 |
+| [implement] | ステップごとの書く単位、`e2e/` 実行単位、全 wave の後に1回だけのレビュー単位と指摘の修正単位: `implementing`・`fixing-failures`・`reviewing-diffs`・`references/phase-implement.md` | 全 wave の後のレビューと指摘の修正を終えてから `pass-gate` を1回 |
 | [test-loop] | 本体(`units/`・test コマンド)、`e2e/` 実行単位、NG 修正単位(worktree): `running-regression-tests`・`fixing-failures`・`references/phase-test-loop.md` | `pass-gate` |
 | [intent-sync] | 本体: `syncing-intents`・`references/phase-intent-sync.md` | `pass-gate` |
 | [pr] | 本体: `references/phase-pr.md` | `complete-phase`(`vcs-<vcs>.md` の「PR を作る」が「行わない」でないときは `--pr-url` 必須) |
 | [review] | 観点ごとの読み取り単位: `reviewing-diffs`・`references/phase-review.md`・`references/review-common.md`。契約の前提に `diff の範囲` と §0 の `ARCHITECTURE`(無ければ「なし」)を渡す | `complete-phase` |
 | [fix-loop] | 本体・修正単位・回帰・再レビュー単位: `fixing-review-findings`・`running-regression-tests`・`reviewing-diffs`・`references/phase-fix-loop.md`。再レビューの契約の前提に `diff の範囲` と §0 の `ARCHITECTURE`(無ければ「なし」)を渡す | `pass-gate` |
-| [triage] | 本体: `filing-followup-issues` で `reports/review-<m>.md` の fix-loop で不採用にした medium・low 所見を提示し Issue 起票または intent 草案作成 | `complete-phase`(ゲートなし) |
-| [adjust] | 本体: 人との会話(`references/adjust.md`)。triage の後のほか、どのフェーズの途中でも、ユーザーの発言で割り込める(§2.4) | `adjust-start` で入り、`adjust-end`(`--to continue` か戻り先のフェーズ)で出る(`start-phase`・`complete-phase`・`skip-phase` は使えない。ゲートなし) |
+| [triage] | 本体: `filing-followup-issues` で `reports/review-<m>.md` の fix-loop で不採用にした medium・low 所見ごとに起票か見送りかを決め、Issue 起票または intent 草案作成 | `complete-phase`(ゲートなし) |
+| [adjust] | 本体: 人との会話(`references/adjust.md`)。triage の後(state の `adjustEnabled` が false の run を除く)のほか、どのフェーズの途中でも、ユーザーの発言で割り込める(§2.4) | `adjust-start` で入り、`adjust-end`(`--to continue` か戻り先のフェーズ)で出る(`start-phase`・`complete-phase`・`skip-phase` は使えない。ゲートなし) |
 | [finalize] | 本体: `references/phase-finalize.md` | `codiel-run codiel-state.mjs finalize --slug <slug>`(`complete-phase` ではない) |
 
 - 単位を並列に進めるかは運用方針に任せ、並列にする場合は `references/delegation-env.md` の「並列に進める場合」の条件を守る。
 - `state.scale` が `light` のときは discuss と design を `skip-phase` で飛ばし、他フェーズは定型どおり進める。
+- 受け入れ基準に観測可能な振る舞いの変化が無く、既存のテストの変更も、変更前の振る舞いを固定するテストの追加も要らない run は、test-spec と test-code を `skip-phase` で飛ばす。判定と順序は `references/phase-test-spec.md` の「テストを作るかの判定」に従う。
 - review の所見が重大度によらず0件なら fix-loop を `start-phase` せず、次でスキップする(1件以上あれば fix-loop を進める)。
   ```
   codiel-run codiel-state.mjs skip-phase fix-loop --slug <slug> --reason 'review で所見 0 件'
@@ -180,7 +181,7 @@ intent・discuss・design・triage は手順ファイルを持たず、フェー
 | 手順ファイル | 読む時点 |
 | --- | --- |
 | `references/phase-workflow.md` | `mode` が `workflow` の run で、discuss を終えて `start-phase workflow` を呼ぶ前 |
-| `references/phase-test-spec.md` | `start-phase test-spec` の直後(dev-plan もこの手順で進める) |
+| `references/phase-test-spec.md` | `start-phase test-spec` を呼ぶ前(dev-plan もこの手順で進める) |
 | `references/phase-test-code.md` | `start-phase test-code` の直後 |
 | `references/phase-implement.md` | `start-phase implement` の直後 |
 | `references/phase-test-loop.md` | `start-phase test-loop` の直後 |
@@ -189,7 +190,7 @@ intent・discuss・design・triage は手順ファイルを持たず、フェー
 | `references/phase-review.md` | `start-phase review` の直後 |
 | `references/phase-fix-loop.md` | `start-phase fix-loop` の直後 |
 | `references/adjust.md` | `adjust-start` を呼ぶ前(triage の後と、割り込みの合図を受けたとき)、`reopen` が adjust へ戻した直後、state に `adjust` がある run を続けるとき |
-| `references/phase-finalize.md` | adjust を終えて finalize の作業を始める前 |
+| `references/phase-finalize.md` | adjust(`adjustEnabled` が false の run では triage)を終えて finalize の作業を始める前 |
 | `references/delegation-env.md` | test-code・implement・test-loop・fix-loop に入ったとき |
 | `references/review-common.md` | review に入ったとき、fix-loop で再レビューの単位を始める前 |
 | `references/e2e.md` | E2E を実行する単位を始める前 |
@@ -198,14 +199,15 @@ intent・discuss・design・triage は手順ファイルを持たず、フェー
 | `references/stop-cleanup.md` | `codiel-state stop` を呼ぶ前 |
 | `references/undecided.md` | 作業者が `result: undecided` か `result: declined` で返したとき、自分で作業中に `undecided` に当たったとき |
 | `references/resume.md` | run を再開するとき |
+| `references/advisor.md` | 手順がアドバイザーサブエージェントへの相談を指示したとき |
 | `<plugin-root>/references/services/ticket-<ticket>.md` | 課題の操作を見出しの名前で呼ぶ手順に入る前。`<ticket>` は `state.ticket`(state がまだ無い intent フェーズでは §0 手順3の値) |
 | `<plugin-root>/references/services/vcs-<vcs>.md` | push・PR・レビューの投稿・マージ・結末の同期を見出しの名前で呼ぶ手順に入る前。`<vcs>` は `state.vcs`(結末の同期では対象の run の `state.vcs`) |
 
 手順ファイルは次の4時点で読む。
 
-1. フェーズ開始時: `start-phase` の直後(adjust は `adjust-start` の前、finalize は adjust 完了後)。
+1. フェーズ開始時: `start-phase` の直後(test-spec は `start-phase` の前、adjust は `adjust-start` の前、finalize は adjust 完了後で、`adjustEnabled` が false の run では triage の完了後)。
 2. 共有手順を使う直前: 上表の条件に入ったとき。
-3. 再開時: `references/resume.md` を読み、待ちの処理ややり直しより前に `codiel-state get --slug <slug>` で state を確認し、`status` が `in_progress` または `awaiting_human` の全フェーズの手順ファイル(test-spec・dev-plan は `phase-test-spec.md`、state に `adjust` があれば `adjust.md`、adjust が `passed` で finalize 未完了なら `phase-finalize.md`)とそれらが使う共有手順とサービスのファイルを読む。
+3. 再開時: `references/resume.md` を読み、待ちの処理ややり直しより前に `codiel-state get --slug <slug>` で state を確認し、`status` が `in_progress` または `awaiting_human` の全フェーズの手順ファイル(test-spec・dev-plan は `phase-test-spec.md`、state に `adjust` があれば `adjust.md`、adjust が `passed`、または `adjustEnabled` が false で triage が `passed` の run で、finalize 未完了なら `phase-finalize.md`)とそれらが使う共有手順とサービスのファイルを読む。
 4. compaction 後(会話の先頭が要約で始まるとき): 次の順で読み直す。
    1. このスキルの本文を Read し直す。
    2. 要約から slug を取って `codiel-state get --slug <slug>` を呼ぶ。slug が無ければ `codiel-state get --active` のうち `status` が `active` または `awaiting_human` の run を使う(0件か2件以上なら人に確認する)。
@@ -229,9 +231,7 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
 - `.codiel/runs/` 配下(`state.json`・`steps/`・`waits/`・`reports/`)と、`reports/` に Write で書く投稿本文(`pr-body.md`・`review-body-<m>.md` など)はコミットしない。報告ファイル(`report.md`・`test-run-<n>.md` など)は `references/delegation-env.md` の表の置き場にオーケストレーターが書く。
 - 確認義務: `pr` フェーズを始める前に `git status --short` を確認する。
   - run の成果物(作業者の変更、run 文書、intent、E2E レポートの `results.json` と md)が未コミットなら `pr` を開始せず、E2E レポートは自分でコミットし、他は委譲先の続きを起こしてコミットさせる(起こせないときと自分で作業した単位は自分でコミットする)。
-  - それ以外(`.codiel/config.json`・`.gitignore`・`CLAUDE.md`・利用者ファイル・判別不能なファイル)は run の外のファイルとしてコミットも退避もせず、`start-phase pr` の後に `mark-ask pr --slug <slug>` で一覧を示し、AskUserQuestion で「残したまま pr を続ける(PR には入らない)」「ユーザーが自分で扱ってから続ける」「中止」を聞く。
-    - 「残したまま pr を続ける」は、`resume` してから続ける。
-    - 「ユーザーが自分で扱ってから続ける」は、人が済んだと伝えるまで待つ。伝えられたら `git status --short` を取り直し、run の外のファイルが残っていれば同じ問いを聞き直し、無くなってから `resume` する。
+  - それ以外(`.codiel/config.json`・`.gitignore`・`CLAUDE.md`・利用者ファイル・判別不能なファイル)は run の外のファイルとしてコミットも退避もせず、残したまま `pr` を開始する。残ったファイルは finalize の結果レポートに一覧する。
 
 ### 2.4 共通
 
@@ -250,11 +250,23 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
 - 割り込みで足された要望は、承認を取らずに intent の原文(`## ASIS` / `## TOBE`)末尾へ日付・話者・出所の行つきで追記し、既存の原文は書き換えない。追記の置き場は `references/adjust.md` の「原文の追記」に従う。run に含めるかは、`adjust.md` の「終え方」で戻り先を決めるときに確かめる。含めるなら戻り先は `intent`、含めないなら持ち越しの注記を足して `continue` で戻る。
 - `codiel-state stop` を呼ぶすべての場面では、先に `references/stop-cleanup.md` を読んで待ち・E2E レポート・worktree の後片付けと完了報告の一覧を行う。
 
+### 2.5 判断の記録
+
+成果物か run の進め方が変わる選択を人に聞かずに決めたら、その直後に `.codiel/runs/<slug>/reports/decisions.md` へ次の1行を追記する(無ければ先頭行 `# 判断の記録(<slug>)` で作成。コミットしない)。
+
+```
+| <フェーズ> | <問い> | <選んだ案> | <理由> | <取り消し方> |
+```
+
+- `<取り消し方>` は、取り消しに手順がいらなければ「なし」にする。
+- slug が決まる前の判断は、`init` の直後に書く。
+- レビューの指摘と所見の採否や、`reports/fix-decisions.md` の修正判断のように、別の記録の置き場が決まっている判断は、その記録にだけ書く。
+
 ## 3. 作業の単位と契約
 
 各フェーズの作業は単位に分けて契約を作る。委譲するかと委譲先はセッションの運用方針に従う(依頼文の前後に運用方針の項目を足してよい)。
 
-- オーケストレーターは、委譲先だけが使うスキルの本文と観点ファイルを読まず、契約にパスだけを書く(`Glob` か `ls` でファイル名を確かめる)。例外は、自分でその単位を作業するときと、軽量の経路(`scale: light`)の仕様のディレクトリの同定で `writing-test-specs` の ID と作る仕様の規則のセクション(`## 仕様のディレクトリの ID と置き場`・`## 画面名の決め方と作る仕様の規則`)だけを読むときである。
+- オーケストレーターは、委譲先だけが使うスキルの本文と観点ファイルを読まず、契約にパスだけを書く(`Glob` か `ls` でファイル名を確かめる)。例外は、自分でその単位を作業するときと、軽量の経路(`scale: light`)の仕様のディレクトリの同定で `writing-test-specs` の ID と作る仕様の規則のセクション(`## 仕様のディレクトリの ID と置き場`・`## 画面名の決め方と作る仕様の規則`)だけを読むときと、design で新しい画面の名前を決めるために `## 画面名の決め方と作る仕様の規則` だけを読むときである。
 - 自分で作業するときも契約の書いてよい範囲と報告を守る(書いてよい範囲は単位の作業だけに当て、前後の `codiel-state`・マージ・自分のテスト実行には当てない)。
 - プロジェクトの test コマンドと `units/` の仕様のディレクトリのテストはオーケストレーターが自分で実行し、`e2e/` の実行は仕様のディレクトリごとの単位にする。
 
@@ -279,8 +291,8 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
 - <出力ファイルのパス>
 
 ## 前提
-- diff の範囲: <review と再レビューの単位だけ書く。`codiel-state get --slug <slug>` の `baseBranch` と `branch` による `<baseBranch>...<branch>`。`baseBranch` が無ければ `capturing-intent` の手順1で解決した値>
-- ARCHITECTURE: <review と再レビューの単位だけ書く。§0 で解決した絶対パス。無ければ「なし」>
+- diff の範囲: <レビューの単位(implement・review・再レビュー)だけ書く。review と再レビューは `codiel-state get --slug <slug>` の `baseBranch` と `branch` による `<baseBranch>...<branch>`。`baseBranch` が無ければ `capturing-intent` の手順1で解決した値。implement は `references/phase-implement.md` の範囲>
+- ARCHITECTURE: <レビューの単位(implement・review・再レビュー)だけ書く。§0 で解決した絶対パス。無ければ「なし」>
 - 実行モード: <mapped | unscoped>
 - testsDir: <§0 で得た値>
 - 担当タグ: <担当するタグ。ドメインに紐づかない単位では「なし」>
@@ -303,12 +315,12 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
 - 読み取りだけの単位: ファイルを変更せず報告だけを返す(レビュー所見や NG テストは `result: done` で返す)。
 - test-spec: `<testsDir>/<仕様のディレクトリ>/` の `spec.md` と `cases.md` に限る。
 - test-code: 担当する仕様のディレクトリの ID と `spec.md`・`cases.md` のパスを明記し、テストコードの配置と `spec.md` の frontmatter `tests` へのパス追加だけに限り、`spec.md` の本文と `parallel`・`cases.md`・プロダクトコードは書き換えない。
-- implement・test-loop・fix-loop: テストと `<testsDir>/**`(`spec.md`・`cases.md`)は書き換えない(fix-loop の `set-test-edit` 中を除く)。
+- implement・test-loop・fix-loop: テストと `<testsDir>/**`(`spec.md`・`cases.md`)は書き換えない(test-loop の `broken` の修正と fix-loop の、`set-test-edit` 中を除く)。
 
 観点ファイルの選び方・再レビュー・完了確認は次のとおりとする。
 
 - 実装・修正の単位: 変更対象と内容に合うファイルを `<plugin-root>/skills/implementing/references/` から選ぶ(`mapped` でタグと同名のファイルがあれば含める。手順ファイルの `worktree.md`・`e2e.md`・`fix-mode.md` は選ばない)。review・再レビューは `references/review-common.md` に従う。
-- 再レビュー: 契約に `fixing-review-findings` の「反論済み一覧」を載せない。返った所見のうち反論済み一覧と同じ指摘は、反論を覆す新根拠が無い限り `review-<m>.md` に書く前に除き、件数と要約だけを `review-<m>.md` の先頭段落に記録する。不採用にした medium・low と同じ指摘は、除かずに記録を引き継いで書く(`review-common.md` に従う)。
+- 再レビュー: 契約に `fixing-review-findings` の「反論済み一覧」を載せない。返った所見のうち反論済み一覧と同じ指摘は、反論を覆す新根拠が無い限り `review-<m>.md` に書く前に除き、件数と要約だけを `review-<m>.md` の先頭段落に記録する。不採用にした medium・low と同じ指摘が medium・low で返ったときは、除かずに記録を引き継いで書く(`review-common.md` に従う)。
 - 成果物の確認: 作業完了後、成果物ファイルが存在し空でないことを確かめてからゲートへ進む。
 - 作業者が `result: undecided` か `result: declined` で返したとき(任せない判断・範囲外の判断・食い違いや必須項目の欠落など)、または自分で作業中に同じ場面に当たったときは、`references/undecided.md` を読んで扱う。
 
@@ -320,7 +332,7 @@ run がある間のバックグラウンド委譲は次の順で扱う(run が�
 - 並列の委譲は同じ応答でまとめて起動し、`wait-add` は1件ずつ直列に呼ぶ(state にロックが無いため `codiel-state` を並列の Bash で呼ばない)。
 - 待つ間に自分が書く文書や、`references/delegation-env.md` が許す自分のテスト実行があれば進め、無ければターンを終えて通知を待つ。並列グループは全件の待ちが消えてからマージ・一括実行・`pass-gate` へ進む(報告の書き写しなど要素単位の作業は個別に進めてよい)。
 - 完了通知を受けたら、次の操作より先に返答全文を要約せず `.codiel/runs/<slug>/waits/<id>.md` に書き、続けて `references/delegation-env.md` の報告の置き場に書いてから `codiel-state wait-done --slug <slug> --id <id>` を呼ぶ(`review-<m>.md` のように複数返答を統合する報告は、各返答の `waits/<id>.md` と `wait-done` を終えて全待ちが消えてから書く)。
-- 起動失敗・異常終了・空返答・成果物の不在や空のときは、新しい回の `id` で1回だけ出し直し、2回目も同じなら、待ちがすべて消えてから(§2.4)、`mark-ask <phase> --slug <slug>` の後に人に確認する(既に登録した待ちで返答が無いものはその旨を `waits/<id>.md` に書いて `wait-done --id <id>` で消してから出し直す)。
+- 起動失敗・異常終了・空返答・成果物の不在や空のときは、新しい回の `id` で1回だけ出し直し、2回目も同じなら、`references/advisor.md` に従って相談し、「記録に無いので人に回す」が返ったときだけ、待ちがすべて消えてから(§2.4)、`mark-ask <phase> --slug <slug>` の後に人に確認する(既に登録した待ちで返答が無いものはその旨を `waits/<id>.md` に書いて `wait-done --id <id>` で消してから出し直す)。
 
 ## 4. ドメインに紐づく単位
 

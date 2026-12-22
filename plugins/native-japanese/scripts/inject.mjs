@@ -70,6 +70,7 @@ var FILES = {
   PostToolUse: "../references/after-read.md",
   PreToolUse: "../references/discipline.md"
 };
+var MODES = ["business", "friendly"];
 var DOCUMENT = /\.(?:md|mdx|markdown|txt|rst|adoc)$/i;
 var MARKER_DAYS = 7;
 var event;
@@ -104,6 +105,7 @@ try {
 body = body.replace(/^[ \t]*<!-- native-japanese: ignore-file -->[ \t]*(?:\r?\n|$)(?:[ \t]*\r?\n)?/gm, "");
 if (body.trim() === "")
   process.exit(0);
+body = applyMode(body, FILES[event]);
 process.stdout.write(`${JSON.stringify({
   hookSpecificOutput: {
     hookEventName: event,
@@ -111,6 +113,27 @@ process.stdout.write(`${JSON.stringify({
   }
 })}
 `);
+function applyMode(text, file) {
+  const mode = process.env.AMATSUKA_JAPANESE_MODE;
+  if (!mode || !MODES.includes(mode))
+    return text;
+  let tone;
+  try {
+    tone = fs2.readFileSync(new URL(`../references/modes/${mode}.md`, import.meta.url), "utf8");
+  } catch {
+    return text;
+  }
+  const heading = tone.search(/^## /m);
+  if (heading < 0)
+    return text;
+  if (file.endsWith("/reminder.md"))
+    return text.replace(/^.*/, () => tone.slice(0, heading).trim());
+  if (file.endsWith("/discipline.md"))
+    return text.replace(/^## くだけた形[ \t]*\r?\n[\s\S]*?(?=^## |$(?![\s\S]))/m, () => `${tone.slice(heading).trimEnd()}
+
+`);
+  return text;
+}
 function firstInSession(session) {
   const dataDir = process.env.CLAUDE_PLUGIN_DATA;
   if (!dataDir || typeof session !== "string" || !/^[\w.-]+$/.test(session))

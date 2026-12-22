@@ -1,13 +1,16 @@
+import { realpath, stat } from "node:fs/promises"
 import path from "node:path"
 import { z } from "zod"
-import { safeJson } from "./config.js"
+import { languageIdOf, safeJson } from "./config.js"
 import type { Context, OpenDocument } from "./context.js"
 import type { Diagnostics } from "./diagnostics.js"
+import { JsonRpcError } from "./jsonrpc.js"
 import { ServerExitedError } from "./language-server.js"
 import {
   hasLineSeparators,
   LineReader,
   locationLines,
+  MAX_FILE_BYTES,
   type Position,
   placeText,
   positionText,
@@ -16,6 +19,7 @@ import {
   type Target
 } from "./locations.js"
 import { locate } from "./position.js"
+import { localFileOf, readRegularFile } from "./read-file.js"
 import type { Timings } from "./timings.js"
 import {
   errorLines,
@@ -27,6 +31,7 @@ import {
   serverLabel,
   showPath
 } from "./tools.js"
+import { isSameOrUnder } from "./workspace.js"
 
 /** 位置を問うツールの入力。列は受け取らない。LSP の位置は UTF-16 で数えるので、AI の数えた列はずれる */
 export const POSITION_INPUT = {
@@ -143,7 +148,12 @@ type Call = {
 type Outcome = { lines: string[]; retry?: boolean }
 
 const NOT_READY = "読み込みが終わっておらず、結果が欠けているかもしれない"
+/** 通知待ちの言語サーバーで、通知が届かなかった。エラーが無いときに通知を送らない言語サーバーがある */
+const NOT_NOTIFIED =
+  "診断の通知が届かず、読み込みが終わったかを確かめられない。結果が欠けているかもしれない"
 const BUSY = "索引の作成中で、結果が欠けているかもしれない"
+const UNSURE_REFERENCES =
+  "指定した位置が、参照の結果に含まれていない。別のシンボルの参照か、欠けた結果かもしれない。定義の行を指定して呼び直すと、正しい参照を得られることがある"
 const TRUNCATED = "…(出力の上限を超えたので打ち切り)"
 const UNSURE_FILES =
   "U+2028・U+2029・CR だけの改行のどれかを含むファイルがある。言語サーバーによって行の数え方が違うので、そのファイルの行と列は「?」と書き、行の内容は添えない"
@@ -396,6 +406,58 @@ function quoted(text: string): string[] {
   return lines
 }
 
+/** targets のどれかの範囲が、指定した位置を含むか */
+async function includesPosition(
+  call: Call,
+  targets: Target[]
+): Promise<boolean> {
+  const at = call.position ?? { line: 0, character: 0 }
+  const reaches = (a: Position, b: Position) =>
+    a.line < b.line || (a.line === b.line && a.character <= b.character)
+  for (const { uri, range } of targets)
+    if (
+      reaches(range.start, at) &&
+      reaches(at, range.end) &&
+      (await inDocument(call, uri))
+    )
+      return true
+  return false
+}
+
+/** uri が、対象の文書を指すか。URI の表記の違いとリンクは、LineReader が吸収する */
+const inDocument = async (call: Call, uri: string): Promise<boolean> =>
+  (await call.reader.read(uri)).path === call.doc.file
+
+/**
+ * 定義のある文書の URI で fn を呼ぶ。開いていない文書への要求にエラーを返す言語サーバーがあるので、開いていなければ、fn の間だけ開く。
+ * 開いたままにすると、次にその文書を調べる呼び出しが、変更の通知と、読み込みの待ちを飛ばす。
+ * 読んでよいディレクトリの外の文書と、大きすぎる文書は、開かずに undefined を返す
+ */
+async function withDefinition<T>(
+  call: Call,
+  uri: string,
+  fn: (uri: string) => Promise<T>
+): Promise<T | undefined> {
+  const { doc } = call
+  if (await inDocument(call, uri)) return fn(doc.uri)
+  const file = localFileOf(uri, doc.file)
+  if (file === undefined) return undefined
+  const real = await realpath(file)
+  if (
+    !doc.readableDirs.some((dir) => isSameOrUnder(real, dir)) ||
+    (await stat(real)).size > MAX_FILE_BYTES
+  )
+    return undefined
+  const languageId = languageIdOf(doc.server.definition, real)
+  const text = await readRegularFile(real)
+  const wasOpen = doc.server.documentState(real) !== undefined
+  try {
+    return await fn((await doc.server.sync(real, languageId, text)).uri)
+  } finally {
+    if (!wasOpen && !doc.server.hasExited) doc.server.closeDocument(real)
+  }
+}
+
 /** 位置の一覧を、見出しと、位置ごとの行にする。max を超えたら、総数を書く */
 async function listed(
   call: Call,
@@ -478,7 +540,9 @@ export class SymbolTools {
           call.reader.resetNotes()
           outcome = await fn(call, true)
         }
-        if (!primed.ready || outcome.retry) notes.push(NOT_READY)
+        if (outcome.retry || (!primed.ready && primed.method !== "push"))
+          notes.push(NOT_READY)
+        else if (!primed.ready) notes.push(NOT_NOTIFIED)
         if (doc.server.isBusy()) notes.push(BUSY)
         if (call.reader.wroteUnsure) notes.push(UNSURE_FILES)
         if (call.reader.wroteUnread) notes.push(UNREAD_FILES)
@@ -532,21 +596,67 @@ export class SymbolTools {
     })
   }
 
+  /**
+   * 参照の位置。宣言も含める。
+   * 正しい結果は、指定した位置そのものを含む。含まなければ、定義の位置から1度だけ求め直す。
+   * terraform-ls は、使っている位置から求めると、その式を囲む属性の参照を返す(#708)。
+   * 求め直しても含まなければ、最初の結果を返し、unsure を真にする
+   */
+  private async findReferences(
+    call: Call,
+    definitions: () => Promise<Target[]>
+  ): Promise<{ targets: Target[]; unsure: boolean }> {
+    const { server } = call.doc
+    const ask = async (at: ReturnType<SymbolTools["at"]>) =>
+      readTargets(
+        await server.request<unknown>("textDocument/references", {
+          ...at,
+          context: { includeDeclaration: true }
+        })
+      )
+    const targets = await ask(this.at(call))
+    if (
+      !supports(call.doc, DEFINITION) ||
+      (await includesPosition(call, targets))
+    )
+      return { targets, unsure: false }
+    try {
+      const [definition] = await definitions().catch((err: unknown) => {
+        // 定義が無いことを、エラーで返す言語サーバーがある。terraform-ls は、定義の行から求めると、エラーを返す
+        if (err instanceof JsonRpcError) return []
+        throw err
+      })
+      if (!definition) return { targets, unsure: false }
+      const position = definition.range.start
+      // 定義の行から呼ばれた。宣言を結果に含めない言語サーバーでは、指定した位置が無くても正しい
+      if (
+        position.line === call.position?.line &&
+        (await inDocument(call, definition.uri))
+      )
+        return { targets, unsure: false }
+      const again = await withDefinition(call, definition.uri, (uri) =>
+        ask({ textDocument: { uri }, position })
+      )
+      if (again && (await includesPosition(call, again)))
+        return { targets: again, unsure: false }
+    } catch (err) {
+      // 求め直しの失敗で、最初の結果を捨てない
+      if (err instanceof ServerExitedError) throw err
+    }
+    return { targets, unsure: true }
+  }
+
   /** 位置の一覧を返すツール */
   private targets(
     args: PositionArgs,
     operation: Operation,
     method: string,
     label: string,
-    max: number,
-    extra: Record<string, unknown> = {}
+    max: number
   ): Promise<string> {
     return this.run(args.file, args, [operation], async (call) => {
       const targets = readTargets(
-        await call.doc.server.request<unknown>(method, {
-          ...this.at(call),
-          ...extra
-        })
+        await call.doc.server.request<unknown>(method, this.at(call))
       )
       if (targets.length === 0)
         return { lines: [`${call.symbol} の${label}は見つからない`] }
@@ -575,15 +685,26 @@ export class SymbolTools {
   }
 
   references(args: PositionArgs): Promise<string> {
-    return this.targets(
-      args,
-      REFERENCES,
-      "textDocument/references",
-      "参照",
-      MAX_REFERENCES,
-      // 宣言も含める
-      { context: { includeDeclaration: true } }
-    )
+    return this.run(args.file, args, [REFERENCES], async (call) => {
+      const { targets, unsure } = await this.findReferences(call, async () =>
+        readTargets(
+          await call.doc.server.request<unknown>(
+            "textDocument/definition",
+            this.at(call)
+          )
+        )
+      )
+      const note = unsure ? [UNSURE_REFERENCES] : []
+      if (targets.length === 0)
+        return { lines: [`${call.symbol} の参照は見つからない`, ...note] }
+      const [head, ...rest] = await listed(
+        call,
+        "参照",
+        targets,
+        MAX_REFERENCES
+      )
+      return { lines: [head, ...note, ...rest] }
+    })
   }
 
   symbols(args: { file: string }): Promise<string> {
@@ -734,7 +855,7 @@ export class SymbolTools {
 
   /**
    * 型とドキュメント、定義の位置と本文、参照、実装を、1回で返す。
-   * 4つのリクエストを並列に送る。一部が失敗したときと、言語サーバーが対応しないときは、その部分に理由を書き、残りを返す
+   * 4つのリクエストを並列に送る。参照だけは、定義の位置から求め直すことがある。一部が失敗したときと、言語サーバーが対応しないときは、その部分に理由を書き、残りを返す
    */
   inspect(args: PositionArgs): Promise<string> {
     return this.run(
@@ -743,8 +864,11 @@ export class SymbolTools {
       INSPECT_PARTS.map(([, operation]) => operation),
       async (call) => {
         const { doc } = call
-        const ask = (method: string, extra: Record<string, unknown> = {}) =>
-          doc.server.request<unknown>(method, { ...this.at(call), ...extra })
+        const ask = async (method: string) =>
+          readTargets(await doc.server.request<unknown>(method, this.at(call)))
+        // 定義は、参照の求め直しにも使う。要求は1度だけ送る
+        let asked: Promise<Target[]> | undefined
+        const definitions = () => (asked ??= ask("textDocument/definition"))
         let retry = false
         const parts: [string, Operation, () => Promise<string[]>][] = [
           [
@@ -762,7 +886,7 @@ export class SymbolTools {
             "定義",
             DEFINITION,
             async () => {
-              const targets = readTargets(await ask("textDocument/definition"))
+              const targets = await definitions()
               if (targets.length === 0)
                 return [`${call.symbol} の定義は見つからない`]
               const lines = [countText("定義", targets.length, MAX_TARGETS)]
@@ -777,18 +901,19 @@ export class SymbolTools {
             "参照",
             REFERENCES,
             async () => {
-              const targets = readTargets(
-                await ask("textDocument/references", {
-                  context: { includeDeclaration: true }
-                })
+              const { targets, unsure } = await this.findReferences(
+                call,
+                definitions
               )
+              const note = unsure ? [UNSURE_REFERENCES] : []
               if (targets.length === 0)
-                return [`${call.symbol} の参照は見つからない`]
+                return [`${call.symbol} の参照は見つからない`, ...note]
               const shown = targets.slice(0, MAX_INSPECT_REFERENCES)
               const lines = [
                 targets.length > shown.length
                   ? `参照 ${targets.length}件(先頭の${shown.length}件)`
-                  : `参照 ${targets.length}件`
+                  : `参照 ${targets.length}件`,
+                ...note
               ]
               for (const target of shown)
                 lines.push(...(await locationLines(call.reader, target)))
@@ -799,9 +924,7 @@ export class SymbolTools {
             "実装",
             IMPLEMENTATION,
             async () => {
-              const targets = readTargets(
-                await ask("textDocument/implementation")
-              )
+              const targets = await ask("textDocument/implementation")
               if (targets.length === 0)
                 return [`${call.symbol} の実装は見つからない`]
               return listed(call, "実装", targets, MAX_TARGETS)

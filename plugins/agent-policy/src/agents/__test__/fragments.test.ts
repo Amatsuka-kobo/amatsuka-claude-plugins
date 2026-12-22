@@ -54,7 +54,7 @@ function writeFragment(dir: string, id: string, label: string): void {
 describe("loadFragments の 3 段探索", () => {
   it("同梱断片を読み込む", () => {
     const fragments = loadFragments([JA], "claude")
-    expect(fragments.size).toBe(13)
+    expect(fragments.size).toBe(14)
     expect(fragments.get("explore")?.source).toBe("plugin")
   })
 
@@ -74,6 +74,7 @@ describe("loadFragments の 3 段探索", () => {
       "complex-reviewer"
     )
     expect(fragments.get("adversarial-review")?.defaultName).toBe("adversary")
+    expect(fragments.get("advisor")?.defaultName).toBe("advisor")
   })
 
   it("default-name が無い断片の defaultName は undefined になる", () => {

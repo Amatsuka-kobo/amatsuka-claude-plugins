@@ -4,8 +4,8 @@ adjust は、run の規則に縛られずに人と会話し、修正や Issue �
 
 ## 入り方
 
-- triage の後は、`filing-followup-issues` の最後の手順が `adjust-start` を呼ぶ。ここで呼び直さない。このとき `state.phase` は `adjust` になり、`state.adjust.from` は `adjust` になる。
-- triage が `passed` で adjust が `pending` の run を再開したときは、`adjust-start --slug <slug>` を呼ぶ。
+- triage の後は、state の `adjustEnabled` が false の run を除き、`filing-followup-issues` の最後の手順が `adjust-start` を呼ぶ。ここで呼び直さない。このとき `state.phase` は `adjust` になり、`state.adjust.from` は `adjust` になる。
+- triage が `passed` で adjust が `pending` の run を再開したときは、`adjust-start --slug <slug>` を呼ぶ。state の `adjustEnabled` が false の run では呼ばず、`references/phase-finalize.md` に従う。
 - 本文 §2.4 の割り込みの合図を受けたときは、`state.waits` が空であることを確かめて、`adjust-start --slug <slug>` を1回呼ぶ。
 - `waits` が残るときは、`mark-ask` を挟まずに AskUserQuestion だけで、「完了を待ってから adjust に入る」「`TaskStop` で止めて待ちを片付けてから入る」を聞く。割り込みの前の状態を変えないためである。前者は、本文 §3 に従って全件の待ちが消えるまで完了通知を待ってから `adjust-start` を呼ぶ。後者は、`references/stop-cleanup.md` の手順1で待ちを片付けてから `adjust-start` を呼ぶ。どちらも `stop` は呼ばない。
 - `reopen --to adjust` で戻った run は、`reopen` が `adjust-start` と同じ処理まで済ませている。`adjust-start` も `start-phase` も呼ばない。
@@ -64,7 +64,7 @@ triage の後の adjust では、何を直したいか、聞きたい点があ�
 | `continue` で、`from` が `adjust` | `references/phase-finalize.md` に従って finalize を進める。`start-phase` は呼ばない |
 | `continue` で、`from` が `adjust` 以外、`fromRunStatus` が `active` | 割り込まれたフェーズの作業に戻る。`fromPhaseStatus` が `passed` なら次のフェーズの `start-phase` から進め、未コミットの追記は `start-phase` の後にコミットする。`fromPhaseStatus` が `in_progress` で、止めた単位や前のセッションの単位が `running` のまま残っているときは、`references/resume.md` の手順6に従って出し直す |
 | `continue` で、`from` が `adjust` 以外、`fromRunStatus` が `awaiting_human` | 待っていた問いを AskUserQuestion で聞き直し、回答の後に `resume` を呼ぶ。聞き直す問いは、`references/resume.md` の手順7に従って決める |
-| フェーズ名 | run は `active` になり、そのフェーズが `pending` になる。同じステージのフェーズを含めて `start-phase` で始め、本文 §2 に従って進める。戻り先が `intent` なら、標準の run は `capturing-intent` の `SKILL.md` の手順5の、`adjust-end` で戻った run の項目を、Workflow モードは `workflow-intents.md` の「adjust で intent に戻す」の項目6を続ける |
+| フェーズ名 | run は `active` になり、そのフェーズが `pending` になる。同じステージのフェーズを含めて `start-phase` で始め(test-spec が `pending` に戻ったときは、その前に `phase-test-spec.md` の「テストを作るかの判定」を行う)、本文 §2 に従って進める。戻り先が `intent` なら、標準の run は `capturing-intent` の `SKILL.md` の手順5の、`adjust-end` で戻った run の項目を、Workflow モードは `workflow-intents.md` の「adjust で intent に戻す」の項目6を続ける |
 
 フェーズ名で戻したときの、`mode` が `workflow` の run のサブの作り直しと、戻した後の最初の test-code と `reports/` の番号は、`references/resume.md` の「止まった run の再開」の手順9と、その後の2つの段落に従う。
 
@@ -92,8 +92,9 @@ triage の後の adjust では、何を直したいか、聞きたい点があ�
 
 ## intent 草案と run の外の文書
 
-- 新しい intent 草案を adjust でコミットすると、`continue` の検査が、intent 文書のほかのコミットを理由に失敗する。草案は triage が作るので、戻り先は `triage` にする。triage から進め直すと、前の triage で見送った所見が一覧にもう一度出る。草案を作った所見は、人が見送りに選び直す。
-- 割り込みで、草案や run の外の文書(README など)を書くと、戻り先が最初の passed でないフェーズまで下がる。割り込みの間は書かず、triage の後の adjust で書くよう人に提案する。
+- 新しい intent 草案を adjust でコミットすると、`continue` の検査が、intent 文書のほかのコミットを理由に失敗する。草案は triage が作るので、戻り先は `triage` にする。進め直す前に、adjust で草案を作った所見は、草案のパスを `review-<m>.md` の所見ブロックの末尾に追記する(triage が起票済みとして除く)。
+- triage が見送った所見を起票するか草案にしたときは、所見ブロックの `→ 見送り:` の行を起票の記録(`→ フォローアップ: …` か草案のパス)に置き換える。
+- 割り込みで、草案や run の外の文書(README など)を書くと、戻り先が最初の passed でないフェーズまで下がる。割り込みの間は書かず、triage の後の adjust で書くよう人に提案する。`adjustEnabled` が false の run では、run の終了後に書くよう提案する。
 
 ## PR 待ちから戻ったとき
 

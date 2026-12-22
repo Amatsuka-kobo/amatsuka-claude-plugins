@@ -19,7 +19,7 @@ test-code・implement・test-loop の並列の単位として登録した要素�
 
 中でテストを実行する単位(test-code、test-code のレビューの指摘の修正、implement の実装・修正、マージ後の `e2e/` 実行、test-loop・fix-loop の `e2e/` 回帰実行、test-loop の修正、run ブランチ上の修正、環境の失敗の実行し直し。読み取りだけのレビューは対象外)は次の2種類に分ける。
 
-- 並列可の単位: 実行するテストの仕様のディレクトリがすべて `spec.md` の frontmatter で `parallel: true` を持つ単位。同じフェーズで動いている対象単位が無いか並列可の単位だけのときに始め、同時に4件まで進める(委譲時は同じ応答でまとめて出す)。implement では、2ステップ以上のグループでそのステップの通すテストがすべて `parallel: true` のときだけ並列可とし、1ステップのグループ・`serial`・`final`・衝突後のやり直しは単独の単位にする。
+- 並列可の単位: 実行するテストの仕様のディレクトリがすべて `spec.md` の frontmatter で `parallel: true` を持つ単位。同じフェーズで動いている対象単位が無いか並列可の単位だけのときに始め、同時に4件まで進める(委譲時は同じ応答でまとめて出す)。implement では、2ステップ以上のグループでそのステップの通すテストがすべて `parallel: true` のときだけ並列可とし(通すテストが「なし」のステップは、検証コマンドが実行するテストで判定し、確かめられないテストを含むときは単独にする)、1ステップのグループ・`serial`・`final`・衝突後のやり直しは単独の単位にする。
 - 単独の単位: 並列可に当たらない単位(`parallel` の無い仕様を含む implement・test-code・test-loop 修正、test-loop と fix-loop の `e2e/` 回帰実行、run ブランチ上の修正など)。動いている対象単位が無いときだけ始め、終わるまで同じフェーズの他の単位を始めない。
 
 オーケストレーターが run ブランチ上で直列に実行するテスト(プロジェクトの test コマンドと `units/` のテスト)は、動いている対象単位が無ければ全件を、並列可の単位だけが動いていれば `parallel: true` の仕様のテストだけを実行し、単独の単位が動いている間は実行しない。
@@ -29,7 +29,7 @@ test-code・implement・test-loop の並列の単位として登録した要素�
 サーバー未起動・接続拒否・ポート競合・必要サービスの不在など環境起因の失敗は、未実装やプロダクトの失敗に数えない。
 
 - 作業者が報告した環境の失敗と自分が実行したテストの環境の失敗は、動いている対象単位が無いときに1回だけ単独で実行し直し、元の報告の末尾に `## 実行し直し` セクションとして追記する(state は変えず、再開時はこのセクションの有無で実施済みを判定する)。
-- 実行し直しても環境の失敗が残るときは、待ちがすべて消えてから(本文 §2.4)、`mark-ask <phase> --slug <slug>` の後に人に確認する。
+- 実行し直しても環境の失敗が残るときは、`references/advisor.md` に従って相談し、「記録に無いので人に回す」が返ったときだけ、待ちがすべて消えてから(本文 §2.4)、`mark-ask <phase> --slug <slug>` の後に人に確認する。
 
 ## 報告の置き場
 
@@ -39,12 +39,18 @@ test-code・implement・test-loop の並列の単位として登録した要素�
 | --- | --- |
 | `parallel` グループの各ステップ・test-code・test-loop の各仕様のディレクトリ | `steps/<worktree の名前>/report.md` |
 | `serial` グループと `final` | `steps/step-<k>/report.md` |
+| design のレビューの指摘と採否 | `steps/design-review/review.md` |
 | test-spec のレビューの指摘と採否 | `steps/test-spec-review/review.md` |
 | test-spec のレビューの指摘の修正 | `steps/test-spec-review/report.md` |
 | test-code のレビューの指摘と採否 | `steps/test-code-review/review.md` |
 | test-code のレビューの指摘の修正 | `steps/test-code-review/report.md` |
+| implement のレビューの指摘と採否 | `steps/implement-review/review.md` |
+| implement のレビューの指摘の修正 | `steps/implement-review/report.md` |
 | グループのマージ後の修正 | `steps/merge-fix-<g>/report.md` |
 | グループのマージ後のテスト実行(自分の実行結果と `e2e/` 単位の報告の統合) | `steps/merge-test-<g>/report.md` |
+| test-code のどの `spec.md` の `tests` にも無いテストの修正 | `steps/test-code-project/report.md` |
 | test-loop のどの仕様のディレクトリにも属さない失敗の修正 | `steps/test-loop-project/report.md` |
+| test-loop の `broken` の修正 | `steps/test-loop-broken/report.md` |
 | test-loop の回帰(自分の実行結果と `e2e/` 単位の報告の統合) | `reports/test-run-<n>.md` |
 | fix-loop の回帰 | `reports/test-run-<n+1>.md` |
+| 判断の記録(本文 §2.5) | `reports/decisions.md` |

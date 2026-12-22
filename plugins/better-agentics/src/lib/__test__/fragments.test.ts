@@ -44,7 +44,7 @@ describe("pluginRoot", () => {
 
 describe("loadFragments", () => {
   for (const lang of ["ja", "en"]) {
-    it(`${lang} の 13 役割を読み、種別が役割表と一致する`, () => {
+    it(`${lang} の 14 役割を読み、種別が役割表と一致する`, () => {
       const fragments = loadFragments(ROOT, project, lang)
       expect([...fragments.keys()].sort()).toEqual(
         ROLES.map((role) => role.id).sort()
@@ -76,7 +76,7 @@ describe("loadFragments", () => {
     it(`${lang} の全役割の Output Format に結果が無いときの書き方がある`, () => {
       const marker = lang === "ja" ? "無いとき" : "If there is nothing"
       const roles = loadFragments(ROOT, project, lang)
-      expect(roles.size).toBe(13)
+      expect(roles.size).toBe(14)
       for (const [id, fragment] of roles) {
         const output = (fragment.sections.get("## Output Format") ?? []).join(
           "\n"
@@ -183,7 +183,7 @@ describe("言語コードの検査", () => {
   })
 
   it("地域付きの言語コードは受け付ける", () => {
-    expect(checkFragments(ROOT, project, "pt-BR").missing).toHaveLength(14)
+    expect(checkFragments(ROOT, project, "pt-BR").missing).toHaveLength(15)
   })
 })
 
@@ -196,15 +196,15 @@ describe("checkFragments / scaffoldFragments", () => {
     })
   })
 
-  it("翻訳断片が無ければ 14 ファイルを missing に返す", () => {
-    expect(checkFragments(ROOT, project, "fr").missing).toHaveLength(14)
+  it("翻訳断片が無ければ 15 ファイルを missing に返す", () => {
+    expect(checkFragments(ROOT, project, "fr").missing).toHaveLength(15)
   })
 
   it("scaffold の後は ready に入り、source-lang と source-hash が付く", () => {
     const written = scaffoldFragments(ROOT, project, "fr")
-    expect(written).toHaveLength(14)
+    expect(written).toHaveLength(15)
     const status = checkFragments(ROOT, project, "fr")
-    expect(status.ready).toHaveLength(14)
+    expect(status.ready).toHaveLength(15)
     expect(status.missing).toEqual([])
     const text = fs.readFileSync(
       path.join(translationDir("fr"), "code-review.md"),

@@ -17,7 +17,7 @@ import {
 } from "./helpers/setup-agents-fixtures"
 
 describe("--recommended", () => {
-  it("Claude scope は 13 役割を各 1 定義にし、roleId と既定名を返す", () => {
+  it("Claude scope は 14 役割を各 1 定義にし、roleId と既定名を返す", () => {
     const result = run<WriteResults>([
       "--check",
       "--recommended",
@@ -30,7 +30,7 @@ describe("--recommended", () => {
     ])
 
     expect(result.ok).toBe(true)
-    expect(result.results).toHaveLength(13)
+    expect(result.results).toHaveLength(14)
     expect(result.results.map((entry) => entry.roleId)).toEqual(
       ROLES.map((role) => role.id)
     )
@@ -83,7 +83,8 @@ describe("--recommended", () => {
       "knowledge-elicitation": "low",
       "code-review": "high",
       "complex-review": "high",
-      "adversarial-review": "high"
+      "adversarial-review": "high",
+      advisor: "high"
     }
     for (const entry of checked.results) {
       const content = fs.readFileSync(path.join(project, entry.target), "utf8")
@@ -662,6 +663,12 @@ describe("2 キー(omitClaudeMd と experimental.cacheTtl)", () => {
       /^experimental:\n {2}other: keep\n {2}cacheTtl: 1h$/m
     )
     expect(result.twoKeys.cacheTtl).toEqual({ before: "5m", after: "1h" })
+  })
+
+  it("advisor の定義には cacheTtl を書かない", () => {
+    const result = write(individual("advisor", "advisor"))
+    expect(frontmatterOf("advisor")).not.toContain("cacheTtl")
+    expect(result.twoKeys.cacheTtl).toEqual({ before: null, after: null })
   })
 
   it("model が Claude の別名でも vendor が外部ベンダーなら cacheTtl を書かない", () => {

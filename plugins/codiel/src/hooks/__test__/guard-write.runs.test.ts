@@ -3,17 +3,12 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import {
-  addWorktree,
   advanceRunTo,
-  advanceToImplement,
   decision,
-  element,
   hook,
   patchState,
   RECORDED,
-  setupGitRun,
   setupRun,
-  worktreeRel,
   writeArchitecture,
   writeConfig
 } from "./helpers/guard-write-fixtures.js"
@@ -50,7 +45,7 @@ test("R-2: implement・mapped・domain x で、仕様のディレクトリの ca
   const root = setupMappedRun("implement")
   const cases = "docs/codiel/tests/e2e/frontend/login/cases.md"
   const r = hook(root, "Write", path.join(root, cases))
-  expect(r?.permissionDecision).toBe("ask")
+  expect(r?.permissionDecision).toBe("deny")
   expect(r?.permissionDecisionReason).toContain(`テスト(${cases})`)
 })
 
@@ -65,110 +60,41 @@ test("R-4: intent-sync で runsDir が notes/runs なら、docs/ の外の <runs
   advanceRunTo(root, "intent-sync")
   writeConfig(root, JSON.stringify({ runsDir: "notes/runs" }))
   expect(decision(root, "notes/runs/demo/design.md")).toBe(null)
-  // runsDir の外のコード領域は従来どおり ask
-  expect(decision(root, "notes/other.md")).toBe("ask")
+  expect(decision(root, "notes/other.md")).toBe(null)
 })
 
-test("R-5: implement・mapped・domain x で、<runsDir>/ への書き込みは ask になり、理由は run の文書", () => {
-  const root = setupMappedRun("implement")
-  const r = hook(root, "Write", path.join(root, RUN_DOC("dev-plan.md")))
-  expect(r?.permissionDecision).toBe("ask")
-  expect(r?.permissionDecisionReason).toContain(
-    `run の文書(${RUN_DOC("dev-plan.md")})は文書フェーズで書きます(implement 中の変更は想定外)`
-  )
+test("R-5: コード系フェーズと pr 以降で、<runsDir>/ の run の文書は通す", () => {
+  for (const phase of [
+    "test-code",
+    "implement",
+    "fix-loop",
+    "review",
+    "triage",
+    "finalize"
+  ]) {
+    const root = setupRun()
+    advanceRunTo(root, phase)
+    expect(decision(root, RUN_DOC("design.md")), phase).toBe(null)
+  }
 })
 
-test("R-6: review で <runsDir>/ への書き込みは、現行の pr・review・triage・finalize の分岐で ask", () => {
-  const root = setupRun()
-  advanceRunTo(root, "review")
-  const r = hook(root, "Write", path.join(root, RUN_DOC("design.md")))
-  expect(r?.permissionDecision).toBe("ask")
-  expect(r?.permissionDecisionReason).toContain(
-    `フェーズ review 中の ${RUN_DOC("design.md")} への書き込みは想定外です`
-  )
-})
-
-test("R-7: intent-sync で config.json の runsDir が /abs なら、<runsDir>/ の規則だけを外す", () => {
+test("R-7: intent-sync で config.json の runsDir が /abs なら、<runsDir>/ を通す規則だけを外す", () => {
   const root = setupRun()
   advanceRunTo(root, "intent-sync")
   writeConfig(root, JSON.stringify({ runsDir: "/abs" }))
-  expect(decision(root, "notes/runs/demo/design.md")).toBe("ask")
+  expect(decision(root, "notes/runs/demo/design.md")).toBe("deny")
   // docs/ と .codiel/ を通す規則は残る
   expect(decision(root, RUN_DOC("design.md"))).toBe(null)
 })
 
-test("R-8: implement・unscoped(domain なし)でも、<runsDir>/ への書き込みは ask", () => {
-  const root = setupRun()
-  advanceToImplement(root)
-  const r = hook(root, "Write", path.join(root, RUN_DOC("dev-plan.md")))
-  expect(r?.permissionDecision).toBe("ask")
-  expect(r?.permissionDecisionReason).toContain("文書フェーズで書きます")
-})
-
-test("R-9: test-code の worktree の中の <runsDir>/ への書き込みは、worktreeRoot 相対で ask", () => {
-  const main = setupGitRun("test-code")
-  const wt = addWorktree(main, "test-code-1")
-  patchState(main, (s) => {
-    s.testCode = {
-      units: {
-        "units/src/server/db.ts": element(worktreeRel("test-code-1"), null)
-      }
-    }
-  })
-  const r = hook(wt, "Write", path.join(wt, RUN_DOC("design.md")))
-  expect(r?.permissionDecision).toBe("ask")
-  expect(r?.permissionDecisionReason).toContain(
-    `run の文書(${RUN_DOC("design.md")})は文書フェーズで書きます(test-code 中の変更は想定外)`
-  )
-  // 同じ worktree のテストファイルは W-6 のとおり通す
-  expect(hook(wt, "Write", path.join(wt, "src/__test__/b.test.ts"))).toBe(null)
-})
-
-test("R-10: fix-loop・domain なしで runsDir が notes/runs なら、docs/ の外の <runsDir>/ も ask", () => {
-  const root = setupRun()
-  advanceRunTo(root, "fix-loop")
-  writeConfig(root, JSON.stringify({ runsDir: "notes/runs" }))
-  expect(decision(root, "notes/runs/demo/dev-plan.md")).toBe("ask")
-})
-
-test("R-11: implement で runsDir が testsDir の親でも、E2E のレポートは <runsDir>/ の規則の対象外で通す", () => {
-  const root = setupRun()
-  advanceToImplement(root)
-  writeConfig(root, JSON.stringify({ runsDir: "docs/codiel" }))
-  expect(decision(root, `${REPORT_DIR}/summary.md`)).toBe(null)
-  // reports/ の外の runsDir の配下は ask
-  expect(decision(root, "docs/codiel/demo/dev-plan.md")).toBe("ask")
-})
-
-test("R-12: test-code で config.json が JSON として読めなければ、テストファイルへの書き込みも ask", () => {
+test("R-9: test-code は config.json が不正でも、書き込みを通す", () => {
   const root = setupRun()
   advanceRunTo(root, "test-code")
   writeConfig(root, "{ runsDir: ")
-  const r = hook(root, "Write", path.join(root, RECORDED))
-  expect(r?.permissionDecision).toBe("ask")
-  expect(r?.permissionDecisionReason).toMatch(
-    /^\.codiel\/config\.json が不正なため、test-code 中の書き込みが run の文書\(runsDir\)に当たるか判定できません/
-  )
+  expect(decision(root, RECORDED)).toBe(null)
 })
 
-test("R-13: unrecorded-gotchas.md への書き込みは免除されず、ほかの run の文書と同じ判定になる", () => {
-  const root = setupMappedRun("fix-loop")
-  expect(decision(root, RUN_DOC("unrecorded-gotchas.md"))).toBe("ask")
-  expect(decision(root, RUN_DOC("unrecorded-gotchas.md"))).toBe(
-    decision(root, RUN_DOC("dev-plan.md"))
-  )
-  for (const phase of ["review", "triage", "finalize", "implement"]) {
-    const r = setupRun()
-    advanceRunTo(r, phase)
-    expect(decision(r, RUN_DOC("unrecorded-gotchas.md")), phase).toBe("ask")
-  }
-  const r = setupRun()
-  advanceRunTo(r, "finalize")
-  writeConfig(r, JSON.stringify({ runsDir: "notes/runs" }))
-  expect(decision(r, "notes/runs/demo/unrecorded-gotchas.md")).toBe("ask")
-})
-
-// --- .codiel/config.json の保護(testsDir と runsDir を書き換えて、テストの保護と run の文書の確認を外すのを防ぐ) ---
+// --- .codiel/config.json の保護(testsDir と runsDir を書き換えて、テストの保護を外すのを防ぐ) ---
 
 test("implement と test-loop と fix-loop の間、config.json への Write と Edit は deny になる", () => {
   for (const phase of ["implement", "test-loop", "fix-loop"]) {
@@ -212,7 +138,7 @@ test("config.json を書き換えられないので、testsDir の cases.md の�
   advanceRunTo(root, "implement")
   expect(decision(root, ".codiel/config.json")).toBe("deny")
   expect(decision(root, "docs/codiel/tests/e2e/frontend/login/cases.md")).toBe(
-    "ask"
+    "deny"
   )
 })
 

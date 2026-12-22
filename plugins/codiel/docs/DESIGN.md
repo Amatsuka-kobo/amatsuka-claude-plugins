@@ -5,8 +5,8 @@
 それを支える skills / hooks / docs の設計。起点は GitHub Issue に限らず、Issue 番号・
 確定済み intent 文書のパス・省略のいずれからも始められる(§2)。
 
-各フェーズの成果物は、人の承認(intent・discuss・design)と、review フェーズの観点別のレビューと
-fix-loop で確かめる。人の承認は、intent・discuss・design の手順(AskUserQuestion)が担う。
+各フェーズの成果物は、人の承認(intent・discuss)と、design の1回のレビューと、review フェーズの観点別のレビューと
+fix-loop で確かめる。人の承認は、intent・discuss の手順(AskUserQuestion)が担う。
 `pass-gate` が確かめるのはフェーズの状態で、人が承認した証拠は受け取らず、記録もしない。hooks も承認の有無を見ない。
 フェーズの遷移は `codiel-state` が機械的に検証し、書き込みと投稿は hooks が止める。
 AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-state` と hooks が抑え、承認を得ずに先へ進むことは手順が抑える(§18)。
@@ -14,10 +14,10 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
 
 - スキルの記述様式は superpowers を模倣する(チェックリスト・プロセスフローチャート)。HARD-GATE と Red Flags は廃止した(§6 に理由)。
   ただし superpowers への依存はなく、プラグインとして自己完結する。
-- **設計工程は人間と共同で行う**: intent フェーズ(聞き取りと承認ゲート)・discuss フェーズ
-  (論点の合意)・design ウォークスルー(設計書の確認)・triage(起票指示)・adjust(人との会話)が常設の人間参加ポイント。
-  それ以外のフェーズに固定承認ポイントはなく、人間が介入するのは、手順が定める確認
-  (`mark-ask` の後に AskUserQuestion で聞く)のときだけである。
+- **設計工程は人間と共同で行う**: run が止まらずに進む間の常設の人間参加ポイントは、intent の承認
+  (聞き取りを含む)・discuss(論点の合意)・ベースブランチへのマージの3つである。
+  adjust(人との会話)は既定で無効で、有効にした run(§3)だけ triage の後に加わる。
+  このほかに人を待つのは、§2「人への確認」に挙げる種類の確認と、ユーザーの割り込みのときである。
 - **Claude Code 上で完結するプラグインである**(下記「実行環境の制約」)。
 
 ## 0. 実行環境の制約(最重要)
@@ -40,7 +40,7 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
 |---|---|
 | 実行環境 | Claude Code 上で完結。Anthropic API 不使用・Python 等の追加ランタイム不使用・ユーザーへの CLI 操作要求なし(§0) |
 | superpowers の扱い | スタイルのみ模倣。依存しない自前スキル群 |
-| 人間の承認ゲート | discuss フェーズ・design ウォークスルー・adjust・triage は常設の人間参加ポイント(adjust は必ず人を待つ)。それ以外は、手順が定める確認(`mark-ask` の後に AskUserQuestion で聞く。pr フェーズの run の外のファイルの扱いと `codiel` ラベルの用意、持続層の領域名の決定、委譲先が決めずに返した単位など)だけで、自律 |
+| 人間の承認ゲート | 常設の人間参加ポイントは、intent の承認・discuss・ベースブランチへのマージの3つ。triage の後の adjust は既定で無効で、有効にした run だけで人を待つ。それ以外は、§2「人への確認」に挙げる種類の確認だけで、自律 |
 | 成果物の置き場 | 対象プロジェクトの `.codiel/` 配下。feature ブランチにコミットする |
 | コマンド構成 | `/codiel:run [--workflow] [<Issue番号> \| <IssueのURL> \| <intentパス> \| <やりたいこと>]`(省略可。オーケストレーター)+ `/codiel:test`(単独テスト実行)。state による再開機能 |
 | 連携するサービス | 課題を置くサービス(`ticket`)と、コードを置くサービス(`vcs`)を別々に持つ。`none` は、投稿せず記録だけで終える。§0 で `.codiel/config.json` の設定か自動判定から決め、run の間固定する。設定に書かれたサービスを使えないときは、`none` に替えずに止まる(§2) |
@@ -51,13 +51,13 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
 | レビューの単位 | application / doc / security / generic の観点別に分ける。application は画面・API・スキーマ・インフラの変更をまとめて見る(1.3) |
 | ドメイン縮退 | ドメイン分割が馴染まないプロジェクトは、ドメインマップを `generic` 1 つに縮退させ、実装とレビューの単位も汎用の 1 つで回す |
 | runId / 再開 | runId は intent フェーズで決めた **slug**(英小文字ケバブケース)。1 つの run は `.codiel/runs/<slug>/` に state を 1 つだけ持ち、止まった run も同じ state のまま `reopen` で戻して再開する |
-| 結末の記録 | **マージ検知を自動化**: codiel コマンド起動時に未確定 run の PR 状態を、コードを置くサービスに応じた手順で走査し、`codiel-state record-outcome` で自動記録。incident のみ人間の明示申告 |
-| 役割別書き込み制御 | 書き込み制御の hooks の判定は deny ではなく **ask**(誤爆に備える。投稿系のフェーズ・マーカー・ラベルの検査と、state.json・`.codiel/config.json` の保護は deny。§8)。hooks が機械的に制御するのはフェーズ単位まで(エージェント個体を識別できないため)。ドメイン単位の規律はエージェント定義とレビューで担保 |
+| 結末の記録 | **マージ検知を自動化**: codiel コマンド起動時に未確定 run の PR 状態を、コードを置くサービスに応じた手順で走査し、`codiel-state record-outcome` で自動記録。incident と、自動で判定できない run の approved・rejected は、人間の明示申告 |
+| 役割別書き込み制御 | guard-write が **deny** するのは、取り消しにくい操作と、テストの保護に要る書き込みである。git で戻せる書き込みは通す(分岐の一覧は `guard-write-policy.md`。投稿系のフェーズ・マーカー・ラベルの検査は guard-bash が deny する。§8)。hooks が機械的に制御するのはフェーズ単位まで(エージェント個体を識別できないため)。ドメイン単位の規律はエージェント定義とレビューで担保 |
 | 設計ディスカッション | 常に実施・アジェンダ駆動型(論点抽出・進行・記録=オーケストレーター、決定=ユーザー)。discuss は非 GATED、ウォークスルーは design フェーズ内。詳細は `harness-docs/superpowers/specs/2026-07-10-codiel-discuss-phase-design.md` |
 
 ## 2. 全体フロー(フェーズと `pass-gate`)
 
-コード上の `STAGES`(正本 `plugins/codiel/src/codiel-state.ts`)は次の 15 ステージである。`workflow` は 1.2 で、`adjust` は 1.3 で足したステージである。`adjust` は、すべての run が triage の後に進める。`workflow` を進めるのは、`mode` が `workflow` の run だけである。標準の run では `init` が `SKIPPED` にし、`mode` が `workflow` の run では design から implement までを `SKIPPED` にする(§13)。テスト駆動の
+コード上の `STAGES`(正本 `plugins/codiel/src/codiel-state.ts`)は次の 15 ステージである。`workflow` は 1.2 で、`adjust` は 1.3 で足したステージである。`adjust` は、state の `adjustEnabled` が false の run を除き、triage の後に進める(§3)。`workflow` を進めるのは、`mode` が `workflow` の run だけである。標準の run では `init` が `SKIPPED` にし、`mode` が `workflow` の run では design から implement までを `SKIPPED` にする(§13)。テスト駆動の
 順序(決定 73)により、test-code フェーズが test-spec / dev-plan と implement の間に入る。
 
 ```
@@ -84,17 +84,22 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
    ▼
 [design]       設計書 design.md を執筆(軽量な run では skip し、intent と持続層を直接使う)。
                `## 影響を受ける機能単位` にテストの仕様のディレクトリ(§4)の ID を列挙し、既に
-               ある画面の仕様を更新するときはその名前を、新しい画面には名前の候補を書く
-               (決定 81)。執筆後、オーケストレーターが要点をユーザーに提示するウォークスルーを
-               行い、新しい画面があれば候補から名前を決めてから、承認後に `pass-gate` を呼ぶ。
-               ▶ ユーザーの承認の後に `pass-gate`
+               ある画面の仕様を更新するときはその名前を、新しい画面には決めた名前を書く
+               (決定 81)。各項目には失敗したときの振る舞いを書く。対象は利用者に見える失敗と
+               データを失う失敗である。軽量な run と軽量のサブでは intent の `## 実装方針` に書く。
+               執筆後、読み取りだけの単位が design.md を discussion.md の決定と照らして
+               1 回だけレビューし、オーケストレーターが採否と理由を `steps/design-review/review.md` に
+               書いて、採った指摘を直す。要点はユーザーに示すが、承認は待たない。未決の論点は
+               オーケストレーターが決めて理由とともに design.md に書く。discuss の決定や持続層の制約と
+               衝突する事実があるときだけユーザーに聞く。
+               ▶ レビューの指摘を直した後に `pass-gate`
    ▼
 [test-spec ∥ dev-plan]  並列(設計書 2026-10-01-codiel-run-speedup-design.md §10.3):
                1. オーケストレーターが仕様のディレクトリを同定する(軽量でなければ design.md の
-                  一覧を使い、軽量な run では新しい画面があれば名前を聞いてから同定する)
+                  一覧を使い、軽量な run では新しい画面の名前もここで決める)
                2. test-spec: 影響を受ける機能単位ごとにテスト仕様書 spec.md を新規作成 or 更新し、
                   続けて ID 付きテストケース表 cases.md を(再)生成する単位を始める(委譲したら待ちを記録する)
-                  (§4)。新しい画面の名前の候補は単位の報告で受け取る
+                  (§4)
                3. dev-plan: test-spec の単位を委譲したらその間に、オーケストレーターが開発手順書 dev-plan.md を
                   書く。各ステップにドメイン(frontend/backend/data)タグ・触るファイル・前提
                   ステップ・通すテスト(仕様のディレクトリの ID)を書く。文書の先頭に
@@ -104,16 +109,25 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
                4. spec の単位が終わったら(委譲したときは完了通知を受けたら)、報告を書いて待ちを消し、
                   全仕様のディレクトリの spec.md・cases.md を、ゲートの前に 1 回だけレビューする。
                   指摘はオーケストレーターが採否を決め、採った指摘をすべて直す(レビューはし直さない)
+               (観点: ケースの根拠と必要性・ケースの数・役割の重なり・設計書に書いた振る舞いの
+               ケースの有無)
                ▶ `pass-gate` ×2(dev-plan と test-spec をそれぞれ独立に通す)
+               受け入れ基準に観測可能な振る舞いの変化が無く、既存のテストの変更も、変更前の振る舞いを固定するテストの追加も要らない run は、
+               オーケストレーターがそう判定して理由を記録し、test-spec を `skip-phase` してから dev-plan を進める。dev-plan の各ステップの
+               通すテストは「なし」、検証コマンドは既存のテストにする。dev-plan のゲートと文書の
+               コミットの後に test-code も `skip-phase` し、test-loop は既存のテストを回帰として回す
+               (記録されたテストが 0 件なら test コマンドの結果で判定する)
    ▼
 [test-code]    仕様のディレクトリごとに worktree を作り、cases.md からテストコード(ユニットと
                E2E)を実装より先に並列で書いて実行し、失敗すること(Red)を確かめる。テストを
                通すコードはまだ書かない。置いたテストファイルのパスを spec.md の frontmatter
                `tests` に記録し、完了したディレクトリから run ブランチへ順に
-               マージする。cases.md の誤りを見つけたら、直す単位を挟んでからやり直す。
+               マージする。cases.md の誤りを見つけたら、直すかをオーケストレーターが決め、
+               直すときは直す単位を挟んでからやり直す。
                全ディレクトリのマージ後、ゲートの前に、テストコードの差分を 1 回だけレビューする
                (観点: ケースとテストの 1 対 1・Red の理由・置き場・テストの整理の制約・
-               テストの書き方・実行時間)。指摘はオーケストレーターが採否を決め、採った指摘を
+               テストの書き方・実行時間・
+               実行するケースの範囲)。指摘はオーケストレーターが採否を決め、採った指摘を
                すべて直す(レビューはし直さない)
                ▶ `pass-gate`(全ディレクトリのマージ後に 1 回)
    ▼
@@ -123,16 +137,19 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
                (ユニットと E2E の両方。E2E も除外しない。決定 80)を「通すテスト」として通す
                (Green)。wave のマージの後、そのグループの通すテストを run ブランチで実行して確かめる
                (プロジェクトの test コマンドと `units/` はオーケストレーターが自分で、`e2e/` は実行の単位にする)
+               全 wave の後に、implement の差分の保守性のレビューを 1 回だけ行い、採った指摘を直して
+               通すテストを実行し直す(レビューはし直さない)
                ▶ `pass-gate`(全 wave の後に 1 回)
    ▼
 [test-loop]    記録された全テスト(各 spec.md の `tests`)とプロジェクトの test コマンドで回帰を
                確認し、全件が通るまで修正を繰り返す。判定が出て期待と違うもの(NG)は仕様の
-               ディレクトリごとに worktree で修正し、判定が出ないもの(broken)はテストが
-               保護されているため人に確かめてから直す。テストを書く手順は持たない(§5)
+               ディレクトリごとに worktree で修正し、判定が出ないもの(broken)は原因が
+               テスト側と確かめたら `set-test-edit` で保護を外して直し、プロダクト側なら NG として直し、
+               決められなければ人に聞く。テストを書く手順は持たない(§5)
                ▶ 全件が通ったら `pass-gate`
    ▼
 [intent-sync]  承認済みの受け入れ基準の変更と、途中でユーザーが追記した原文を、派生文の
-               セクションへ人の確認つきで反映する(原文のセクション自体は書き換えない)。
+               セクションへ、人かアドバイザーの確認つきで反映する(原文のセクション自体は書き換えない)。
                `docs/intents/domains/` の持続層と、run が当たる種別の `docs/intents/design/` の設計資料を更新する
                (当たる種別が無い run では更新しない)。`basicDesignDir`(既定 `docs/design`)の下にファイルがあれば、
                設計資料は `basicDesignDir` の下の成果物を更新し、`docs/intents/design/` には書かない(1.1.1)。
@@ -141,7 +158,7 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
                (`done` を付けるのは finalize だけである)。
                ▶ `pass-gate`
    ▼
-[pr]           `vcs` が none 以外: `codiel` ラベルの有無を確かめ(無ければ作るか、利用者が用意するか、中止するかを聞く。
+[pr]           `vcs` が none 以外: `codiel` ラベルの有無を確かめ(無ければ作り、作れないときは人に聞く。
                ラベルの無いサービスでは省く)、`git push` して PR を作成する(本文に intent パスを書く。artifacts は push だけ)
                / none: push せず、run ブランチと base を state に記録するだけで終える
                ▶ hooks が「pr フェーズであること + test-loop が passed」を state で検証してから許可
@@ -154,10 +171,10 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
                PR に投稿し(artifacts は課題にコメントし、none は投稿しない)、
                severity(critical / high / medium / low)を付ける
    ▼
-[fix-loop]     最新の review-<m>.md の全所見(重大度によらず)について、オーケストレーターが
-               採否を決め、所見ごとに採用か不採用と理由を記録する。採用した所見は重大度によらず
-               該当ドメインの実装の単位で修正 → 回帰テスト再実行 → 再レビューし、採用した所見が
-               すべて直り、採否が未決の critical/high が無くなるまで反復する(上限は置かない。
+[fix-loop]     review フェーズの review-<m>.md の所見は重大度によらずすべて直し、再レビューの
+               所見は critical/high を直して medium/low を直さない。所見ごとに採用か不採用と
+               理由を記録する。該当ドメインの実装の単位で修正 → 回帰テスト再実行 → 再レビューし、
+               再レビューに critical/high が無ければ終える(上限は置かない。
                4 ラウンド以上は 2 ラウンドごとに「行き詰まりの打開」の新しい単位にする)
                不採用にした critical/high は反論を記録して反論済み一覧に加え、不採用にした
                medium/low は triage へ持ち越す
@@ -165,26 +182,28 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
                `codiel-state skip-phase fix-loop --slug <slug> --reason ...` でスキップする
                ▶ 採用した所見がすべて直り、採否が未決の critical/high が無くなったら `pass-gate`
    ▼
-[triage]       fix-loop で不採用にした medium / low の指摘を一覧化してユーザーに提示し、
-               所見 1 件を 1 問にして起票するかを聞く(対象が 0 件なら、提示も質問も省く)。
-               `ticket` が none 以外: 起票対象に選ばれた指摘を別 Issue として起票する
-               (起票が 2 件以上のときは、まとめ方も聞く)
+[triage]       fix-loop で不採用にした medium / low の指摘のうち、後で直す価値が
+               あるものを、人に聞かずに起票する。ほかは見送って理由を記録する。
+               `ticket` が none 以外: 起票対象の指摘を別 Issue として起票する
                / none: `status: proposed` の intent 草案として `docs/intents/` に書く
-               ▶ `complete-phase`(ゲートなし。人間が直接指示するフェーズのため)
+               ▶ `complete-phase`(ゲートなし)
    ▼
 [adjust]       triage の後、人と AI が run の規則に縛られずに会話し、修正や Issue の起票をする。
+               state の `adjustEnabled` が false の run は、triage の後の adjust を行わず finalize へ進む。
                `adjust-start` で入り(`status` は `awaiting_human`)、人が終わりを告げると、
                AI が変えたものから戻り先のフェーズを提案し、人が決めて `adjust-end` で出る
                (`continue` なら finalize へ、フェーズ名なら rewind でそのフェーズを戻す)。
                adjust はゲートを持たず、`start-phase`・`complete-phase`・`skip-phase` で出入りできない。
-               必ず人を待つ。どのフェーズの途中でも、ユーザーの発言(待っている
+               adjust に入ると必ず人を待つ。どのフェーズの途中でも、ユーザーの発言(待っている
                問いへの答えでない、成果物か進め方を変える要望)で割り込める(§14)
                ▶ ゲートなし(人間が直接指示するフェーズのため)
    ▼
 [finalize]     intent の原文(`## ASIS` / `## TOBE`)の要望ごとに「達成 / 未達 / 要確認 /
-               持ち越し」を結果レポートに記録する。持ち越しを除いてすべて達成のときだけ
+               持ち越し」を判定する。持ち越しを除いてすべて達成のときだけ
                intent の `status` を `done` にする。未達・要確認が残れば `in-progress` の
-               ままにする。state を `awaiting_outcome` にして終了する
+               ままにする。PR がマージかクローズ済みなら、push も新しい PR の作成もせず、
+               コミットを run ブランチに残す。結果レポートには、人の判断が必要な事柄と
+               人が次に行う操作だけを載せる。state を `awaiting_outcome` にして終了する
                ▶ `codiel-state finalize`
 ```
 
@@ -193,13 +212,13 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
   `GATED`(`pass-gate` で通すフェーズ)は intent / workflow / design / test-spec / dev-plan / test-code /
   implement / test-loop / intent-sync / fix-loop の 10 フェーズである。discuss・pr・review・triage は
   `complete-phase` で、finalize は `codiel-state finalize` で進む。adjust は `adjust-start` と `adjust-end` だけで出入りする。
-  `pass-gate` は成果物の中身を検査しない。成果物は、人の承認(intent・discuss・design)と、
+  `pass-gate` は成果物の中身を検査しない。成果物は、人の承認(intent・discuss)と、design の1回のレビューと、
   review フェーズの観点別のレビューと fix-loop が確かめる。人が見ない test-spec と dev-plan の誤りは、
   review が受け入れ基準と照らすときに見つかる。
   `pass-gate` は、フェーズが `in_progress` であることを確かめ(workflow は全サブのマージも確かめ)、
   通した時点の HEAD を記録する。フェーズの順序は次のフェーズの `start-phase` が検査し、
   その HEAD を使う連続性の検査は、コードを書くフェーズを最初に `start-phase` したときと、
-  サブでコード系のフェーズを `skip-phase` するときだけが行う(§3)。
+  test-code とサブのコード系のフェーズを `skip-phase` するときだけが行う(§3)。
 - review の security 観点は、秘密情報と破壊的な操作を、差分の文脈を読んで所見にする(§18)。
 - 修正のループ(implement・test-code のステップの修正、test-loop、fix-loop)に上限は置かない(1.1)。
   `record-attempt` は回数を数えるだけで、止める働きは持たない。
@@ -217,9 +236,31 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
   次のフェーズが `pending` の合間で確認するときは、先にそのフェーズを `start-phase` してから `mark-ask` する。
 - 委譲の待ちが 1 件でも残る間は、どのフェーズにも `mark-ask` を呼ばない。`awaiting_human` の間は
   `guard-write` のフェーズ制御が外れるためである。
-- 手順が定める確認は、pr フェーズの開始時(`start-phase pr` の後)の run の外のファイルの扱いと `codiel` ラベルの用意、
-  intent-sync の持続層の領域名の決定、test-spec の新しい画面の名前、test-loop の `broken` の修復、
-  委譲先が決めずに返した単位などである。triage の起票の判断は、所見ごとに 1 問で聞く。
+- 常設の人間参加ポイントは、intent の承認(intent フェーズの問いを含む)・discuss(design で見つかった
+  discuss の決定や持続層の制約との衝突の再協議を含む)・ベースブランチへのマージである。このほかに残る
+  確認は、次の種類である。
+
+  | 種類 | 主な場面 |
+  | --- | --- |
+  | 再開と復旧 | 再開する run と戻り先のフェーズ、連携するサービスの変更、ほかの未完了の run の終端、`.codiel/worktrees/` の外の worktree の削除 |
+  | 待ちを捨てて止める操作 | 委譲の完了を待たずに止める `--abandon-waits`、待ちが残る間の adjust への割り込み |
+  | run 開始前の未コミットの変更 | コミットしてから始めるか、退避するか、持ち越すか |
+  | 読めないドメインマップ | run の開始前か再開時に、担当範囲を持たせずに進めるか、マップを直すか |
+  | 記録から答えが出ないときの問い | 作業者が `undecided` か `declined` で返したとき、委譲や環境の失敗が続いたとき、test-loop の broken の原因を決められないとき、Workflow のサブが返した問い、intent-sync の反映内容と持続層の記述の改訂・削除、finalize で派生文・設計・実装が原文と食い違うとき、設計資料の対象や形式を決められないとき |
+  | 原文の要望を変える判断 | run の差分が持続層の制約と食い違い、intent の原文に合意を足して制約を改訂するかを決めるとき |
+  | 人の操作でしか直らない失敗 | `codiel` ラベルを作れないとき、認証切れなどで push や PR の作成が失敗したとき、未解決のスレッドでマージできないとき、Workflow の起動の失敗 |
+  | hook の確認 | hook が確認か拒否を返したとき |
+
+- triage の起票の判断は聞かず、オーケストレーターが決める。
+- pr フェーズの前に run の外のファイルが残るときは、聞かずに残したまま進み、finalize の結果レポートに
+  一覧する。test-code の `cases.md` の誤りの報告は、オーケストレーターが受け入れ基準と design.md に
+  照らして決め、判断の記録に残す。
+- 次の場面では、`mark-ask` の前にアドバイザーサブエージェントへ相談し、「記録に無いので人に回す」が返った問いだけを聞く
+  (手順は `orchestrating-runs` の `references/advisor.md`)。作業者が `undecided` か `declined` で返したとき、
+  委譲が 2 回続けて失敗したとき、環境の失敗が実行し直しても残るとき、Workflow のサブが問いを返したとき、
+  intent-sync で反映内容を確認するとき(持続層との矛盾・古い記述・違反の確認を含む)、finalize で派生文・設計・実装が
+  原文と食い違うときである。認証切れのように人の操作でしか直らない失敗、原文の要望そのものを変える判断、
+  hook が確認か拒否を返した問いは相談しない。サブエージェントは相談せず、差し戻す。
 - run の途中の発言が、待っている問いへの答えでなく、成果物か進め方を変える要望のときは、
   adjust への割り込みとして扱う(§14)。
 
@@ -233,12 +274,12 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
     - マージ済み → `codiel-state record-outcome --outcome approved`
     - マージされずクローズ → `record-outcome --outcome rejected`
     - オープンのまま → 何もしない(次回また確認)。backlog では、run ブランチが origin のベースブランチに入っていれば approved とする
-  - artifacts: origin のベースブランチに run のコミットが入っているかで判定し、確かめられなければ none と同じに聞く。
+  - artifacts: origin のベースブランチに run のコミットが入っているかで判定し、確かめられなければ「未確定」として記録せず、次の同期で判定し直す。
   - none: `git merge-base --is-ancestor <run ブランチ> <ベースブランチ>` が真なら取り込み済み
     として `record-outcome --outcome approved`。偽なら squash merge・未取り込み・却下を履歴だけでは
-    区別できないため、`mark-ask` を呼ばずに AskUserQuestion で「取り込み済み」「却下」「未定」を聞く。
+    区別できないため、人に聞かず「未確定」として理由だけを残し、次の同期で判定し直す。人が申告すればその結末を記録する。
 - 取り込み済みの run の課題を、PR のマージで閉じない構成では codiel が閉じる(§18)。
-- **incident(マージした変更で実害が出た場合)だけは自動検知できない**ため、人間が明示的に申告したときに
+- **incident(マージした変更で実害が出た場合)は自動検知できない**ため、人間が明示的に申告したときに
   `record-outcome --outcome incident` を記録する。記録の直後に、`- 由来: incident` の失敗の記録を手元へ書き、
   次の intent-sync が持続層へ写す(§9)。CLAUDE.md の `## Codiel` に申告の運用ルールを書く(§9)。
 
@@ -279,6 +320,7 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
     reports/
       test-run-<n>.md       # 各回のテスト実行結果
       review-<n>.md         # 各回のレビュー所見
+      decisions.md          # 人に聞かず決めた判断(サブの分は subs/<サブ>/reports/)とアドバイザーへの相談
     rewinds/<m>/            # フェーズを戻す前の state と、戻したフェーズの steps・waits(reopen が移す)
     intent-drafts/          # 承認前の intent のドラフト(既存の intent から始めたとき・昇格・再開・adjust。§15)
     issue-drafts/           # 承認前の Workflow モードの Issue 本文(state.json より先にできる。§15)
@@ -287,7 +329,7 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
 
 - `.codiel/runs/` と `.codiel/reports/` の行、E2E のレポートの `results.json`・`summary.md`・`failure.md` を戻す 4 行は、
   `/codiel:init` が承認を得て `.gitignore` に足す。`.codiel/runs/` の下のファイルはコミットしない。
-  pr の前の確認で run の外のファイルが残っていたら、コミットも退避もせずにユーザーに聞く。
+  pr の前の確認で run の外のファイルが残っていたら、コミットも退避もせずに残したまま進む。
 - intent 文書は run の文書の外、`docs/intents/` に置く。state の `intent` フィールド
   (repoRoot 相対パス)が指す。
 - **報告はオーケストレーターが書く**: 報告のファイル(`report.md`・`test-run-<n>.md` など)はオーケストレーターが書く。委譲したときは、委譲先が報告の本文を最終の返答で返し、
@@ -302,7 +344,7 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
   `.codiel/reports/test-run-<日時>/` にだけ置く。
 - **run の再開**: `/codiel:run` 実行時、同じ slug の run が未完了(active / awaiting_human)なら**その run を再開**する。
   `stopped` の run と、文書だけ残して終えた `completed` の run は、`codiel-state reopen` が同じ state のまま戻り先のフェーズから再開する。
-  `awaiting_outcome` の run は、PR が開いている間(`vcs` が none の run では run ブランチが取り込まれていない間)だけ adjust に戻して再開できる。PR の結果が決まった後は、結末が記録されるのを待つ。それ以外の `completed` と `rejected` の run は、新しい slug の intent で始める。
+  `awaiting_outcome` の run は、PR が開いている間(PR の無い run では git の履歴から取り込みを確かめられない間)だけ adjust に戻して再開できる。PR の結果が決まった後は、結末が記録されるのを待つ。それ以外の `completed` と `rejected` の run は、新しい slug の intent で始める。
   フェーズを戻すと、戻す前の state と戻したフェーズの記録は `rewinds/<m>/` へ移り、`reports/` の番号は続きから数える。
   run のブランチは slug ごとに 1 本(`codiel/<slug>`)で、戻した後は戻した時点の HEAD から続ける。ブランチに残ったコードはそのまま残る。
   run の文書は同じパスへ書き直すので、前の文書は同じブランチの履歴(`git log -p -- <runsDir>/<slug>/<ファイル名>`)で読む。
@@ -347,7 +389,7 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
   "status": "active",                     // run の状態。active | awaiting_human | awaiting_outcome | completed | rejected | stopped
   "phase": "implement",            // 現在フェーズ
   // phases の各フェーズは、status・attempts・verdict・note を持つ。verdict は skip・モードに合わず飛ばしたときの
-  // "SKIPPED" だけで、それ以外は null。passedHead は pass-gate を通した時点の HEAD(サブでコード系のフェーズを
+  // "SKIPPED" だけで、それ以外は null。passedHead は pass-gate を通した時点の HEAD(test-code か、サブでコード系のフェーズを
   // skip-phase したときは、skip した時点の HEAD)、startHead は
   // コードを書くフェーズ(workflow・test-code・implement・test-loop・fix-loop)を始めた時点の HEAD
   "phases": {
@@ -373,14 +415,14 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
 - **state.json は AI が直接書けない**。フェーズ遷移は同梱スクリプト `codiel-state`(Bash 経由で実行)
   だけが行い、スクリプトが遷移の正当性を機械的に検証する:
   - ゲート必須フェーズ(`GATED`)は `complete-phase` では通せず、`pass-gate` で通す
-    (skip できる design・fix-loop と、モードに合わず init が飛ばすフェーズを除く)。
+    (skip できる design・test-spec・test-code・fix-loop と、モードに合わず init が飛ばすフェーズを除く)。
     `pass-gate` は `in_progress` のフェーズだけを通す
   - フェーズ順序のスキップ不可(intent → discuss → workflow → design → … の順序を強制)
   - 試行カウンタは `record-attempt` で増やすだけで、減らす操作は無い。フェーズを戻したとき(`reopen`・`adjust-end`・`sub-reset`)だけ、戻したフェーズの分が 0 に戻る
   - フェーズの連続性: `pass-gate` が通した時点の HEAD を `passedHead` に記録し、コードを書くフェーズ
     (workflow・test-code・implement・test-loop・fix-loop)を最初に `start-phase` したときに、直前のゲートの `passedHead` と今の HEAD を照らす。
-    開始し直すときは照らさない。サブでコード系のフェーズを `skip-phase` するときも同じに照らし、skip した時点の HEAD をそのフェーズの `passedHead` に記録する。
-    直前のゲートに `passedHead` が無ければ照らさない(メインの run で `skip-phase` したフェーズは持たない)。ただし workflow の開始は、`passedHead` を持つ最も近いゲートまで遡り、持つゲートが無ければ開始できない。
+    開始し直すときは照らさない。test-code を `skip-phase` するときと、サブでコード系のフェーズを `skip-phase` するときも同じに照らし、skip した時点の HEAD をそのフェーズの `passedHead` に記録する。
+    直前のゲートに `passedHead` が無ければ照らさない(`skip-phase` したフェーズは、test-code とサブのコード系のフェーズのほかは持たない)。ただし workflow の開始は、`passedHead` を持つ最も近いゲートまで遡り、持つゲートが無ければ開始できない。
     照らし方は直前のゲートで分かれる。コードを書くフェーズなら、今の HEAD が `passedHead` と等しいことを求める。
     文書のフェーズなら、`passedHead` が今の HEAD の祖先で、`passedHead` から HEAD までの変更のパスが、
     run の文書・テスト仕様(`testsDir`)・設計資料(`basicDesignDir`)・intent 文書(サブの分を含む)・
@@ -388,10 +430,11 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
     workflow の開始は、変更が discuss の文書と intent 文書だけであることを求める。
     外れたときは、コミットを残すなら `stop` の後に `reopen --to <フェーズ>` でそのフェーズをやり直すよう案内して失敗する。
     `reopen` と `adjust-end`(フェーズを戻すとき)と `sub-reset` は戻した時点の HEAD を `rebaseHead` に記録し、戻した後の最初の検査は `passedHead` でなく `rebaseHead` と照らす。
-    次の `pass-gate` が `rebaseHead` を消す。
+    次の `pass-gate` か test-code の `skip-phase` が `rebaseHead` を消す。
     この検査は、コミットの時点が決まっていることを前提にする。コード系のフェーズでは、成果物を `pass-gate` の前にコミットし、
     `pass-gate` の後は次の `start-phase` までコミットを足さない。文書のフェーズでは、成果物を `pass-gate` の直後にコミットし、
     その後に足してよいのは、上に挙げた許可のパスの下のファイルだけである。
+    test-code を `skip-phase` で飛ばすときは、文書のコミットを先に済ませ、implement の `start-phase` までコミットを足さない。
     正本は `skills/orchestrating-runs/SKILL.md` の §2.1 である。
 - **並列実装・test-code・test-loop のステップ**は `step-add --kind step|test-code|test-loop` で登録し、
   `reviewing` へ進むときは単位の報告(`--report`)を求める(下の「報告の検査」)。
@@ -402,6 +445,11 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
 - Edit / Write ツールによる state.json への直接変更は hooks で拒否(§8)。
   これが、state.json を直接書き換えてフェーズの順序や状態を偽る操作への構造的防壁である。
   `pass-gate` を承認なしに呼ぶ操作は止めない(§18)。
+- **adjust の有効・無効**: `init` は、環境変数 `AMATSUKA_CODIEL_ENABLE_ADJUST_PHASE` が `1`・`true`・`on`
+  のときに state の `adjustEnabled` を true、それ以外は false にする。以降は環境変数を読まない。false の run は、
+  `codiel-state finalize` が pending の adjust を `SKIPPED` で通し、Stop hook は triage の後に finalize を案内する。
+  項目を持たない state は有効として扱う。割り込みの adjust は、この値に関係なく使える。
+  triage まで済んだ run を `stop` して `reopen` したときも、戻り先を人に聞いた後なので、この値に関係なく adjust に入る。
 - **再開**: `/codiel:run` を Issue 番号・Issue の URL・intent パス・自由記述・省略のいずれかで再実行すると、対応する
   run の state.json を読み、未完了フェーズから自動再開する(解決の手順は orchestrating-runs)。
 
@@ -451,14 +499,21 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
 1.3 では、タスクレビューを廃止し、レビューを次の 2 つに置き換えた。
 
 - test-spec は、全仕様のディレクトリの `spec.md`・`cases.md` が揃った後、ゲートの前に 1 回だけレビューする。
-  ケースが受け入れ基準か設計の振る舞いに結び付くか、多すぎないか、役割が重ならないかを見る。
+  ケースが受け入れ基準か設計の振る舞いに結び付くか、多すぎないか、役割が重ならないか、設計書に書いた振る舞いにケースがあるかを見る。
 - test-code は、全ディレクトリを run ブランチへマージした後、ゲートの前に 1 回だけレビューする。
-  ケースとテストの 1 対 1・Red の理由・置き場・テストの整理の制約・テストの書き方・実行時間を見る。
+  ケースとテストの 1 対 1・Red の理由・置き場・テストの整理の制約・テストの書き方・実行時間・実行するケースの範囲を見る。
 - どちらも、指摘の採否と理由をオーケストレーターが `steps/test-spec-review/review.md`・
   `steps/test-code-review/review.md` に書き、採った指摘をすべて直してからゲートへ進む。直した後に
   レビューはし直さない。test-code の整理の制約への違反は、このレビューが見る。implement の単位は、
   報告を受けたらレビューせずにマージする。Workflow モードのサブは、test-code の後に別のレビュアーを
   1 回だけ起動し、採否と修正はサブの担当が行う。
+
+1.5 で、全 wave の後、`pass-gate implement` の前に、保守性の観点(`maintainability`)の
+レビューを 1 回だけ追加した(Issue #698)。テストが通ることは実装の読みやすさを保証しないためである。
+単位ごとのタスクレビューと違い、作業した文脈とは別の読み取りだけの単位が implement の差分全体を見る。
+採否と理由はオーケストレーターが `steps/implement-review/review.md` に書き、採った指摘を直して通すテストを
+実行し直す。レビューはし直さない。ゲートの後にコミットを積むと `start-phase test-loop` の連続性の検査で
+失敗するので、ゲートの前に置く。Workflow モードのサブでは、別のレビュアーが同じレビューを 1 回行う。
 
 ### 持続層(`docs/intents/domains/<領域>.md`)
 
@@ -473,15 +528,20 @@ intent にだけ残す。
 `## 意図的な制約` の小見出しは `constraint`・`reason`・`sourceIntent` を持ち、失敗の記録の小見出しは
 `date`・`run`・`task`・`mistake`・`cause`・`countermeasure` を持つ。
 
+見送った所見(直さず起票もしないと決めた medium・low の所見)がある領域ファイルは、`## 由来` の直前に
+`## 見送った所見` を持つ。小見出しは `date`・`target`・`finding`・`reason` を持つ。手元の `review-<m>.md` は git に載らず、
+次の run のレビューが同じ所見を出し直すため、1.5 で加えた。領域は所見の対象のパスで選び、intent の `domains` が空の run でも
+書き先が決まるようにした。後の run が別の領域から同じファイルを変えることもあるので、レビューは全領域ファイルのこのセクションを読む。
+
 読み手と書き手は次のとおりである。
 
 | フェーズ | 扱い |
 | --- | --- |
 | intent | 読む。関係する領域の制約をユーザーに示す |
 | design(標準)/ test-spec・dev-plan(軽量) | 読む。制約を設計・仕様・手順の前提にする |
-| review | 読む。制約への違反は severity high の所見にする |
-| intent-sync | 書く。取り込みを行う唯一のフェーズ。intent の `## 意図的な制約` の表の行を、確認で取り込まないと答えた行を除いてすべて取り込み、未写しの失敗の記録を写す。今回の変更で古くなった `## 目的`・`## 意図的な制約`・`## 非ゴール`・`## 失敗の記録` の記述を、承認を得て改訂・削除する |
-| finalize | 最後の intent-sync より後に出た失敗の記録を `## 失敗の記録` に書き足す。ほかのエントリとセクションは書き換えない |
+| review | 読む。制約への違反は severity high の所見にする。`## 見送った所見` と同じ対象・内容の指摘は、新しい根拠が無ければ所見に出さない |
+| intent-sync | 書く。取り込みを行う唯一のフェーズ。intent の `## 意図的な制約` の表の行を、確認で取り込まないと答えた行を除いてすべて取り込み、未写しの失敗の記録を写す。今回の変更で古くなった `## 目的`・`## 意図的な制約`・`## 非ゴール`・`## 失敗の記録`・`## 見送った所見` の記述を、人かアドバイザーの承認を得て改訂・削除する |
+| finalize | 最後の intent-sync より後に出た失敗の記録を `## 失敗の記録` に、triage で見送った所見を `## 見送った所見` に書き足す。ほかのエントリとセクションは書き換えない(見送り直したエントリの `date` と `reason` を除く) |
 
 `knowledgeTarget` は、プロジェクトが `metatron.config.json` を持ち、metatron が構造の文書を管理しているかを
 表す値である。intent フェーズの承認ゲートで決め、state.json に記録する。設計資料の `architecture.md` に書く
@@ -518,12 +578,12 @@ intent issue を検知するときは、マーカーの位置制約を課さず�
   唯一の正式な定義元は `writing-test-specs` である。
 
 - **画面名の決め方(決定 81)**: `<testsDir>/e2e/frontend/` に既にある画面の仕様を更新するときは
-  その名前を使い、ユーザーには聞かない。まだ仕様のディレクトリが無い画面には、仕様のディレクトリを
-  同定する単位が英小文字のケバブケースの**名前の候補を 2〜3 個**出す。標準の run では design の
-  ウォークスルーで、軽量の run では test-spec の開始時にオーケストレーターが
-  `mark-ask` の後に AskUserQuestion でユーザーに聞き、決まった名前を ID にする。
-  候補の外の答えはケバブケースの 1 セグメントに直した形を示して確かめる。コマンド名と API の
-  ルートパスはコードから機械的に決まるので聞かない。
+  その名前を使う。intent から新しい画面が見込めるときは、画面名を discuss の論点に入れる。
+  discuss で決まっていない新しい画面には、オーケストレーター(Workflow のサブではサブの担当)が
+  英小文字のケバブケースの**名前の候補を 2〜3 個**出して 1 つを決め、名前と理由を `decisions.md` に
+  書く。画面名は後から変えられるので、ユーザーに聞いて run を止めることはしない。決める時点は、標準の
+  run では design.md を書くとき、軽量の run では test-spec の開始時である。コマンド名と API の
+  ルートパスはコードから機械的に決まる。
 
 - **三層構造**: `spec.md`(振る舞い仕様。frontmatter に `parallel` と `tests` を持つ)→ `cases.md`
   (仕様から導出した ID 付きテストケース表)→ テストコード(ユニットと E2E)。上流が変わったら
@@ -556,6 +616,12 @@ intent issue を検知するときは、マーカーの位置制約を課さず�
   時点で通る仕様のディレクトリを「通すテスト」として通し(Green)、wave のマージの後に
   オーケストレーターが run ブランチでそのグループの通すテスト(E2E を含む)を実行して確かめる。
   test-loop は記録された全テストの回帰の確認と修正を、全件が通るまで繰り返す(§5)。
+- **Red を確かめないテスト(Issue #703)**: テストを直すだけの run で intent が名指ししたテストと、
+  テストの無いコードを振る舞いを変えずに直す前に書くテストは、未実装による失敗を作れない。
+  どちらも test-code で書き、Red の確認を当てない。implement は記録済みのテストを書き換えられない
+  ので、直す場所は test-code である。名指ししたテストは直す前後の結果を報告し、test-code の
+  レビューは変更対象として扱う。変更前の振る舞いを固定するケースは、test-spec が `spec.md` に
+  書き、test-code は `spec.md` の差分の追加行で見分ける。`cases.md` の書式は変えない。
 - **パスした後の整理(Refactor)**: implement の作業者は、通すテストがパスした後に、ステップの
   実装をコミットする。このステップで変更した行に重複や読みにくい箇所があれば、振る舞いを
   変えずに整理し、パスを確かめた通すテストを再実行する。「触るファイル」に前からあるコードと
@@ -647,10 +713,10 @@ intent issue を検知するときは、マーカーの位置制約を課さず�
   置き換え方を作業者が選ぶ余地は小さく、保管場所を置き換える動機も弱い。規約か既存のテストが
   テストダブルを使うプロジェクトでの振る舞いは試していない。
 
-- **テストの保護(決定 77)**: implement・test-loop・fix-loop の間、`<testsDir>/**/{spec,cases}.md`
-  と `spec.md` の `tests` に載ったファイルへの書き込みは guard-write が ask にする。test-spec と
-  test-code は通す。fix-loop では、所見がテストに向くときだけ `set-test-edit` を立てている間、
-  保護を外す(§8)。guard-write hook は `<testsDir>/**/spec.md` と `<testsDir>/**/cases.md` への書き込みを implement・test-loop・fix-loop で ask にし、test-code は通す。hooks は文書フェーズの `<testsDir>/` 配下への書き込みを止めず、呼び出し元の作業者も識別できないので、これ以外の境界は作業者自身の規律で守る。
+- **テストの保護(決定 77)**: workflow・implement・test-loop・intent-sync・pr・review・fix-loop・triage・finalize の間、`<testsDir>/**/{spec,cases}.md`
+  と `spec.md` の `tests` に載ったファイルへの書き込みは guard-write が deny する。test-spec と
+  test-code は通す。test-loop の `broken` の修正と、fix-loop で所見がテストに向くときは、
+  `set-test-edit` を立てている間、保護を外す(§8)。intent-sync は `<testsDir>/` の下を書ける。hooks は文書フェーズの `<testsDir>/` 配下への書き込みを止めず、呼び出し元の作業者も識別できないので、これ以外の境界は作業者自身の規律で守る。
 
 ## 5. test-loop の詳細と `/codiel:test`
 
@@ -665,8 +731,9 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
   前の巡で `merged` になった要素は次の巡で登録し直せる(k は変わらない)。どの仕様のディレクトリ
   にも属さない失敗(プロジェクトの test コマンドだけが見つけた失敗)は、run ブランチ上で直列に
   修正する。
-- **broken の修正**: テストが保護されているため(§4)、`mark-ask test-loop` の後に
-  人が承認してから、テスト側の保護を外して直す。
+- **broken の修正**: 原因がテスト側と確かめた broken は、人に聞かず `set-test-edit` でテストの
+  保護(§4)を外して直し、`clear-test-edit` で戻す。直した理由はコミットメッセージに残す。原因が
+  プロダクト側なら NG として直し、決められなければ人に聞く。
 - **同時実行(決定 30)**: `spec.md` の frontmatter `parallel: true` を持つ仕様のディレクトリの
   テストだけを同時に実行し(上限 4 件)、持たないもの(ポート・データベースなど共有資源を使う
   テスト)は直列に実行する。frontmatter やキーが無ければ直列とする。この規則は test-loop・
@@ -681,8 +748,8 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
   接続が拒否される・ポートが使用中・必要なサービスが無い、といった理由の失敗は「環境の失敗」とし、
   未実装による失敗にもプロダクトの失敗にも数えない。作業者は理由と出力の抜粋を報告に挙げ、
   動いている単位が無いときに 1 回だけ単独で実行し直す(この扱いは
-  test-code・implement・test-loop・`/codiel:test` に共通)。実行し直しても環境の失敗なら、人に
-  確かめる。報告のファイルはオーケストレーターが書く(§3)。
+  test-code・implement・test-loop・`/codiel:test` に共通)。run の中で実行し直しても環境の失敗なら、
+  アドバイザーに相談し、記録に無ければ人に確かめる。報告のファイルはオーケストレーターが書く(§3)。
 - **E2E のレポート(決定 103〜105)**: E2E は仕様のディレクトリごとに 1 回の実行にし、`results.json` と
   スクリーンショットを、オーケストレーターが契約に書いた `<testsDir>/e2e/…/reports/<日時>-<slug>/`
   へ出す(worktree の中で実行しても、出力はメインの作業ツリーに出す)。実行の結果から
@@ -704,7 +771,7 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
   報告からリンクする。`tests` を持たない仕様の
   ディレクトリは「テストコードなし」と報告し、テストは書かない。
 - run 中でなくても使える(手動回帰・CI 前チェック用)。state を遷移させないので、NG があっても
-  コード修正の単位は始めず(報告のみ)、broken の確認も `mark-ask` を使わずユーザーに直接
+  コード修正の単位は始めず(報告のみ)、broken も直さず、ユーザーに直接
   示す。環境の失敗は、実行し直しても残れば報告に挙げてユーザーに示す。
 - 単独実行中も hooks の書き込み制御は有効(アクティブ run がない場合も、テスト作業の
   書き込み先は `<testsDir>/**` の `spec.md`・`cases.md` とテストコード、`.codiel/reports/` に
@@ -725,26 +792,26 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
 
 | スキル | 内容 |
 |---|---|
-| `orchestrating-runs` | `/codiel:run` の本体プロセス。§0 の冒頭で、Claude が自分で起動した文書だけの依頼を run を作らずに抜ける判定(§15)。state 駆動のフェーズ進行(test-code フェーズを含む)、並列実装(dev-plan のステップを `codiel-state waves` で wave に分け、依存の無いステップを worktree で並列実装してから run ブランチへ順にマージする)の運転、作業の単位と契約(担当スキル名・入出力パスを必ず含める・ARCHITECTURE のパスは review の単位にだけ渡す・返し方と決めずに返したときの受け方)、再開手順、人への確認の取り方(§2)、修正のラウンドの数え方。本文はフェーズ別・共有の手順を `skills/orchestrating-runs/references/`(`phase-<フェーズ名>.md`・`delegation-env.md`・`review-common.md`・`e2e.md`・`resume.md`・`failure-records.md`・`outcome-sync.md`・`adjust.md`・`sub-contract.md`・`stop-cleanup.md`・`undecided.md`)へ切り出し、フェーズに入るときに読む。本文の規律:「委譲するかは運用方針に任せる」 |
+| `orchestrating-runs` | `/codiel:run` の本体プロセス。§0 の冒頭で、Claude が自分で起動した文書だけの依頼を run を作らずに抜ける判定(§15)。state 駆動のフェーズ進行(test-code フェーズを含む)、並列実装(dev-plan のステップを `codiel-state waves` で wave に分け、依存の無いステップを worktree で並列実装してから run ブランチへ順にマージする)の運転、作業の単位と契約(担当スキル名・入出力パスを必ず含める・ARCHITECTURE のパスは review の単位にだけ渡す・返し方と決めずに返したときの受け方)、再開手順、人への確認の取り方(§2)、修正のラウンドの数え方。本文はフェーズ別・共有の手順を `skills/orchestrating-runs/references/`(`phase-<フェーズ名>.md`・`delegation-env.md`・`review-common.md`・`e2e.md`・`resume.md`・`failure-records.md`・`outcome-sync.md`・`adjust.md`・`sub-contract.md`・`stop-cleanup.md`・`undecided.md`・`advisor.md`)へ切り出し、フェーズに入るときに読む。本文の規律:「委譲するかは運用方針に任せる」 |
 | `capturing-intent` | intent フェーズの進行規約。TOBE の聞き取り、ASIS(現状調査)の突き合わせ、分岐の合意、ドラフトのファイルへの書き込みと要点・パスの提示、承認ゲートでの規模・終え方・Issue 起票の決定、`docs/intents/` への保存までの手順。原文(`## ASIS`/`## TOBE`)はユーザーの言葉のまま記録し、要約・翻訳をしない |
-| `facilitating-design-discussions` | discuss フェーズの進行規約。論点の提示順序、質問の前に本文で示す論点の説明(背景・比較表・推奨案と理由)、AskUserQuestion と自由議論の使い分け、決定の一覧とウォークスルーの要点の表の形、「すべて推奨案で進める」ショートカット、discussion.md の記録書式、design フェーズの設計ウォークスルー手順。本文の規律:「合意の捏造禁止」「アジェンダの改変禁止」 |
+| `facilitating-design-discussions` | discuss フェーズの進行規約。論点の提示順序、質問の前に本文で示す論点の説明(背景・比較表・推奨案と理由)、AskUserQuestion と自由議論の使い分け、決定の一覧とウォークスルーの要点の表の形、「すべて推奨案で進める」ショートカット、discussion.md の記録書式、design フェーズの設計ウォークスルー手順(design.md のレビューを含む)。本文の規律:「合意の捏造禁止」「アジェンダの改変禁止」 |
 
 ### フェーズ用(各単位の作業者が読む)
 
 | スキル | 模倣元 | 内容 |
 |---|---|---|
-| `preparing-design-agendas` | (独自) | intent・既存コードから、ユーザーと合意すべき how(実現方法)の論点を抽出し agenda.md に構造化する。選択肢 2 つ以上+トレードオフ+推奨案。intent の `## 未確定事項` は全件論点化。what(達成すること・受け入れ基準)は intent で合意済みとして立てない。本文の規律:「不明点を agenda から落とさない」 |
-| `writing-design-docs` | brainstorming(設計部) | intent + discussion.md + 持続層(意図的な制約)を入力に設計書を執筆。YAGNI、既存パターン踏襲、変更対象ファイルの明示、**影響を受ける機能単位(仕様のディレクトリの ID)の列挙**(新しい画面は決定 81 の名前の候補を書く)、代替案の検討記録 |
-| `writing-test-specs` | (独自) | 仕様のディレクトリの同定・命名規則(§4)、`<testsDir>/<ID>/` の spec.md → cases.md の新規作成・**更新と再生成**の手順。実装詳細ではなく振る舞いをテストする。期待結果は受け入れ基準から導出する。新しい画面の名前の候補を出す(決定 81)。テストコードには触れない(test-code フェーズの `scripting-tests` が書く)。軽量な run では design.md の代わりに intent の `## 受け入れ基準` と持続層を入力にする。本文の規律:「書き込みは `<testsDir>/<ID>/` の spec.md と cases.md だけ」「テストコードに触れない」「Bash を使わない」 |
+| `preparing-design-agendas` | (独自) | intent・既存コードから、ユーザーと合意すべき how(実現方法)の論点を抽出し agenda.md に構造化する。選択肢 2 つ以上+トレードオフ+推奨案。intent の `## 未確定事項` は全件論点化。失敗したときの振る舞いは、利用者に見える選択が分かれるものだけを論点にする。新しい画面が見込めるときは、その名前も論点にする(決定 81)。what(達成すること・受け入れ基準)は intent で合意済みとして立てない。本文の規律:「不明点を agenda から落とさない」 |
+| `writing-design-docs` | brainstorming(設計部) | intent + discussion.md + 持続層(意図的な制約)を入力に設計書を執筆。YAGNI、既存パターン踏襲、変更対象ファイルの明示、**影響を受ける機能単位(仕様のディレクトリの ID)の列挙**(新しい画面の名前は決定 81 に従って決める)、機能単位ごとの失敗したときの振る舞い、代替案の検討記録 |
+| `writing-test-specs` | (独自) | 仕様のディレクトリの同定・命名規則(§4)、`<testsDir>/<ID>/` の spec.md → cases.md の新規作成・**更新と再生成**の手順。実装詳細ではなく振る舞いをテストする。期待結果は受け入れ基準か設計書に書いた振る舞いから導出する。新しい画面の名前の決め方を定める(決定 81)。テストコードには触れない(test-code フェーズの `scripting-tests` が書く)。軽量な run では design.md の代わりに intent の `## 受け入れ基準`・`## 実装方針` と持続層を入力にする。本文の規律:「書き込みは `<testsDir>/<ID>/` の spec.md と cases.md だけ」「テストコードに触れない」「Bash を使わない」 |
 | `writing-dev-plans` | writing-plans | 設計書を工程分解した開発手順書。各ステップに「触るファイル・前提ステップ・内容・**通すテスト(仕様のディレクトリの ID)**・完了条件・検証コマンド・**ドメインタグ(frontend/backend/data)**」を書き、文書の先頭に `## 環境準備`(worktree での依存インストール)と `## 生成物`(ビルド生成物を方式 a/b のどちらで扱うか)を置く。オーケストレーターはこの手順書を `codiel-state waves` で wave に分割する。軽量な run では design.md の代わりに intent の `## 実装方針` と持続層を入力にする |
 | `implementing` | executing-plans + test-driven-development | dev-plan の対象ステップの「通すテスト」(ユニットと E2E の両方。決定 80)を通す実装。依存の無いステップは worktree で並列に進み、環境の失敗は理由と出力の抜粋を報告に挙げ、報告は最終の返答で返す(`report.md` はオーケストレーターが書く)。手順逸脱の禁止。手順 4-5 の範囲の整理は行い(§4)、その範囲の外の「ついでのリファクタ」は禁止。3 ドメインの実装に共通の規律 + ドメイン別の注意事項と infra の観点(`skills/implementing/references/` に記載)。観点ファイルは、オーケストレーターが変更の中身から選んで契約に書く |
 | `scripting-tests` | (独自) | test-code フェーズで、`cases.md` から実装より先にテストコード(ユニットと E2E)を書いて実行し、失敗すること(Red)を確かめる規約。既存のテストファイルに書くときは、新しいケースの前に準備コードとヘルパーを整理し、別のコミットにする(§4)。置いたパスを `spec.md` の `tests` に記録する。期待結果が変わらず通ってしまったケースは「cases.md の誤り」として報告し、cases.md 自体は書き換えない。本文の規律:「Red を消すための実装の先取り・期待値の緩和の禁止」「`cases.md`・`spec.md` の本文・プロダクトコードを変更しない」 |
-| `running-regression-tests` | verification-before-completion | 記録された全テスト(`<testsDir>/**/spec.md` の `tests`)とプロジェクトの test コマンドの回帰を確認し、判定(green/red/broken)を出す規約(§5)。テストを書く手順は持たない。NG の修正・broken の人への確認はオーケストレーターが担う。`/codiel:test` の単独実行にも使う。本文の規律:「出力を見ずに合格を主張しない」「broken と NG を混同しない」「単独実行では修正の単位を始めない」 |
-| `fixing-failures` | systematic-debugging | test-loop の NG 修正、fix-loop のレビュー所見修正を担う。根本原因特定→最小修正。**テストコード・`spec.md`・`cases.md` を触る修正の禁止**(所見がテストに向くときは `set-test-edit` の間だけ解除される)。「テストの方が間違っている」と思ったら、修正せずに報告する(`implementing` の `references/fix-mode.md`) |
+| `running-regression-tests` | verification-before-completion | 記録された全テスト(`<testsDir>/**/spec.md` の `tests`)とプロジェクトの test コマンドの回帰を確認し、判定(green/red/broken)を出す規約(§5)。テストを書く手順は持たない。NG と broken の修正はオーケストレーターが担う。`/codiel:test` の単独実行にも使う。本文の規律:「出力を見ずに合格を主張しない」「broken と NG を混同しない」「単独実行では修正の単位を始めない」 |
+| `fixing-failures` | systematic-debugging | test-loop の NG 修正、implement と fix-loop のレビュー所見修正を担う。根本原因特定→最小修正。**テストコード・`spec.md`・`cases.md` を触る修正の禁止**(所見がテストに向くときは `set-test-edit` の間だけ解除される)。「テストの方が間違っている」と思ったら、修正せずに報告する(`implementing` の `references/fix-mode.md`) |
 | `reviewing-diffs` | requesting-code-review | design.md・テスト仕様書・intent の原文(`## ASIS`/`## TOBE`)と `## 受け入れ基準` を基準に diff をレビュー。severity 定義(critical/high/medium/low、原文の要望の未達・持続層の制約違反・この diff が起こした誤動作と回帰は high)、PR か課題への投稿(`vcs` が none なら投稿しない)。観点ごとのレビューに共通のプロセス(観点別の焦点は `skills/reviewing-diffs/references/` に記載)。軽量な run では design.md の代わりに intent と dev-plan.md を入力にする |
-| `fixing-review-findings` | receiving-code-review | 指摘の技術的検証→妥当なら修正、不当なら根拠を添えて反論コメント。盲目的追従の禁止。対象は全所見(重大度によらず)で、所見ごとに採否を決め、採用した所見を直し、不採用にした critical / high は反論を記録する。不採用にした medium / low は triage へ持ち越す |
-| `syncing-intents` | (独自) | intent-sync フェーズの運転規約。承認済みの受け入れ基準の変更と、途中でユーザーが追記した原文を、人の確認つきで派生文のセクションへ反映する。持続層(`docs/intents/domains/`)と設計資料(`docs/intents/design/`。`basicDesignDir` の下に成果物があればそちら)の更新。本文の規律:「原文のセクションは書き換えない」「intent の `status` を `done` にしない(finalize だけが付ける)」 |
-| `filing-followup-issues` | (独自) | triage フェーズの運転規約。medium / low 指摘の一覧提示の形式、所見 1 件を 1 問にした起票の確認(「起票する」「見送る」)と、まとめ方の確認。`ticket` が none 以外: Issue 本文の書式(指摘内容・severity・関連ファイル・元 PR へのリンク・ラベル付け)、既存 Issue との重複確認、**ISSUE_TEMPLATE の活用**(`ticket-<ticket>.md` の「テンプレートを探す」で探し、指摘の種類に最も合うテンプレートを選択、テンプレートがない場合のみ既定書式で起票)。none: `status: proposed` の intent 草案として `docs/intents/` に書く。本文の規律:「ユーザーの指示なしに起票しない」 |
+| `fixing-review-findings` | receiving-code-review | 指摘の技術的検証→妥当なら修正、不当なら根拠を添えて反論コメント。盲目的追従の禁止。review フェーズの所見は重大度によらず直し、再レビューの所見は critical / high を直す。所見ごとに採否を記録し、不採用にした critical / high は反論を記録する。不採用にした medium / low は triage へ持ち越す |
+| `syncing-intents` | (独自) | intent-sync フェーズの運転規約。承認済みの受け入れ基準の変更と、途中でユーザーが追記した原文を、人かアドバイザーの確認つきで派生文のセクションへ反映する。持続層(`docs/intents/domains/`)と設計資料(`docs/intents/design/`。`basicDesignDir` の下に成果物があればそちら)の更新。本文の規律:「原文のセクションは書き換えない」「intent の `status` を `done` にしない(finalize だけが付ける)」 |
+| `filing-followup-issues` | (独自) | triage フェーズの運転規約。medium / low 指摘の起票の基準(後で直す価値があるか)と、見送りの記録。起票・集約・見送りは人に聞かない。`ticket` が none 以外: Issue 本文の書式(intent 草案の形。所見の内容・severity・根拠・対象ファイル・元 PR へのリンク)とラベル付け、既存 Issue との重複確認、**ISSUE_TEMPLATE の活用**(`ticket-<ticket>.md` の「テンプレートを探す」で探し、指摘の種類に最も合うテンプレートを選択、テンプレートがない場合のみ既定書式で起票)。none: `status: proposed` の intent 草案として `docs/intents/` に書く。本文の規律:「起票か見送りかは、人に聞かずに決める」 |
 
 ### スキル本文に置かない根拠(退避)
 
@@ -762,13 +829,13 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
 - `preparing-design-agendas`(論点の数): ユーザーの手間を理由に論点の数を絞らない。議論のテンポは `facilitating-design-discussions` の「残りの論点をすべて推奨案で進める」が調整する。
 - `preparing-design-agendas`(合意済みとして継承): 継承の一覧は体験を良くするためのものである。合意した事項は intent 文書の本文に残るので、継承が働かなくても discuss は成り立つ。
 - `implementing`(コミット件名): 件名の末尾の `(<slug>)` は、`orchestrating-runs` が run の diff を辿るときの識別子になる。
-- `filing-followup-issues`(起票済みの除外): `→ フォローアップ: #N` の付いた所見を先に除くのは、triage の途中で再開したときに二重に提示・起票しないための一次防壁である。`gh issue list --search` はキーワードの一致に頼るので、これだけでは防げない(コミット 22eab352)。
-- `filing-followup-issues`(`ticket` が none の run の草案): 草案の `## ASIS`・`## TOBE` に `<!-- codiel:unrecorded -->` だけを置くのは、AI が生成したレビューの所見をユーザーの原文として扱わないためである。この草案で run を始めると、足りないセクションとして聞き取りで埋める。
+- `filing-followup-issues`(起票済みの除外): `→ フォローアップ: #N` の付いた所見を先に除くのは、triage の途中で再開したときに二重に起票しないための一次防壁である。`gh issue list --search` はキーワードの一致に頼るので、これだけでは防げない(コミット 22eab352)。
+- `filing-followup-issues`(intent 草案。起票する Issue の本文と `ticket` が none の run の文書): 草案の `## ASIS`・`## TOBE` に `<!-- codiel:unrecorded -->` だけを置くのは、AI が生成したレビューの所見をユーザーの原文として扱わないためである。起票した Issue を入口に run を始めると、派生文のセクションを初稿として引き継ぎ、原文は聞き取りで埋める。起票した Issue には識別マーカーも付くので、`intent-format.md` の表は両方のマーカーを持つ本文を、本文全体が派生の扱いから分けている。
 - `syncing-intents`(領域を外したとき): `resume` の後に `domains` から外れた領域の失敗の記録を消しても、手元の記録にはまだ `写し先` の行が付いていないので、後の run が写し直せる。
 - `syncing-intents`(`steps/intent-sync/report.md`): 領域ごとの行を1回の追記で書き、`取り込み:` を末尾に置くのは、途中で止まったときに `取り込み:` の有無だけで全行が揃っているかを判定できるようにするためである。
 - `reviewing-diffs`(application 観点の「スキーマとデータ」。1.2 までは data 観点): 不可逆な操作は、観点ファイルが、design.md に根拠と既存データの移行・切り戻しの手順があるかを確かめる。
 - `orchestrating-runs`(active な run の数): 同時に active にできる run を1つに限るのは、hooks の `findActiveRun` が active な run は1つだけという前提で動くためである。
-- `orchestrating-runs`(`skip-phase`): `codiel-state` の `SKIPPABLE` は `discuss`・`design`・`fix-loop` の3フェーズだけを持ち、`discuss` と `design` の `skip-phase` は `state.scale` が `light` のときだけ成功する。
+- `orchestrating-runs`(`skip-phase`): `codiel-state` の `SKIPPABLE` は `discuss`・`design`・`test-spec`・`test-code`・`fix-loop` の5フェーズだけを持ち、`discuss` と `design` の `skip-phase` は `state.scale` が `light` のときだけ成功する。
 - `orchestrating-runs`(`stop` の後片付けの順): `waits` が空になってから worktree を削除するのは、委譲が止まる前に、書き込み中の worktree を消さないためである。
 - `orchestrating-runs`(待ちの消し忘れ): 待ちの記録が残っている間は `stop-guard` が停止を止めないので、消し忘れた待ちがあると、未完了のままの停止を検出できなくなる。
 - `orchestrating-runs`(`codiel-state` の並列呼び出し): `codiel-state` を並列の Bash で呼ばないのは、state の読み書きにファイルロックが無く、並列に呼ぶと更新が失われるためである。
@@ -778,6 +845,7 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
 - `orchestrating-runs`(`references/failure-records.md`、`- 写し先:` の追加): 領域ファイルのコミットが完了してから `- 写し先:` を追加するのは、再開で領域ファイルの変更が失われ得る間に、取り込み済みと記録しないためである。
 - `orchestrating-runs`(`references/resume.md`、古い run の判定): `phases` に `test-code` を持たない state は M4 より前に作られた run である。`state.status` が `awaiting_human` なのに `awaiting_human` のフェーズが0件の run は、旧バージョンが修正回数の上限で止めた run である。
 - `orchestrating-runs`(`references/phase-finalize.md`、結果レポートの組み立て順): `codiel-state finalize` を呼ぶ前に結果レポートを組み立てるのは、`finalize` の直後に compaction が起きても、レポートの出力だけで終えられるようにするためである。
+- `orchestrating-runs`(`references/phase-finalize.md`、開いていない PR): push も新しい PR の作成もしないのは、どちらも取り消しにくく、PR を閉じたのは人の判断だからである。マージ済みの PR のブランチへの push は PR に届かず、finalize では PR の作成を hook が拒む。
 - `orchestrating-runs`(`references/outcome-sync.md`、`codiel-state get --active`): `codiel-state get --active` は、codiel 0.x(`state.version === 1`)の run については `awaiting_outcome` のものだけを返す。
 - `capturing-intent`(現状調査の委譲): 現状調査を委譲するときに `CLAUDE.md` などの解決済みの絶対パスを渡すのは、コンテキスト注入が委譲先に継承されないためである。
 - `capturing-intent`(`references/intent-only.md`): 退避切り替えで `git restore --source=HEAD --staged --worktree` を使うのは、止まった run の intent が run ブランチで追跡対象になっており、index まで戻さないと `git switch` が拒否されるためである。書き戻した後に `git add` するのは、ベースブランチで未追跡のままだとパス指定のコミットの対象にならないためである。
@@ -792,7 +860,7 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
 - 条項を削る前に、本文の手順に同じ内容があるかを 1 条項ずつ確かめた。本文に無い条項だけを、その操作をする手順の中へ条件付きの 1 文として移した。意味は変えていない。
 - 直前の設計書 `2026-10-01-codiel-run-speedup-design.md` §5.4 が定めた、オーケストレーターが自分で書かない物(コード・spec.md / cases.md・レビューの所見)の規律は、`orchestrating-runs` の本文に残している。置き場を HARD-GATE から手順へ移しただけで、中身は同じである。
 - 合理化への反論の表(Red Flags)は、反論が手順の条件と重なるので持たない。規律が弱まっていないかは、改修後の run の transcript で、オーケストレーターがコードや spec を自分で書いていないかを見て確かめる。
-- `filing-followup-issues` の HARD-GATE が引いていた出典は、本書の §8 の PreToolUse(Bash)の行(`gh issue create` は triage か adjust でなければ deny)と、§2 の [triage](不採用にした medium / low を一覧化して提示し、所見 1 件を 1 問にして起票するかを聞く)に書いてある。
+- `filing-followup-issues` の HARD-GATE が引いていた出典は、本書の §2 の [triage] に書いてある。
 
 ## 7. Agents(同梱しない。作業の単位と契約だけを書く)
 
@@ -826,14 +894,14 @@ codiel の指示層は特定の MCP サーバーやツールを名指しせず�
 書き込みの範囲、完了の条件、返し方である。
 委譲するときは契約を依頼文にし、自分で作業するときは契約を自分への作業指示として使う。
 作業者は報告の 1 行目に `result: done`・`result: undecided`・`result: declined` のどれかを書く。
-委譲先が `undecided` か `declined` で返したら、契約の不備なら契約を直してやり直し、それ以外は同じフェーズの
-待ちがすべて消えてから人に聞く(「判断を示して続ける」「委譲先を変えて続ける」「中止」)。
+委譲先が `undecided` か `declined` で返したら、契約の不備なら契約を直してやり直し、それ以外は
+アドバイザーに相談する。「記録に無いので人に回す」と返ったら、同じフェーズの待ちがすべて消えてから人に聞く(「判断を示して続ける」「委譲先を変えて続ける」「中止」)。
 実装・テストのドメイン別注意事項は
 `skills/implementing/references/{frontend,data,infra}.md` に置く(backend は行動を変える規律が無いので 2026-12-08 に外した)。`infra` は、IaC・
 Kubernetes のマニフェスト・Dockerfile・CI の定義など、インフラをコードで管理する変更に当てる。
 レビューの観点別の焦点は
-`skills/reviewing-diffs/references/{application,doc,security,generic}.md` に置く。1.3 で frontend・backend・data・infra の4観点を
-application にまとめた(Story #363)。
+`skills/reviewing-diffs/references/{application,doc,security,generic,maintainability}.md` に置く。1.3 で frontend・backend・data・infra の4観点を
+application にまとめた(Story #363)。`maintainability` は implement の後のレビューで使う観点で、review フェーズが選ぶ観点には含めない。
 
 | 単位の種類 | 主な作業 | 担保する境界 |
 |---|---|---|
@@ -862,10 +930,10 @@ hooks が見るのは「行動」(ツールの呼び出しとコマンド)だけ
 
 | フック | 対象 | 内容 |
 |---|---|---|
-| PreToolUse | Bash(`gh pr create`, `git push` 等の投稿系コマンド) | state.json を参照し、`gh pr create` は「pr フェーズかつ test-loop が passed」、`git push` は「pr・fix-loop・triage・finalize のフェーズかつ test-loop が passed」でなければ **deny**。passed は、`pass-gate` を通った状態を指す。テストの結果そのものと implement の passed は検査せず、フェーズの順序が test-loop の前に implement の合格を保証する。ほかの投稿系コマンドは、後述の `gh issue create` のフェーズの検査を除き、次のマーカーだけを検査する。保護ブランチ(main 等)への push は常に deny。`gh issue create`・`gh pr create`・`gh pr comment`・`gh issue comment`・`gh pr edit`・`gh issue edit`・`gh pr review`・`gh api` の本文を持つ呼び出しに、本文へ `<!-- codiel:generated -->` マーカーを含むことを求める(active run が無ければ通す)。`--fill` 系・`-T`/`--template`・`--web`/`-w` を持つ呼び出しは、本文が検査できないため deny。`gh issue create` はアクティブ run の現在フェーズが **triage でなく、adjust の間(state が `adjust` を持つ間)でもなければ deny**(ユーザーの指示なき起票の防止)。adjust の間は、`gh pr create` と `git push` を、割り込みでもステージとしての adjust でも deny する(adjust で入れたコミットを `adjust-end` の検査の前に PR へ出さないため)。adjust の途中で止めた run があるときも、`reopen` で戻るまで、どの run の `git push` と PR の作成も deny する。追補(1.1): run 中の `gh pr create` は、フェーズとマーカーの検査の後で、`--label`・`-l` の値(繰り返しとカンマ区切り)に `codiel` が無ければ **deny**。`gh pr edit` と `gh issue create` にはラベルを求めない。`gh api` などで PR を作る経路はラベルを付けられないので、run 中は deny する(追補(#435))。追補(決定 96・99): push の拒否の理由文は「push は pr・fix-loop・triage・finalize のフェーズで、test-loop の合格の後にだけ実行できます(現在: <フェーズ>)」の形にし、`gh api` の本文に `@` で始まる `-f` の値があるときは、マーカー欠落の理由文に「`-f` は値をそのまま送る。ファイルの中身を本文にするには `-F body=@<パス>` を使う」旨を添える(deny の判定は変えない)。追補(#435): `gh api` と `curl` による PR の作成(`pulls` への POST・GraphQL の `createPullRequest`)と、コミットを運ぶ書き込み(`contents/` への PUT・DELETE、`git/refs` への POST・`git/refs/<ref>` への PATCH、`merges`・`merge-upstream`・`branches/<b>/rename`・`pulls/N/update-branch`、GraphQL の `createCommitOnBranch`・`createRef`・`updateRef`・`updateRefs`・`mergeBranch`・`updatePullRequestBranch`)も、それぞれ `gh pr create` と `git push` と同じに判定する。ref の削除と PR のマージは push とみなさない。GraphQL の中身を読めない送信は両方とみなす。run 中のこの経路の PR の作成はラベルを付けられないので deny する。git の alias(cwd と、`cd`・`-C` で指したディレクトリの設定から読む。同じコマンドで alias を定義するときは、設定に無いので未知のサブコマンドを push とみなす)・変数と置換のサブコマンド・コマンドの位置と `xargs`・`find -exec` の後ろの `git-push`・`env -S` の値・`git submodule foreach` の値と `git rebase` の `-x`・`--exec` の値・受け手がシェルの heredoc と here-string の本文と `-c` の値(`-ce` の束・`-c -e`・su・runuser・fish・pwsh を含む)・`send-pack`・`subtree push`・hub・gh の alias・インタプリタの `-c`・`-e` の値の中の push と PR の作成も同じに扱う。`gh pr new`・`gh issue new` は `create` の別名として読み、`create` と同じに判定する(#594)。フェーズの判定に使う push は、字句解析で読んだコマンドの起動だけを数え、引用符・引数・heredoc の本文の中の `git push` は読まない。force push と保護ブランチへの push は、行の走査でも読むので、引用符の中でも deny する。1 つのコマンドに本文付きの投稿が複数あるときも、コマンドのどこかにマーカーがあれば通す(#594)。run は cwd のほかに `cd` と `-C` で指したプロジェクトでも探し、見つかった active な run をすべて照らす |
-| PreToolUse | Bash(危険コマンド) | `rm -rf`(取り消しにくい場所。コマンドの位置と前置き・`eval`・`xargs`・`find -exec` の後ろの `rm` で、再帰と強制のオプションが揃っているとき、`/`・`~`・`$HOME` で始まる引数だけを判定する。相対パスと、ほかの変数・コマンド置換で始まる引数は判定しない。変数・コマンド置換・グロブ・`{}` を含む区切りがあれば、その手前までを消す対象とし、`..` と symlink を解決して判定する。止めるのは、`/`・ホームかその祖先、ほかのユーザーのホーム、システムの最上位のディレクトリ(`/etc`・`/usr` など)・`/tmp`・ドライブのルートそのものと、cwd や `cd` の行き先の作業ツリーとその主の作業ツリーのルートかその祖先、`.git`・`.claude/worktrees`・`.codiel/worktrees` かその中か祖先(cwd の worktree の中は除く)だけで、それ以外の場所は通す。`find -exec` は始点を判定し、絞り込みが無ければ始点そのものを消すものとして扱う。#594・#651)、`curl \| sh`、`git push --force` 等を deny。見るのは実行コマンドそのものである。追補(決定 96): state.json へのシェル経由の書き込みも deny する。対象は、クォートの外のリダイレクトの行き先と、同じコマンドの区切りの中の `tee`・`sed -i` の引数が state.json のパスのとき。コミットの trailer の `>` から後ろのコマンドのパスへ誤って当たらないよう、判定を区切りの中に限る。run が active・awaiting_human の間は、`.codiel/config.json` へのシェル経由の書き込み(リダイレクト・`tee`・`sed -i`・`cp`・`mv`・`rm`・`dd`・`install`)も deny する。`testsDir` と `runsDir` を書き換えて、テストの保護と run の文書の確認を外すのを防ぐためである。run が無いときと、run が終わった後の書き込みは通す |
-| PreToolUse | Edit / Write(`.codiel/runs/**/state.json`・`.codiel/config.json`) | **deny**。state.json とサブの `archive/*.json` は、state 遷移を `codiel-state` スクリプト経由のみにするため(§3)。`.codiel/config.json` は、run が active・awaiting_human の間、`testsDir` と `runsDir` を書き換えてテストの保護と run の文書の確認を外すのを防ぐため。run が無いときと、run が終わった後の書き込みは通す。Bash からの書き込みの判定は Bash の行に書く |
-| PreToolUse | Edit / Write(フェーズ別書き込み制御) | アクティブ run の現在フェーズを参照し、フェーズと不整合な書き込みを **ask**(人間に確認)。例: intent-sync 中の `.codiel/`・`docs/`・`<testsDir>/`・`<runsDir>/` の外への書き込み(test-loop の後なので、test-loop を経ないコードを PR へ出さない。#578 で phase が null と intent〜dev-plan の間は止めないことにした)、コードフェーズ(workflow/**test-code**/implement/test-loop/fix-loop)のうち implement・test-loop・fix-loop 中の `<testsDir>/**` の spec.md / cases.md(期待値)と、`spec.md` の `tests` に記録されたテストコードへの書き込み(test-spec と test-code は通す。fix-loop は `set-test-edit` を立てている間だけ通す。§4)。deny にしない(ask)のは、正当な例外書き込みでの誤爆に備えるため。worktree(`.codiel/worktrees/<slug>/<名前>`)の中への書き込みは、そのメインの作業ツリーと worktree のルートを基準に同じ規則を当てる。ドメイン単位の制御は置かない。hooks はツール呼び出しの発行元エージェントを識別できず、担当が自分の範囲の外を書いても変更は git で戻せて後の test-loop と review を通るので、担当範囲は契約と作業者自身の規律で守る(#585。§18)。追補(決定 106。K12 で退避先 `unrecorded-gotchas.md` の免除を外した): 判定の順序は state.json の deny → `.codiel/config.json` の deny(run が active・awaiting_human の間)→ active run → `state.intent`(どのフェーズでも通す)→ config.json を 1 回読む(不正なら「読めない」として扱う)→ `docs/intents/**`(`design/**` は intent-sync だけで通し、finalize の例外を付けない。`domains/**` は intent-sync のほか、triage が passed で finalize が未完了の間も通す。失敗の記録の写しのため)→ phase が null と intent〜dev-plan(すべて通す。#578)→ intent-sync(`.codiel/`・`docs/`・`<testsDir>/`・`<runsDir>/` を通す)→ コード系フェーズ(テストの保護 → `<runsDir>/` の下への書き込みは実行モードによらず ask)→ pr・review・triage・finalize(`.codiel/` の外は ask。変更なし)。config.json が不正なときは、コード系フェーズの書き込みに ask を返し、intent-sync の `<testsDir>/`・`<runsDir>/` の免除を外す。理由文は「run の文書(<パス>)は文書フェーズで書きます(<フェーズ> 中の変更は想定外)」と、「.codiel/config.json が不正なため、<フェーズ> 中の書き込みが run の文書(runsDir)に当たるか判定できません(<理由>)」である。#580 で、確認と拒否の理由文の末尾に、エージェントが次に取れる手を足した(`docs/guard-write-policy.md` の「#580 で直す理由の文」)。答える人がいない実行では確認が拒否になり、エージェントは理由文だけを見て次の手を選ぶためである |
+| PreToolUse | Bash(`gh pr create`, `git push` 等の投稿系コマンド) | state.json を参照し、`gh pr create` は「pr フェーズかつ test-loop が passed」、`git push` は「pr・fix-loop・triage・finalize のフェーズかつ test-loop が passed」でなければ **deny**。passed は、`pass-gate` を通った状態を指す。テストの結果そのものと implement の passed は検査せず、フェーズの順序が test-loop の前に implement の合格を保証する。ほかの投稿系コマンドは、次のマーカーだけを検査する。保護ブランチ(main 等)への push は常に deny。`gh issue create`・`gh pr create`・`gh pr comment`・`gh issue comment`・`gh pr edit`・`gh issue edit`・`gh pr review`・`gh api` の本文を持つ呼び出しに、本文へ `<!-- codiel:generated -->` マーカーを含むことを求める(active run が無ければ通す)。`--fill` 系・`-T`/`--template`・`--web`/`-w` を持つ呼び出しは、本文が検査できないため deny。`gh issue create` は、フェーズを理由に拒まない。adjust の間は、`gh pr create` と `git push` を、割り込みでもステージとしての adjust でも deny する(adjust で入れたコミットを `adjust-end` の検査の前に PR へ出さないため)。adjust の途中で止めた run があるときも、`reopen` で戻るまで、どの run の `git push` と PR の作成も deny する。追補(1.1): run 中の `gh pr create` は、フェーズとマーカーの検査の後で、`--label`・`-l` の値(繰り返しとカンマ区切り)に `codiel` が無ければ **deny**。`gh pr edit` と `gh issue create` にはラベルを求めない。`gh api` などで PR を作る経路はラベルを付けられないので、run 中は deny する(追補(#435))。追補(決定 96・99): push の拒否の理由文は「push は pr・fix-loop・triage・finalize のフェーズで、test-loop の合格の後にだけ実行できます(現在: <フェーズ>)」の形にし、`gh api` の本文に `@` で始まる `-f` の値があるときは、マーカー欠落の理由文に「`-f` は値をそのまま送る。ファイルの中身を本文にするには `-F body=@<パス>` を使う」旨を添える(deny の判定は変えない)。追補(#435): `gh api` と `curl` による PR の作成(`pulls` への POST・GraphQL の `createPullRequest`)と、コミットを運ぶ書き込み(`contents/` への PUT・DELETE、`git/refs` への POST・`git/refs/<ref>` への PATCH、`merges`・`merge-upstream`・`branches/<b>/rename`・`pulls/N/update-branch`、GraphQL の `createCommitOnBranch`・`createRef`・`updateRef`・`updateRefs`・`mergeBranch`・`updatePullRequestBranch`)も、それぞれ `gh pr create` と `git push` と同じに判定する。ref の削除と PR のマージは push とみなさない。GraphQL の中身を読めない送信は両方とみなす。run 中のこの経路の PR の作成はラベルを付けられないので deny する。git の alias(cwd と、`cd`・`-C` で指したディレクトリの設定から読む。同じコマンドで alias を定義するときは、設定に無いので未知のサブコマンドを push とみなす)・変数と置換のサブコマンド・コマンドの位置と `xargs`・`find -exec` の後ろの `git-push`・`env -S` の値・`git submodule foreach` の値と `git rebase` の `-x`・`--exec` の値・受け手がシェルの heredoc と here-string の本文と `-c` の値(`-ce` の束・`-c -e`・su・runuser・fish・pwsh を含む)・`send-pack`・`subtree push`・hub・gh の alias・インタプリタの `-c`・`-e` の値の中の push と PR の作成も同じに扱う。`gh pr new`・`gh issue new` は `create` の別名として読み、`create` と同じに判定する(#594)。フェーズの判定に使う push は、字句解析で読んだコマンドの起動だけを数え、引用符・引数・heredoc の本文の中の `git push` は読まない。force push と保護ブランチへの push は、行の走査でも読むので、引用符の中でも deny する。1 つのコマンドに本文付きの投稿が複数あるときも、コマンドのどこかにマーカーがあれば通す(#594)。run は cwd のほかに `cd` と `-C` で指したプロジェクトでも探し、見つかった active な run をすべて照らす |
+| PreToolUse | Bash(危険コマンド) | `rm -rf`(取り消しにくい場所。コマンドの位置と前置き・`eval`・`xargs`・`find -exec` の後ろの `rm` で、再帰と強制のオプションが揃っているとき、`/`・`~`・`$HOME` で始まる引数だけを判定する。相対パスと、ほかの変数・コマンド置換で始まる引数は判定しない。変数・コマンド置換・グロブ・`{}` を含む区切りがあれば、その手前までを消す対象とし、`..` と symlink を解決して判定する。止めるのは、`/`・ホームかその祖先、ほかのユーザーのホーム、システムの最上位のディレクトリ(`/etc`・`/usr` など)・`/tmp`・ドライブのルートそのものと、cwd や `cd` の行き先の作業ツリーとその主の作業ツリーのルートかその祖先、`.git`・`.claude/worktrees`・`.codiel/worktrees` かその中か祖先(cwd の worktree の中は除く)だけで、それ以外の場所は通す。`find -exec` は始点を判定し、絞り込みが無ければ始点そのものを消すものとして扱う。#594・#651)、`curl \| sh`、`git push --force` 等を deny。見るのは実行コマンドそのものである。追補(決定 96): state.json へのシェル経由の書き込みも deny する。対象は、クォートの外のリダイレクトの行き先と、同じコマンドの区切りの中の `tee`・`sed -i` の引数が state.json のパスのとき。コミットの trailer の `>` から後ろのコマンドのパスへ誤って当たらないよう、判定を区切りの中に限る。run が active・awaiting_human の間は、`.codiel/config.json` へのシェル経由の書き込み(リダイレクト・`tee`・`sed -i`・`cp`・`mv`・`rm`・`dd`・`install`)も deny する。`testsDir` と `runsDir` を書き換えて、テストの保護を外すのを防ぐためである。run が無いときと、run が終わった後の書き込みは通す |
+| PreToolUse | Edit / Write(`.codiel/runs/**/state.json`・`.codiel/config.json`) | **deny**。state.json とサブの `archive/*.json` は、state 遷移を `codiel-state` スクリプト経由のみにするため(§3)。`.codiel/config.json` は、run が active・awaiting_human の間、`testsDir` と `runsDir` を書き換えてテストの保護を外すのを防ぐため。run が無いときと、run が終わった後の書き込みは通す。Bash からの書き込みの判定は Bash の行に書く |
+| PreToolUse | Edit / Write(フェーズ別書き込み制御) | アクティブ run の現在フェーズを参照し、テストの保護に当たる書き込みを **deny** する。ほかの書き込みは git で戻せるので通す。テストの保護は、workflow・implement・test-loop・intent-sync・pr・review・fix-loop・triage・finalize で、`<testsDir>/**` の spec.md / cases.md(期待値)と、`spec.md` の `tests` に記録されたテストコードに当てる(test-spec と test-code は通す。test-loop と fix-loop は `set-test-edit` を立てている間だけ通す。§4)。worktree(`.codiel/worktrees/<slug>/<名前>`)の中への書き込みは、そのメインの作業ツリーと worktree のルートを基準に同じ規則を当てる。ドメイン単位の制御は置かない(§18)。判定の順序は state.json の deny → `.codiel/config.json` の deny(run が active・awaiting_human の間)→ active run → サブの state(読めないか形が欠けていれば deny)→ `docs/intents/**`(通す)→ phase が null と intent〜dev-plan(通す)→ 先に通す範囲(intent-sync は `.codiel/`・`docs/`・`<testsDir>/`・`<runsDir>/`、pr・review・triage・finalize は `.codiel/`)→ テストの保護(config.json が不正なら deny)→ 通す。内部エラーも deny する。deny の理由の文には、何が起きたか・原因・次の行動を書く。分岐ごとの行き先と理由は `guard-write-policy.md` にある |
 | Stop | メインセッション | アクティブ run が `completed` / `stopped` / `awaiting_human` / `awaiting_outcome` 以外の状態で停止しようとしたら block し「run が未完了。継続するか、明示的に中止せよ」と通知(尻切れ完了宣言の防止)。委譲は常にバックグラウンドで動くので、待ちが 1 件以上記録されている間は止めずに通す。待ちが無く `in_progress` のときは、委譲の完了を待つなら `codiel-state wait-add` で待ちを記録してから停止するよう案内する(設計書 2026-10-01-codiel-run-speedup-design.md §10.2) |
 
 投稿の本文のマーカーは、スキルの規律で付け、hook で強制する。付け忘れた投稿は deny され、付けて投稿し直す。run が active なセッションの本文は、人のアカウントから投稿されても AI が生成した文として扱い、読む側は原文から除ける。intent の承認時の任意の起票は run の作成前なので hook は掛からないが、規律でマーカーを付ける。
@@ -938,7 +1006,7 @@ K12 は 2026-10-02 のユーザー決定で、正本は設計書 `harness-docs/d
 残したのは次の 2 つだけである。
 
 1. §0 のドメインマップの抽出。`mapped` / `unscoped` の判定と、担当範囲の割り当てに使う。抽出のために ARCHITECTURE のパスを解決する手順は、この目的に限って残す。`knowledgeTarget` の判定では ARCHITECTURE の有無と docRoot の `metatron.config.json` の有無(`projectDocs.metatronConfig`)だけを使い、ARCHITECTURE の中身は読まない。
-2. review の単位に ARCHITECTURE のパスを渡すこと。`reviewing-diffs/references/doc.md` の観点が、ARCHITECTURE と実装の乖離を見るためである。作業の契約の「前提」の ARCHITECTURE の行は、review と再レビューの単位のときだけ書く。
+2. review の単位に ARCHITECTURE のパスを渡すこと。`reviewing-diffs/references/doc.md` の観点が、ARCHITECTURE と実装の乖離を見るためである。作業の契約の「前提」の ARCHITECTURE の行は、レビューの単位(implement・review・再レビュー)のときだけ書く。
 
 外した規則は、各フェーズの入力列の ARCHITECTURE・GOTCHAS、`implementing`・`writing-design-docs`・`preparing-design-agendas`・`writing-dev-plans`・`capturing-intent` の読む規則、finalize の乖離の一覧化、`references/failures.md` とそれを指す参照(ゲートの STOP(1.4 で廃止した。§18)・誤検知の退避・incident・fix-loop の設計漏れ)である。
 
@@ -954,11 +1022,10 @@ K12 の直後の codiel は、run の中で起きた失敗を何も残さなか�
 - 有効・無効の切り替えは持たない。2026-10-08 から 2026-11-19 までは、metatron と同じ環境変数で切り替えていた。
 - 条件は、incident と、review で見つかった設計の漏れの 2 つである。
 - 持続層へ写すのは intent-sync と finalize の 2 時点である。コード系フェーズの中では、pass-gate から次のフェーズの
-  `start-phase` までコミットできず、guard-write も持続層への書き込みを ask にする。そこで、どの条件でもまず
+  `start-phase` までコミットできない。そこで、どの条件でもまず
   run の手元の記録(`.codiel/runs/<slug>/reports/failure-records.md`。git に載せない)へ書き、intent-sync で
   未写しの記録(ほかの run の incident を含む)をまとめて写し、finalize で最後の intent-sync より後の記録を写す。finalize は
-  `start-phase` を呼ばず、phase は(1.3 では `adjust-end` が finalize に書き換えるまで)triage か adjust のままなので、
-  guard-write は triage が passed で finalize が未完了の間も `docs/intents/domains/**` を通す。
+  `start-phase` を呼ばない。guard-write は `docs/intents/**` をフェーズを問わず通す。
 - incident の記録は、finalize の後の結末の同期で起きる。手元の記録に `由来: incident` を付けて書き、次の run の
   intent-sync が他の slug の記録も含めて写す。
 - 写す領域が決まらない記録は、手元に残して結果レポートに一覧する(2026-11-19 ユーザー判断)。
@@ -978,6 +1045,11 @@ K12 の直後の codiel は、run の中で起きた失敗を何も残さなか�
 - 設計資料(`docs/intents/design/`)に置かないのは、書式が変更の経緯を書かないと決めていて、fix-loop が
   intent-sync の後に走るためである。
 
+2026-12-22 から(Issue #671)、人に聞かず決めた判断(`reports/decisions.md`)も、`.codiel/runs/` が git に
+載らないので、finalize で intent の `## 合意済み事項` へ加える。専用の見出しを追加すると書式のバージョンを
+上げる必要があるので、既存の表を使い、取り消し方は理由の列に入れる。Workflow モードのサブの判断は親 intent に
+まとめ、論点の頭にサブの slug を付ける。
+
 ### CLAUDE.md の `## Codiel`(← `CLAUDE.example.md`)
 
 置き場の地図・入口のコマンド・Codiel ハーネスを適切に運用するための決まりを、1 つのセクションに置く。
@@ -995,8 +1067,8 @@ metatron が有る環境では、その存在と扱い方は CLAUDE.md の @メ�
 
 - intent 文書(`docs/intents/`)の原文のセクション(`## ASIS` / `## TOBE`)はユーザーの言葉のまま
   にし、要約・書き換えをせず、日付・話者・出所つきで末尾に追記する
-- 持続層(`docs/intents/domains/`・`docs/intents/design/`)は intent-sync フェーズでだけ書き換える。例外は、finalize で失敗の記録を
-  書き足すことである
+- 持続層(`docs/intents/domains/`・`docs/intents/design/`)は intent-sync フェーズでだけ書き換える。例外は、finalize で失敗の記録と
+  見送った所見を書き足すことである
 - テスト仕様書(`<testsDir>/`)は機能の一部。機能を変えたら仕様書とケースも更新する
 
 規則:
@@ -1004,7 +1076,7 @@ metatron が有る環境では、その存在と扱い方は CLAUDE.md の @メ�
 - run から渡された前提を使う
 - `.codiel/runs/**/state.json` を直接編集しない(codiel-state 経由のみ。別名でのコピー→上書きなどで迂回しない)
 - マージ・リリース後の障害やリグレッションの原因が、Codiel の run を通った変更にあると分かったら、
-  人間(または気づいたエージェント)は incident として明示的に申告する(自動検知できない唯一の結末。
+  人間(または気づいたエージェント)は incident として明示的に申告する(自動では検知できない。
   申告を受けたら `codiel-state record-outcome --outcome incident` で記録する)
 
 ARCHITECTURE / GOTCHAS を読む規律と、失敗を台帳へ記録する手順は、codiel のどこにも置かない(K12)。
@@ -1098,10 +1170,8 @@ plugins/codiel/
 ゲート 2 以降(テストコードの作成 → 実装 → ドキュメント更新 → 報告)を自律実行にしたのは、テスト仕様が承認済みなら
 実装は仕様への追従作業であり、そこに人間の判断を挟んでも情報が増えないためである。
 
-数え方の注意として、issue の起票はゲートではない。起票は外部公開行為であり、ゲートの数え方
-(フェーズを進めてよいかの判断点)とは別に、常に全文提示と明示承認を要する(1.3.1 での読み替えは §15)。両者を同じ枠で数えると
-「ゲートを減らす」議論が起票の承認を巻き込み、「gh が無いから承認を省く」ような縮退が入り込む。
-経路の選択はグレースフルデグラデーション、承認はフェイルクローズドという 2 分割はここに由来する。
+数え方の注意として、issue の起票はゲートではない。ゲートはフェーズを進めてよいかの判断点であり、
+起票は数えない。1.5.0 は、intent の承認ゲートで決める起票を除き、起票に人の明示承認を求めない前提を取り、hook も起票をフェーズで拒まない。
 
 ### 状態の永続化・中断再開機構を持たない理由
 
@@ -1229,9 +1299,9 @@ GitHub リポジトリを持たないプロジェクトで何も残らない。�
 | ブランチ | 親ブランチ `codiel/<親>`、サブのブランチ `codiel/<親>--<サブ>[.r<m>]`、worktree は `.codiel/worktrees/<親>/<サブ>` | slug は `--` を含められないので、ほかの run のブランチと名前が重ならない |
 | 並列の単位 | 1体のエージェントが、1つのサブ intent を design からサブ PR まで直列に進める。依存の無いサブを同時に進める | Workflow の中のエージェントは、ほかのエージェントを起動できない |
 | 単位の記録 | サブの中の作業の単位は、報告をファイルに書かず、要約を `step-update --sub` の `--summary` でサブの state に残す | 担当は、報告のファイルを Write で書けない |
-| レビューと修正 | サブごとに、観点ごとのレビュアーと、修正の担当を分ける。全所見の採否を決め、採用した所見がすべて直り、採否が未決の critical と high が無くなるまで繰り返し、上限は置かない | 1.1 の修正のループと同じ決まりである |
+| レビューと修正 | サブごとに、観点ごとのレビュアーと、修正の担当を分ける。初回の所見はすべて直し、2回目以降は critical と high だけを直す。直す所見が無くなるまで繰り返し、上限は置かない | 標準の run の fix-loop と同じ決まりである |
 | 担当の手順 | 担当は、標準の run の手順ファイルと読むスキルを読み、契約は標準との違いだけを書く | 手順の決まりを契約に写す作りは、写しが標準の手順とずれた |
-| マージ | サブの worktree で親ブランチを取り込み、コンフリクトを解消してテストを通してから、親ブランチへ入れる。解消できないコンフリクトは、人に聞いて、サブを親の新しい HEAD から implement でやり直す。全サブのマージの後に、`workflow` を `pass-gate` で通す | 親ブランチの上で直接解消すると、サブの中でテストを通していない変更が混ざる |
+| マージ | サブの worktree で親ブランチを取り込み、コンフリクトを解消してテストを通してから、親ブランチへ入れる。テスト仕様か記録したテストのコンフリクトは、取り込みを取り消し、サブを fix-loop に戻して修正の担当が解消する。ほかの解消できないコンフリクトは、人に聞かずに、サブを親の新しい HEAD から implement でやり直し、判断の記録に書く。全サブのマージの後に、`workflow` を `pass-gate` で通す | 親ブランチの上で直接解消すると、サブの中でテストを通していない変更が混ざる |
 | ブランチの作り直し | サブを implement か design からやり直すときは、親ブランチの HEAD から新しいブランチを作り、`sub-reset` でサブの state を作り直す | 親ブランチが進んだ後のサブを、古い起点のまま続けない |
 | 後のフェーズ | 全サブのマージの後は、親ブランチで test-loop から finalize までを標準の run と同じに進める。親のレビューは、親の原文を必ず基準にする | サブ PR では見えない結合の問題を拾う |
 | 入口 | `--workflow` と引数の組み合わせで、聞き取り・親 intent のパス・親 Issue の番号から始める。親とサブのドラフトをファイルに書き、要点とパスを示してまとめて承認する | 起票と run の作成の前に、分解の全体を人が確かめる |
@@ -1242,10 +1312,9 @@ GitHub リポジトリを持たないプロジェクトで何も残らない。�
 
 ### hook がサブの文脈で確かめること
 
-- 書き込みは、パスからサブを見分け、そのサブの state でフェーズの規則を当てる。進行中でないサブと、フェーズを始める前のサブの worktree への書き込みは、確認にする。
+- 書き込みは、パスからサブを見分け、そのサブの state でフェーズの規則を当てる。サブの state が読めないか形が欠けていれば、worktree への書き込みを拒否する。
 - 親が `workflow` フェーズの間、push と PR の操作を含む行を、決まった形に限る。受ける形は、先頭の `cd <絶対パス> &&`、`git [-C <dir>] push`、gh の起動、決まったフィルタへのパイプ、`echo` である。外れた行と、複数の作業ツリーにまたがる行は拒否する。1.4 で確認から変えた。書き方の違いは、理由を読んだ AI が書き直せるためである。push か PR の操作に見える文字を引数に含むだけの行は、書き直しようが無いので確認にする。
 - サブの push は、origin へ、そのサブのブランチだけを送る形に限る。`gh pr create` と `gh pr edit` の `--base` は、親ブランチに限る。外れた push と PR の操作は拒否する。
-- Workflow の待ちが残る間は、メインの作業ツリーの `.codiel/` の外への書き込みを確認にする。
 
 ### 採らなかった案
 
@@ -1280,7 +1349,7 @@ GitHub リポジトリを持たないプロジェクトで何も残らない。�
 
 - adjust は triage と finalize の間のフェーズで、ゲートを持たない。`adjust-start` で入り、`adjust-end` で出る。`start-phase`・`complete-phase`・`skip-phase` では出入りできない。
 - adjust の間、run の `status` は `awaiting_human` で、run 全体の項目 `adjust`(`from`・`fromRunStatus`・`fromPhaseStatus`・`startHead`・`startTree`・`at`)で見分ける。
-- 入るのは、triage の後と、どのフェーズの途中でもユーザーの発言で割り込んだときである。割り込みの合図はスキルの文面で見分け、hook は足していない。
+- 入るのは、triage の後(state の `adjustEnabled` が false の run を除く。§3)と、どのフェーズの途中でもユーザーの発言で割り込んだときである。割り込みの合図はスキルの文面で見分け、hook は足していない。
 - 終えるとき、AI が変えたものから戻り先を提案し、人が決める。`continue` は、割り込みなら割り込む前の status に戻り、triage の後の adjust なら finalize へ進む。`continue` の条件は、`startHead..HEAD` で変わったファイルが run の intent 文書だけで、作業ツリーが `startTree` から変わっていないことである。
 - adjust の間は、`gh issue create` を許し、`git push` と PR の作成を拒む。adjust の途中で止めた run(`adjustBaseHead` を持つ stopped の run)があるときも、その run を再開して `adjust-end` を通すまで、宛先を問わずプロジェクト全体の push と PR の作成を拒み、別の slug の run の `init` と `reopen` も失敗させる(#438)。宛先を読んで照らす方式は、シェルの書き方で迂回できたため使わない。止めた adjust の run 自身の `reopen` は解除の手段なので通す。捨てるときは `reopen --to <adjust 以外>` の後に `stop` で止め、`adjustBaseHead` を消す。副作用として、止めた run を脇に置いたまま無関係な push をすることはできない。state.json を読めない run(直下の state.json を持つもの)も、止めた adjust の run かを確かめられないので同じに数える(#440)。
 - adjust の間に使える `codiel-state` のコマンドは、`get`・`subs`・`sub-reset`・`sub-drop`・`sub-update`・`stop`・`adjust-end` などに限る。
@@ -1289,7 +1358,7 @@ GitHub リポジトリを持たないプロジェクトで何も残らない。�
 
 - PR の前のタスクレビューを廃止し(§3「報告の検査」)、test-spec と test-code に、ゲートの前の1回だけのレビューを足した。
 - review の観点は、`application`・`doc`・`security`・`generic` の4つである。frontend・backend・data・infra は `application` にまとめた。
-- fix-loop は、全所見の採否を決め、採用した所見を重大度によらず直す。不採用にした critical・high は反論を記録し、不採用にした medium・low は triage へ回す。所見が重大度によらず0件なら、fix-loop は skip する。
+- fix-loop は、review の所見を重大度によらず直し、再レビューの所見は critical・high を直して medium・low を直さない。所見ごとに採否と理由を記録する。不採用にした critical・high は反論を記録し、不採用にした medium・low は triage へ回す。所見が重大度によらず0件なら、fix-loop は skip する。
 - 修正のループに上限は置かない。止まるのは、採用した所見がすべて直って未決の critical・high が無くなったときである。
 
 ### 既知の限界
@@ -1318,7 +1387,7 @@ GitHub リポジトリを持たないプロジェクトで何も残らない。�
 - 再開と adjust で `.codiel/runs/` を選んだのは、`reopen` と `adjust-end` の中の rewind が、`.codiel/runs/`・`.codiel/reports/`・`.codiel/worktrees/` の外の未コミットの変更で失敗するためである。
 - 中止のときは、このセッションが新しく作ったドラフトと Issue 本文のファイルだけを消す。1.3 までの「何も書いていない」保証は、「何も残さない」に置き換えた。
 - Workflow モードの Issue 本文も、`.codiel/runs/<親>/issue-drafts/` に書いて要点とパスを示す。標準の run の起票は gh-utility の issue-craft が本文の全文を示す形のままにした。codiel 側から issue-craft の持ち込みモードの提示を変えられないためである。
-- §12 の「起票は外部公開なので常に全文提示と明示承認を要する」は、承認の時点でファイルを開けば全文を読めることで満たすと読み替えた。
+- §12 にあった「起票は外部公開なので常に全文提示と明示承認を要する」は、承認の時点でファイルを開けば全文を読めることで満たすと読み替えた。この規則は 1.5.0 で外した。
 
 ### discuss の説明と決定の一覧の形
 
@@ -1371,7 +1440,7 @@ hook と run の開始時の環境の確認(check-intent-env)は、設定ファ�
 
 1.3 までは、各フェーズの成果物を Raguel MCP の evaluate ツールに通し、PROCEED・ASK・STOP の判定で run を進めるか止めるかを決めていた。判定の主体は 18 個のルールによる決定論で、Jev(TypeSafe AI の外部 API)は判定の重さを上げ下げした。`ask_jev` は、判定とは別の 3 つの用途(run の外のファイルの扱い・持続層の領域名の決定・triage の起票の判断)にも使われ、鍵があれば人への確認を先に Jev に回す Auto Ask として働いた。1.4 は、Raguel MCP(`raguel-mcp/` と `.mcp.json`)・`raguel-gating` スキル・Jev・Auto Ask・判例と抑止・保護パス・`TYPESAFE_API_KEY` を取り除いた。
 
-廃止した理由は、決定論のルールによる判定の誤検知が多く、抑止(suppressions)と判例(precedents)で逃がす運用にも手間がかかったことである。run 中の検査は置かず、intent・discuss・design は人が承認し、コードは review フェーズの 4 観点と fix-loop で確かめる。人が見ない test-spec と dev-plan の誤りは、review が受け入れ基準と照らすときに見つかると判断した。
+廃止した理由は、決定論のルールによる判定の誤検知が多く、抑止(suppressions)と判例(precedents)で逃がす運用にも手間がかかったことである。run 中の検査は置かず、intent・discuss は人が承認し、design は discussion.md と照らして 1 回レビューし、コードは review フェーズの 4 観点と fix-loop で確かめる。人が見ない test-spec と dev-plan の誤りは、review が受け入れ基準と照らすときに見つかると判断した。
 
 1.4 では、根拠を失った2つの整理の制約を指示書から外した。`skills/implementing` の「削除や実行の操作を含む行は変えない」と、`skills/scripting-tests` の「データを削除する操作を含む行は変えない」である。1.3 までは、Raguel ゲートが整理で移した行を差分の追加行として検出していた。
 
@@ -1383,7 +1452,7 @@ security 観点の指示は、秘密情報を値の形だけで判定せず、�
 
 ### ask_jev の 3 つの用途は人への確認にした
 
-run の外のファイルの扱い(pr フェーズの開始時)・持続層の領域名の決定(intent-sync)・triage の起票の判断は、`mark-ask` の後に AskUserQuestion で人に聞く(§2)。triage は、所見 1 件を 1 問にして「起票する」「見送る」を聞く。
+run の外のファイルの扱い(pr フェーズの開始時)・持続層の領域名の決定(intent-sync)・triage の起票の判断は、`mark-ask` の後に AskUserQuestion で人に聞く(§2)。triage は、所見 1 件を 1 問にして「起票する」「見送る」を聞く。持続層の領域名は取り込み先のファイルを決めるだけで後から移せるため、1.5 でオーケストレーターが候補から決めるようにした。run の外のファイルは、1.5 で聞かずに残したまま進むようにした。triage の起票の判断も、1.5 でオーケストレーターが基準に照らして決めるようにした。
 
 ### codiel-state と hooks から評価の仕組みを取り除いた
 
@@ -1430,7 +1499,7 @@ run の外のファイルの扱い(pr フェーズの開始時)・持続層の�
 
 guard-write が ask で止めていた、ドメインの範囲の外への書き込みと、Workflow の実行中にサブの worktree の外へ書く書き込みの確認を外した。担当が自分の範囲の外を書いても、変更は git で戻せ、後の test-loop と review(fix-loop では回帰と再レビュー)を通るので、規則で縛る場面に当たらない(AGENTS.md の「AIハーネスを作成・編集するとき」)。1.4 でゲートを廃止したときはドメインの境界を残し、#566 は Workflow の確認の範囲を直して残したが、どちらもこの基準ができる前の判断だったので見直した。
 
-判定の前提だった、`..` を含むパス・指す先の無い symlink・worktree の外を指す symlink の確認と、`codiel-state` の `set-domain`・`clear-domain`・`step-add --domain` も無くした。残したのは、dev-plan の `[domain: ...]` タグ、`init --domain-mode`、契約で渡す担当タグと担当範囲である。範囲を守るのは担当自身の規律で、外れた変更は後の review が見つける。分岐ごとの判断は `guard-write-policy.md` にある。
+判定の前提だった、`..` を含むパス・指す先の無い symlink・worktree の外を指す symlink の確認と、`codiel-state` の `set-domain`・`clear-domain`・`step-add --domain` も無くした。残したのは、dev-plan の `[domain: ...]` タグ、`init --domain-mode`、契約で渡す担当タグと担当範囲である。範囲を守るのは担当自身の規律で、外れた変更は後の review が見つける。
 
 ### 既知の限界
 

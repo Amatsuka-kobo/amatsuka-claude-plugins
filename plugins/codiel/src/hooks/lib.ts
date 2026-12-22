@@ -87,18 +87,13 @@ export function subForPath(
 export const NOTIFY_HUMAN =
   "人に知らせてください(委譲先の担当とサブは、報告で返してください)"
 
-// Issue と PR の作成を許すフェーズの検査。guard-bash が gh の作成のコマンドに当てる。
-// adjust の間(state が adjust を持つ間)は、Issue の作成を許し、PR の作成を拒む(1.3 設計書 3.2)。
+// PR の作成を許すフェーズの検査。guard-bash が PR を作るコマンドに当てる。
+// adjust の間(state が adjust を持つ間)は拒む(1.3 設計書 3.2)。
 // 許すときは null、拒むときは理由を返す。
 export function ghPostPhaseProblem(
-  kind: "pr" | "issue",
   state: Pick<RunState, "phase" | "phases" | "adjust">
 ): string | null {
   const phase = state.phase
-  if (kind === "issue")
-    return phase === "triage" || state.adjust
-      ? null
-      : `Issue の作成は triage フェーズか adjust の間でのみ実行できます(現在: ${phase})。Issue の起票は、triage フェーズで人に確かめてから行ってください。今のフェーズで Issue が要るなら、${NOTIFY_HUMAN}`
   if (state.adjust)
     return `adjust の間は PR を作成できません。adjust で入れたコミットを adjust-end の検査の前に PR へ出さないためです。adjust-end は人が行うので、PR が要るなら、${NOTIFY_HUMAN}`
   const testLoopPassed = state.phases["test-loop"]?.status === "passed"
@@ -912,7 +907,7 @@ export interface DomainsRead {
  * 契約 §1 の検証 4 項目を満たさない値は `domains: null`(=「読めない」)にする。
  * 例外は投げない。警告が要らない呼び出し元は `readDomains` を使う。
  */
-// 読まなかった理由を、guard-write の問い合わせと check-intent-env の警告に届ける。
+// 読まなかった理由を、check-intent-env の警告に届ける。
 const OUTSIDE_ARCHITECTURE_WARNING =
   "ARCHITECTURE.md の実体が、metatron.config.json のあるフォルダの外にあるか通常のファイルでないため、ドメインマップを読みませんでした。"
 

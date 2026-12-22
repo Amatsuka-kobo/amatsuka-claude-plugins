@@ -1,7 +1,7 @@
 export const meta = {
   name: "review-fix-subs",
   description:
-    "サブ intent ごとに、観点のレビュアーと修正の担当をラウンドごとに起動し、採った所見がすべて直り、新しい critical と high が出なくなるまで回す",
+    "サブ intent ごとに、観点のレビュアーと修正の担当をラウンドごとに起動し、初回は所見をすべて直し、2回目以降は critical と high だけを直して、critical と high が無くなるまで回す",
   phases: [{ title: "Review" }, { title: "Fix" }]
 }
 
@@ -18,7 +18,7 @@ const ASK_SCHEMA = {
   properties: {
     kind: {
       type: "string",
-      enum: ["screen-name", "confirm"]
+      enum: ["confirm"]
     },
     question: { type: "string" },
     materials: { type: "string" }
@@ -260,7 +260,10 @@ async function reviewFix(sub) {
       `- critical の件数: ${count("critical")}`,
       `- high の件数: ${count("high")}`,
       `- medium の件数: ${count("medium")}`,
-      `- low の件数: ${count("low")}`
+      `- low の件数: ${count("low")}`,
+      round === 1
+        ? "- このラウンドは、所見をすべて直す。"
+        : "- このラウンドの所見は、critical と high だけを直し、medium と low は直さず採否を記録する。"
     ]
     // 4 以上の偶数のラウンドは、同じ直し方が続いている。行き詰まりの打開として起動する
     if (round >= 4 && round % 2 === 0)

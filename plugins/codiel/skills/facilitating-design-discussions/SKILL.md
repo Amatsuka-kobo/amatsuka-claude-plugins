@@ -1,6 +1,6 @@
 ---
 name: facilitating-design-discussions
-description: Codiel の discuss フェーズで、オーケストレーター本体が agenda.md を基にユーザーと論点を議論し合意を discussion.md に記録するとき、および design フェーズのウォークスルーで design.md をユーザーに確認し新しい画面の名前を決めるときに使う。orchestrating-runs が名指しで起動する。
+description: Codiel の discuss フェーズで、オーケストレーター本体が agenda.md を基にユーザーと論点を議論し合意を discussion.md に記録するとき、および design フェーズの設計ウォークスルーで design.md をレビューさせるときに使う。orchestrating-runs が名指しで起動する。
 ---
 
 # ディスカッション進行規約
@@ -23,7 +23,7 @@ discuss フェーズの進行と `<runsDir>/<slug>/discussion.md` への合意�
 6. 全論点の記録後、決定の一覧を本文に示し、確定して design へ進むか最終確認を取る(修正があれば該当論点に戻る)。
    - 決定した論点は、列を「論点・決定・理由」とする表に1論点1行で書く。一括採用で決めた論点の理由の列には、`agenda.md` の推奨の理由を書く。
    - 未決の論点は表に入れず、表の後に箇条書きで論点名を並べる。未決が無ければ「未決なし」と1行で書く。
-7. 未決の論点が残るときは、未決を前提に設計して設計ウォークスルーで再提示することを示し、了解を得る。
+7. 未決の論点が残るときは、design で自分が決めて設計書に書くことを示し、了解を得る。
 8. `<runsDir>/<slug>/` の `agenda.md` と `discussion.md` を `orchestrating-runs` §2.1の形でコミットし、`codiel-run codiel-state.mjs complete-phase discuss --slug <slug>` でフェーズを完了する。
 
 ## discussion.md の書式

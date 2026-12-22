@@ -12,7 +12,7 @@ import {
 
 export async function main(): Promise<void> {
   const server = new McpServer(
-    { name: "jevriel", version: "0.3.1-dev" },
+    { name: "jevriel", version: "0.3.2-dev" },
     // Codex は、この能力を宣言したサーバーへの呼び出しに、サンドボックスの作業ディレクトリを付ける
     { capabilities: { experimental: { "codex/sandbox-state": {} } } }
   )
