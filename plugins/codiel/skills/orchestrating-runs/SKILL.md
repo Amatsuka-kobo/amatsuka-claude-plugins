@@ -160,7 +160,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 | [pr] | 本体: `references/phase-pr.md` | `complete-phase`(`vcs-<vcs>.md` の「PR を作る」が「行わない」でないときは `--pr-url` 必須) |
 | [review] | 観点ごとの読み取り単位: `reviewing-diffs`・`references/phase-review.md`・`references/review-common.md`。契約の前提に `diff の範囲` と §0 の `ARCHITECTURE`(無ければ「なし」)を渡す | `complete-phase` |
 | [fix-loop] | 本体・修正単位・回帰・再レビュー単位: `fixing-review-findings`・`running-regression-tests`・`reviewing-diffs`・`references/phase-fix-loop.md`。再レビューの契約の前提に `diff の範囲` と §0 の `ARCHITECTURE`(無ければ「なし」)を渡す | `pass-gate` |
-| [triage] | 本体: `filing-followup-issues` で `reports/review-<m>.md` の fix-loop で不採用にした medium・low 所見を提示し Issue 起票または intent 草案作成 | `complete-phase`(ゲートなし) |
+| [triage] | 本体: `filing-followup-issues` で `reports/review-<m>.md` の fix-loop で不採用にした medium・low 所見ごとに起票か見送りかを決め、Issue 起票または intent 草案作成 | `complete-phase`(ゲートなし) |
 | [adjust] | 本体: 人との会話(`references/adjust.md`)。triage の後(state の `adjustEnabled` が false の run を除く)のほか、どのフェーズの途中でも、ユーザーの発言で割り込める(§2.4) | `adjust-start` で入り、`adjust-end`(`--to continue` か戻り先のフェーズ)で出る(`start-phase`・`complete-phase`・`skip-phase` は使えない。ゲートなし) |
 | [finalize] | 本体: `references/phase-finalize.md` | `codiel-run codiel-state.mjs finalize --slug <slug>`(`complete-phase` ではない) |
 

@@ -11,6 +11,7 @@ adjust を `adjust-end --to continue` で終えたとき、または state の `
    - `reports/decisions.md` があれば、各行を `intent-format.md` の「本文のセクション」の形に直し、`reports/fix-decisions.md` と同じに写す。
    - `decisions.md` に同じ論点の行が複数あるときは、最後の行を写す。intent に同じ論点の「人に聞かず決定」の行が既にあれば、その行を書き換える。人と合意した行は書き換えない。
    - `references/failure-records.md` を読み、未写しの失敗の記録を領域ファイルへ写す。
+   - 番号が最大の `reports/review-<m>.md` で `→ 見送り:` の行がある所見を、`<plugin-root>/references/intent-format.md` の「見送った所見」に従って領域ファイルの `## 見送った所見` へ写す。`reason` には `→ 見送り:` の理由を書く。
 5. 手順2〜4で intent または領域ファイルに変更があれば、同じコミットに入れて件名 `codiel(finalize): intent と領域ファイルを更新する (<slug>)` で run ブランチへコミットする。
 6. run の途中の E2E レポートを削除する。失敗した実行(`failure.md` があるもの)と仕様のディレクトリごとの最後の実行だけを残し、名前が `<日時>-<slug>`(`<日時>` は `YYYYMMDD-HHMMSS`)に完全一致する他のディレクトリをリポジトリ相対パスで `git rm -r -q -- <パス>`(無視された画像が残れば相対パスの `rm -r -- <パス>`。絶対パスは `guard-bash` に拒否されるため使わない)で消す。削除があれば `codiel(finalize): 途中の E2E のレポートを消す (<slug>)` でコミットする(他の run には触れない)。
 7. `<plugin-root>/references/services/vcs-<state.vcs>.md` の「push する」が「行わない」なら、この手順を飛ばす。`state.pr.url` が null なら、確かめずに「push する」を行う。null でなければ「PR の状態を読む」で PR が開いているか(`OPEN`)を確かめ、開いていれば「push する」を行う。開いていない(マージかクローズされた)ときは、push も新しい PR の作成もせず、コミットを run ブランチに残して手順8へ進む。
@@ -40,5 +41,6 @@ adjust を `adjust-end --to continue` で終えたとき、または state の `
 - 手順3の `status` は、親 intent と、`dropped` が true でない全サブ intent に同じ値を書く。
 - 手順4の `reports/fix-decisions.md` には、`dropped` が true でないサブの `subs/<サブ>/reports/fix-decisions.md` を含める。`subs/<サブ>/archive/` の下のものは含めない。サブの論点は、そのサブ intent の `## 合意済み事項` と `## 変更履歴` に書く。
 - 手順4の `reports/decisions.md` には、`dropped` が true でないサブの `subs/<サブ>/reports/decisions.md` を含める。`subs/<サブ>/archive/` の下のものは含めない。サブの判断は、親 intent の `## 合意済み事項` と `## 変更履歴` に書く。
+- 手順4の `→ 見送り:` の行は、`dropped` が true でないサブの `subs/<サブ>/reports/` にある番号が最大の `review-<m>.md` からも集める。
 - 手順6では、名前が `<日時>-<サブ>` に完全一致するディレクトリも対象にする。`<サブ>` は `subs` の出力の slug のうち、`dropped` が true でないものである。親のものもサブのものも、`git diff --name-only --diff-filter=A <state.baseBranch>...HEAD` に出るディレクトリだけを対象にする。仕様のディレクトリごとの最後の実行は、親とサブの実行を合わせた中で決める。
 - 手順8では、`dropped` が true でないサブの worktree を消してから、`git branch --list --format='%(refname:short)' 'codiel/<slug>--*'` に残るブランチを、外したサブのものを除いて削除する。既に無いものは、そのまま進む。リモートのブランチは消さない。

@@ -15,7 +15,7 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
 - スキルの記述様式は superpowers を模倣する(チェックリスト・プロセスフローチャート)。HARD-GATE と Red Flags は廃止した(§6 に理由)。
   ただし superpowers への依存はなく、プラグインとして自己完結する。
 - **設計工程は人間と共同で行う**: intent フェーズ(聞き取りと承認ゲート)・discuss フェーズ
-  (論点の合意)・triage(起票指示)が常設の人間参加ポイント。adjust(人との会話)は既定で無効で、
+  (論点の合意)が常設の人間参加ポイント。adjust(人との会話)は既定で無効で、
   有効にした run(§3)だけ triage の後に加わる。
   それ以外のフェーズに固定承認ポイントはなく、人間が介入するのは、手順が定める確認
   (`mark-ask` の後に AskUserQuestion で聞く)のときだけである。
@@ -41,7 +41,7 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
 |---|---|
 | 実行環境 | Claude Code 上で完結。Anthropic API 不使用・Python 等の追加ランタイム不使用・ユーザーへの CLI 操作要求なし(§0) |
 | superpowers の扱い | スタイルのみ模倣。依存しない自前スキル群 |
-| 人間の承認ゲート | discuss フェーズと triage は常設の人間参加ポイント。triage の後の adjust は既定で無効で、有効にした run だけで人を待つ。それ以外は、手順が定める確認(`mark-ask` の後に AskUserQuestion で聞く。pr フェーズの run の外のファイルの扱いと `codiel` ラベルを作れないときの用意、委譲先が決めずに返した単位など)だけで、自律 |
+| 人間の承認ゲート | discuss フェーズは常設の人間参加ポイント。triage の後の adjust は既定で無効で、有効にした run だけで人を待つ。それ以外は、手順が定める確認(`mark-ask` の後に AskUserQuestion で聞く。pr フェーズの run の外のファイルの扱いと `codiel` ラベルを作れないときの用意、委譲先が決めずに返した単位など)だけで、自律 |
 | 成果物の置き場 | 対象プロジェクトの `.codiel/` 配下。feature ブランチにコミットする |
 | コマンド構成 | `/codiel:run [--workflow] [<Issue番号> \| <IssueのURL> \| <intentパス> \| <やりたいこと>]`(省略可。オーケストレーター)+ `/codiel:test`(単独テスト実行)。state による再開機能 |
 | 連携するサービス | 課題を置くサービス(`ticket`)と、コードを置くサービス(`vcs`)を別々に持つ。`none` は、投稿せず記録だけで終える。§0 で `.codiel/config.json` の設定か自動判定から決め、run の間固定する。設定に書かれたサービスを使えないときは、`none` に替えずに止まる(§2) |
@@ -182,12 +182,11 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
                `codiel-state skip-phase fix-loop --slug <slug> --reason ...` でスキップする
                ▶ 採用した所見がすべて直り、採否が未決の critical/high が無くなったら `pass-gate`
    ▼
-[triage]       fix-loop で不採用にした medium / low の指摘を一覧化してユーザーに提示し、
-               所見 1 件を 1 問にして起票するかを聞く(対象が 0 件なら、提示も質問も省く)。
-               `ticket` が none 以外: 起票対象に選ばれた指摘を別 Issue として起票する
-               (起票が 2 件以上のときは、まとめ方も聞く)
+[triage]       fix-loop で不採用にした medium / low の指摘のうち、後で直す価値が
+               あるものを、人に聞かずに起票する。ほかは見送って理由を記録する。
+               `ticket` が none 以外: 起票対象の指摘を別 Issue として起票する
                / none: `status: proposed` の intent 草案として `docs/intents/` に書く
-               ▶ `complete-phase`(ゲートなし。人間が直接指示するフェーズのため)
+               ▶ `complete-phase`(ゲートなし)
    ▼
 [adjust]       triage の後、人と AI が run の規則に縛られずに会話し、修正や Issue の起票をする。
                state の `adjustEnabled` が false の run は、triage の後の adjust を行わず finalize へ進む。
@@ -239,7 +238,7 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
   `guard-write` のフェーズ制御が外れるためである。
 - 手順が定める確認は、pr フェーズの開始時(`start-phase pr` の後)の run の外のファイルの扱いと `codiel` ラベルを作れないときの用意、
   test-loop の broken の原因を決められないとき、
-  委譲先が決めずに返した単位などである。triage の起票の判断は、所見ごとに 1 問で聞く。
+  委譲先が決めずに返した単位などである。triage の起票の判断は聞かず、オーケストレーターが決める。
 - 次の場面では、`mark-ask` の前にアドバイザーサブエージェントへ相談し、「記録に無いので人に回す」が返った問いだけを聞く
   (手順は `orchestrating-runs` の `references/advisor.md`)。作業者が `undecided` か `declined` で返したとき、
   委譲が 2 回続けて失敗したとき、環境の失敗が実行し直しても残るとき、Workflow のサブが問いを返したとき、
@@ -526,7 +525,7 @@ intent にだけ残す。
 | design(標準)/ test-spec・dev-plan(軽量) | 読む。制約を設計・仕様・手順の前提にする |
 | review | 読む。制約への違反は severity high の所見にする。`## 見送った所見` と同じ対象・内容の指摘は、新しい根拠が無ければ所見に出さない |
 | intent-sync | 書く。取り込みを行う唯一のフェーズ。intent の `## 意図的な制約` の表の行を、確認で取り込まないと答えた行を除いてすべて取り込み、未写しの失敗の記録を写す。今回の変更で古くなった `## 目的`・`## 意図的な制約`・`## 非ゴール`・`## 失敗の記録`・`## 見送った所見` の記述を、人かアドバイザーの承認を得て改訂・削除する |
-| finalize | 最後の intent-sync より後に出た失敗の記録を `## 失敗の記録` に書き足す。ほかのエントリとセクションは書き換えない |
+| finalize | 最後の intent-sync より後に出た失敗の記録を `## 失敗の記録` に、triage で見送った所見を `## 見送った所見` に書き足す。ほかのエントリとセクションは書き換えない(見送り直したエントリの `date` と `reason` を除く) |
 
 `knowledgeTarget` は、プロジェクトが `metatron.config.json` を持ち、metatron が構造の文書を管理しているかを
 表す値である。intent フェーズの承認ゲートで決め、state.json に記録する。設計資料の `architecture.md` に書く
@@ -796,7 +795,7 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
 | `reviewing-diffs` | requesting-code-review | design.md・テスト仕様書・intent の原文(`## ASIS`/`## TOBE`)と `## 受け入れ基準` を基準に diff をレビュー。severity 定義(critical/high/medium/low、原文の要望の未達・持続層の制約違反・この diff が起こした誤動作と回帰は high)、PR か課題への投稿(`vcs` が none なら投稿しない)。観点ごとのレビューに共通のプロセス(観点別の焦点は `skills/reviewing-diffs/references/` に記載)。軽量な run では design.md の代わりに intent と dev-plan.md を入力にする |
 | `fixing-review-findings` | receiving-code-review | 指摘の技術的検証→妥当なら修正、不当なら根拠を添えて反論コメント。盲目的追従の禁止。review フェーズの所見は重大度によらず直し、再レビューの所見は critical / high を直す。所見ごとに採否を記録し、不採用にした critical / high は反論を記録する。不採用にした medium / low は triage へ持ち越す |
 | `syncing-intents` | (独自) | intent-sync フェーズの運転規約。承認済みの受け入れ基準の変更と、途中でユーザーが追記した原文を、人かアドバイザーの確認つきで派生文のセクションへ反映する。持続層(`docs/intents/domains/`)と設計資料(`docs/intents/design/`。`basicDesignDir` の下に成果物があればそちら)の更新。本文の規律:「原文のセクションは書き換えない」「intent の `status` を `done` にしない(finalize だけが付ける)」 |
-| `filing-followup-issues` | (独自) | triage フェーズの運転規約。medium / low 指摘の一覧提示の形式、所見 1 件を 1 問にした起票の確認(「起票する」「見送る」)と、まとめ方の確認。`ticket` が none 以外: Issue 本文の書式(intent 草案の形。所見の内容・severity・根拠・対象ファイル・元 PR へのリンク)とラベル付け、既存 Issue との重複確認、**ISSUE_TEMPLATE の活用**(`ticket-<ticket>.md` の「テンプレートを探す」で探し、指摘の種類に最も合うテンプレートを選択、テンプレートがない場合のみ既定書式で起票)。none: `status: proposed` の intent 草案として `docs/intents/` に書く。本文の規律:「ユーザーの指示なしに起票しない」 |
+| `filing-followup-issues` | (独自) | triage フェーズの運転規約。medium / low 指摘の起票の基準(後で直す価値があるか)と、見送りの記録。起票・集約・見送りは人に聞かない。`ticket` が none 以外: Issue 本文の書式(intent 草案の形。所見の内容・severity・根拠・対象ファイル・元 PR へのリンク)とラベル付け、既存 Issue との重複確認、**ISSUE_TEMPLATE の活用**(`ticket-<ticket>.md` の「テンプレートを探す」で探し、指摘の種類に最も合うテンプレートを選択、テンプレートがない場合のみ既定書式で起票)。none: `status: proposed` の intent 草案として `docs/intents/` に書く。本文の規律:「起票か見送りかは、人に聞かずに決める」 |
 
 ### スキル本文に置かない根拠(退避)
 
@@ -814,7 +813,7 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
 - `preparing-design-agendas`(論点の数): ユーザーの手間を理由に論点の数を絞らない。議論のテンポは `facilitating-design-discussions` の「残りの論点をすべて推奨案で進める」が調整する。
 - `preparing-design-agendas`(合意済みとして継承): 継承の一覧は体験を良くするためのものである。合意した事項は intent 文書の本文に残るので、継承が働かなくても discuss は成り立つ。
 - `implementing`(コミット件名): 件名の末尾の `(<slug>)` は、`orchestrating-runs` が run の diff を辿るときの識別子になる。
-- `filing-followup-issues`(起票済みの除外): `→ フォローアップ: #N` の付いた所見を先に除くのは、triage の途中で再開したときに二重に提示・起票しないための一次防壁である。`gh issue list --search` はキーワードの一致に頼るので、これだけでは防げない(コミット 22eab352)。
+- `filing-followup-issues`(起票済みの除外): `→ フォローアップ: #N` の付いた所見を先に除くのは、triage の途中で再開したときに二重に起票しないための一次防壁である。`gh issue list --search` はキーワードの一致に頼るので、これだけでは防げない(コミット 22eab352)。
 - `filing-followup-issues`(intent 草案。起票する Issue の本文と `ticket` が none の run の文書): 草案の `## ASIS`・`## TOBE` に `<!-- codiel:unrecorded -->` だけを置くのは、AI が生成したレビューの所見をユーザーの原文として扱わないためである。起票した Issue を入口に run を始めると、派生文のセクションを初稿として引き継ぎ、原文は聞き取りで埋める。起票した Issue には識別マーカーも付くので、`intent-format.md` の表は両方のマーカーを持つ本文を、本文全体が派生の扱いから分けている。
 - `syncing-intents`(領域を外したとき): `resume` の後に `domains` から外れた領域の失敗の記録を消しても、手元の記録にはまだ `写し先` の行が付いていないので、後の run が写し直せる。
 - `syncing-intents`(`steps/intent-sync/report.md`): 領域ごとの行を1回の追記で書き、`取り込み:` を末尾に置くのは、途中で止まったときに `取り込み:` の有無だけで全行が揃っているかを判定できるようにするためである。
@@ -845,7 +844,7 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
 - 条項を削る前に、本文の手順に同じ内容があるかを 1 条項ずつ確かめた。本文に無い条項だけを、その操作をする手順の中へ条件付きの 1 文として移した。意味は変えていない。
 - 直前の設計書 `2026-10-01-codiel-run-speedup-design.md` §5.4 が定めた、オーケストレーターが自分で書かない物(コード・spec.md / cases.md・レビューの所見)の規律は、`orchestrating-runs` の本文に残している。置き場を HARD-GATE から手順へ移しただけで、中身は同じである。
 - 合理化への反論の表(Red Flags)は、反論が手順の条件と重なるので持たない。規律が弱まっていないかは、改修後の run の transcript で、オーケストレーターがコードや spec を自分で書いていないかを見て確かめる。
-- `filing-followup-issues` の HARD-GATE が引いていた出典は、本書の §2 の [triage](不採用にした medium / low を一覧化して提示し、所見 1 件を 1 問にして起票するかを聞く)に書いてある。
+- `filing-followup-issues` の HARD-GATE が引いていた出典は、本書の §2 の [triage] に書いてある。
 
 ## 7. Agents(同梱しない。作業の単位と契約だけを書く)
 
@@ -1053,8 +1052,8 @@ metatron が有る環境では、その存在と扱い方は CLAUDE.md の @メ�
 
 - intent 文書(`docs/intents/`)の原文のセクション(`## ASIS` / `## TOBE`)はユーザーの言葉のまま
   にし、要約・書き換えをせず、日付・話者・出所つきで末尾に追記する
-- 持続層(`docs/intents/domains/`・`docs/intents/design/`)は intent-sync フェーズでだけ書き換える。例外は、finalize で失敗の記録を
-  書き足すことである
+- 持続層(`docs/intents/domains/`・`docs/intents/design/`)は intent-sync フェーズでだけ書き換える。例外は、finalize で失敗の記録と
+  見送った所見を書き足すことである
 - テスト仕様書(`<testsDir>/`)は機能の一部。機能を変えたら仕様書とケースも更新する
 
 規則:
@@ -1438,7 +1437,7 @@ security 観点の指示は、秘密情報を値の形だけで判定せず、�
 
 ### ask_jev の 3 つの用途は人への確認にした
 
-run の外のファイルの扱い(pr フェーズの開始時)・持続層の領域名の決定(intent-sync)・triage の起票の判断は、`mark-ask` の後に AskUserQuestion で人に聞く(§2)。triage は、所見 1 件を 1 問にして「起票する」「見送る」を聞く。持続層の領域名は取り込み先のファイルを決めるだけで後から移せるため、1.5 でオーケストレーターが候補から決めるようにした。
+run の外のファイルの扱い(pr フェーズの開始時)・持続層の領域名の決定(intent-sync)・triage の起票の判断は、`mark-ask` の後に AskUserQuestion で人に聞く(§2)。triage は、所見 1 件を 1 問にして「起票する」「見送る」を聞く。持続層の領域名は取り込み先のファイルを決めるだけで後から移せるため、1.5 でオーケストレーターが候補から決めるようにした。triage の起票の判断も、1.5 でオーケストレーターが基準に照らして決めるようにした。
 
 ### codiel-state と hooks から評価の仕組みを取り除いた
 

@@ -478,18 +478,17 @@ digraph filing_followup_issues {
   node [fontname="sans-serif"];
 
   read_report [label="reports/review-<n>.md の\nfix-loop で不採用にした\nmedium/low 所見を抽出", shape=box];
-  need_ask [label="対象の所見が\n1件以上あるか?", shape=diamond];
-  list [label="mark-ask triage の後に\n番号付き一覧を提示\n(番号・severity・要約・対象)", shape=box];
-  ask_user [label="所見1件を1問にして\n「起票する」「見送る」を聞く\n(2件以上起票するときは\nまとめ方も聞く)", shape=box, style=filled, fillcolor="#fff2cc"];
-  wait [label="全件の回答が\n来たか?", shape=diamond];
-  resume_ask [label="resume --slug <slug>\n(「起票する」の所見だけを\n後の手順の対象にする)", shape=box];
-  for_each [label="起票対象ごとに処理", shape=box];
+  any [label="対象の所見が\n1件以上あるか?", shape=diamond];
+  judge [label="所見ごとに起票の基準に照らす\n(後で直す価値があるか。\n人に聞かない)", shape=diamond];
+  skip [label="review-<n>.md に\n「→ 見送り: <理由>」を追記\n(持続層へは finalize が写す)", shape=box];
+  for_each [label="起票対象ごとに処理\n(同じ箇所か原因の所見は1件にまとめる)", shape=box];
   mode [label="ticket?", shape=diamond];
   find_template [label="「テンプレートを探す」で\nテンプレートの一覧を得る", shape=box];
   select_template [label="所見の種類に最も合う\nテンプレートを選択\n(なければ intent 草案の形の\n既定書式)", shape=box];
   dup_check [label="「似た課題を探す」で\n重複確認", shape=box];
   dup_found [label="重複あり?", shape=diamond];
-  ask_dup [label="重複 Issue を提示し\nユーザーに判断を仰ぐ", shape=box, style=filled, fillcolor="#fff2cc"];
+  decide_dup [label="新規・集約・見送りを決める", shape=diamond];
+  aggregate [label="既存の課題に所見をコメントし\nreview-<n>.md に番号を追記", shape=box];
   create [label="「課題を起票する」\n(テンプレート項目を最大限埋める。\n本文に <!-- codiel:generated -->)", shape=box];
   record [label="review-<n>.md に Issue 番号追記\n+ PR にフォローアップをコメント", shape=box];
   draft_local [label="docs/intents/ に status: proposed の\nintent 草案を書く\n(intent-writing.md に従う。原文の\nセクションは <!-- codiel:unrecorded -->)", shape=box];
@@ -499,22 +498,23 @@ digraph filing_followup_issues {
   adjust [label="adjust-start で adjust に入る\n(人が終わりを告げるまで finalize へ進まない)", shape=ellipse, style=filled, fillcolor="#fff2cc"];
   finalize [label="finalize へ進む", shape=ellipse, style=filled, fillcolor="#ccffcc"];
 
-  read_report -> need_ask;
-  need_ask -> list [label="Yes"];
-  need_ask -> complete [label="No: 0件\n(一覧の提示と質問を省く)"];
-  list -> ask_user -> wait;
-  wait -> ask_user [label="未回答\n(先に進まない)"];
-  wait -> resume_ask [label="回答あり"];
-  resume_ask -> for_each [label="起票する所見あり"];
-  resume_ask -> complete [label="全件見送り", style=dashed];
+  read_report -> any;
+  any -> judge [label="Yes"];
+  any -> complete [label="No: 0件"];
+  judge -> for_each [label="当たる"];
+  judge -> skip [label="当たらない"];
+  skip -> more;
   for_each -> mode;
   mode -> find_template [label="none 以外"];
   mode -> draft_local [label="none"];
   find_template -> select_template -> dup_check -> dup_found;
-  dup_found -> ask_dup [label="あり"];
+  dup_found -> decide_dup [label="あり"];
   dup_found -> create [label="なし"];
-  ask_dup -> create [label="新規起票を選択"];
-  ask_dup -> more [label="見送り/既存に集約"];
+  decide_dup -> create [label="新規"];
+  decide_dup -> aggregate [label="集約"];
+  decide_dup -> skip [label="見送り"];
+  aggregate -> more;
+  more -> judge [label="未判定の所見あり"];
   create -> record -> more;
   draft_local -> record_local -> more;
   more -> for_each [label="残りあり"];
@@ -556,7 +556,7 @@ digraph codiel_run {
   pr [label="[pr]\ncodiel ラベルを確かめ(無ければ作る)、\npush して PR を作る\n(vcs が none なら state に記録するだけ)", shape=box];
   review [label="[review]\napplication+doc/security の観点で\nレビューの単位(並列に進めてよい)\n(PR か課題にも投稿)", shape=box];
   fixloop [label="[fix-loop]\n修正・再レビューは作業の単位、回帰は\nunits/ を自分で・e2e/ は実行の単位", shape=box];
-  triage [label="[triage]\nfix-loop で不採用にした medium/low を、\nユーザー指示+filing-followup-issues\n(Issue 起票 / ticket が none なら intent 草案)", shape=box];
+  triage [label="[triage]\nfix-loop で不採用にした medium/low を、\nfiling-followup-issues が基準で起票か見送りか決める\n(Issue 起票 / ticket が none なら intent 草案)", shape=box];
   adjust [label="[adjust]\n人と AI が run の規則に縛られずに会話し、\n修正や Issue の起票をする。\n人が終わりを告げるまで待つ\n(adjust-start で入り adjust-end で出る)", shape=box, style=filled, fillcolor="#fff2cc"];
   finalize [label="[finalize]\n原文の要望ごとに達成/未達/要確認/\n持ち越しを判定し status を決める", shape=box];
 
