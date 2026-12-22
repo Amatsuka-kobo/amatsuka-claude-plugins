@@ -158,6 +158,14 @@ var ROLES = [
     model: "opus",
     effort: "high",
     reason: "review"
+  },
+  {
+    id: "advisor",
+    label: "設計・計画・実装のアドバイザー",
+    kind: "readonly",
+    model: "fable",
+    effort: "high",
+    reason: "consult"
   }
 ];
 var CLAUDE_MODELS = [
@@ -1275,12 +1283,13 @@ function parseTask(parsed) {
       return { reason: "split", tasks: result };
     }
     case "stuck":
+    case "consult":
       return {
-        reason: "stuck",
+        reason: parsed.reason,
         task: { summary: summaryOf(parsed.task, "task") }
       };
     default:
-      invalid('reason must be "review", "design-plan-review", "split" or "stuck"');
+      invalid('reason must be "review", "design-plan-review", "split", "stuck" or "consult"');
   }
 }
 function candidatesFor(input, deps) {
@@ -1497,10 +1506,10 @@ async function split(input, deps) {
     })
   };
 }
-function stuck(input, deps) {
+function direct(input, deps) {
   return {
     ok: true,
-    reason: "stuck",
+    reason: input.reason,
     agents: candidatesFor(input, deps).map((candidate) => delegateOf(candidate, input.lang, deps))
   };
 }
@@ -1522,7 +1531,8 @@ async function pickDelegate(raw, deps) {
       case "split":
         return await split(input, deps);
       case "stuck":
-        return stuck(input, deps);
+      case "consult":
+        return direct(input, deps);
     }
   } catch (error) {
     if (error instanceof PickFailure) {
