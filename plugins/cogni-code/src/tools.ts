@@ -244,7 +244,12 @@ function formatResult(
     `診断の取り方: ${METHOD_TEXT[result.method]}`
   )
   if (result.status === "undetermined") {
-    lines.push("言語サーバーから診断が届かず、判定できなかった")
+    // terraform-ls などは、エラーの無いファイルに通知を送らない。検査が終わっていないことと見分けられない
+    lines.push(
+      result.reason === "budget-exhausted"
+        ? "1回の呼び出しで待てる時間の合計を使い切ったので、判定できなかった。このファイルだけを渡して、もう1度呼ぶ"
+        : "言語サーバーから診断が届かず、判定できなかった。エラーが無いときに通知を送らない言語サーバーもある。その言語の検査コマンドなど、別の手段で確かめる"
+    )
     return lines.join("\n")
   }
   if (result.status === "unverified") {
