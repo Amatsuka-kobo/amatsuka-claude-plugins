@@ -38,7 +38,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 | コミットの件名の末尾の `(<slug>)` | `(<親> <サブ>)` |
 | オーケストレーター・本体・作業者・委譲先 | 自分 |
 | 本文の §0 が解く値(`testsDir`・`runsDir`・実行モード・ARCHITECTURE・ドメインマップ) | 「前提の値」 |
-| 本文の §2.1 のコミットの決まり | 文書のフェーズでは、`pass-gate` を通した直後に、そのフェーズの文書だけをコミットする。test-spec と dev-plan は、両方の `pass-gate` を通した後にコミットする。コードのフェーズでは、単位ごとにコミットする |
+| 本文の §2.1 のコミットの決まり | 文書のフェーズでは、`pass-gate` を通した直後に、そのフェーズの文書だけをコミットする。test-spec と dev-plan は、両方の `pass-gate` を通した後(test-spec を飛ばすサブは dev-plan の `pass-gate` の後)にコミットする。コードのフェーズでは、単位ごとにコミットする |
 | 本文の §2.1 の pr フェーズの前の確認 | test-loop の `pass-gate` の前に `cd "<wt>" && git status --short` を確かめ、未コミットの run の成果物をコミットする。`start-phase pr` の前にも確かめ、未コミットのファイルが残っていたら、コミットせずに `undecided` で返す |
 | 本文の §3 の作業の契約・読むスキルの言う「作業の契約」 | この契約を指す。この契約は、単位の報告の要約の記録、`codiel-state` の呼び出し、文書のコミットを作業に含める |
 | `brief.md` | 無い。`brief.md` が渡すとされる値は、自分で読んで解く |
@@ -188,7 +188,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 ### フェーズごとに読むもの
 
-フェーズは表の上から順に進める。`start-phase <フェーズ>` の直後に、そのフェーズの手順ファイルを読む。in_progress のフェーズから続けるときは、`start-phase` を呼び直さず、手順ファイルと読むスキルを読んでから続ける。読むスキルは `<plugin-root>/skills/<スキル名>/SKILL.md` にある。
+フェーズは表の上から順に進める。`start-phase <フェーズ>` の直後に、そのフェーズの手順ファイルを読む。test-spec・dev-plan の手順ファイルは、`start-phase test-spec` を呼ぶ前に読む。in_progress のフェーズから続けるときは、`start-phase` を呼び直さず、手順ファイルと読むスキルを読んでから続ける。読むスキルは `<plugin-root>/skills/<スキル名>/SKILL.md` にある。
 
 | フェーズ | 手順ファイル | 読むスキル |
 | --- | --- | --- |
@@ -202,7 +202,8 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 ### 標準の run との違い
 
 - design では、設計ウォークスルーを行わない。新しい画面名の確認は、design の `pass-gate` の前に行う。`scale` が `light` のサブでは、test-spec の中で行う。
-- test-spec と dev-plan は、先に両方の `start-phase` を呼んでから文書を書く。`spec.md`・`cases.md`・`dev-plan.md` は、両方の `pass-gate` を通した後にコミットする。
+- test-spec を作るサブでは、test-spec と dev-plan の両方の `start-phase` を先に呼んでから文書を書く。`spec.md`・`cases.md`・`dev-plan.md` は、両方の `pass-gate` を通した後にコミットする。
+- test-spec を飛ばすと判定したサブと、test-spec の `verdict` が `SKIPPED` のサブは、`<手順>/phase-test-spec.md` の「テストを作るかの判定」の順に進める。
 - test-spec の仕様のディレクトリの `spec.md`・`cases.md` を書いた後、test-spec のゲートの前に、レビューを1回だけ行う。レビューの単位は作らない。
   - `<報告>/test-spec-review.md` が無ければ、`test-spec-review` で返す。Workflow が、別の担当(test-spec のレビュアー)にレビューさせる。
   - 依頼文に「test-spec のレビューの指摘」があれば、全件を `<報告>/test-spec-review.md` に書き、各指摘に採否と理由を付ける。指摘が0件なら「所見なし」と書く。受け入れ基準を満たすために要るケースを削る指摘は採らない。
