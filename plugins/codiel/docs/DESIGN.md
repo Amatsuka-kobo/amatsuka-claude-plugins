@@ -138,7 +138,7 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
                ▶ 全件が通ったら `pass-gate`
    ▼
 [intent-sync]  承認済みの受け入れ基準の変更と、途中でユーザーが追記した原文を、派生文の
-               セクションへ人の確認つきで反映する(原文のセクション自体は書き換えない)。
+               セクションへ、人かアドバイザーの確認つきで反映する(原文のセクション自体は書き換えない)。
                `docs/intents/domains/` の持続層と、run が当たる種別の `docs/intents/design/` の設計資料を更新する
                (当たる種別が無い run では更新しない)。`basicDesignDir`(既定 `docs/design`)の下にファイルがあれば、
                設計資料は `basicDesignDir` の下の成果物を更新し、`docs/intents/design/` には書かない(1.1.1)。
@@ -228,6 +228,12 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
 - 手順が定める確認は、pr フェーズの開始時(`start-phase pr` の後)の run の外のファイルの扱いと `codiel` ラベルを作れないときの用意、
   test-spec の新しい画面の名前、test-loop の broken の原因を決められないとき、
   委譲先が決めずに返した単位などである。triage の起票の判断は、所見ごとに 1 問で聞く。
+- 次の場面では、`mark-ask` の前にアドバイザーサブエージェントへ相談し、「記録に無いので人に回す」が返った問いだけを聞く
+  (手順は `orchestrating-runs` の `references/advisor.md`)。作業者が `undecided` か `declined` で返したとき、
+  委譲が 2 回続けて失敗したとき、環境の失敗が実行し直しても残るとき、Workflow のサブが問いを返したとき、
+  intent-sync で反映内容を確認するとき(持続層との矛盾・古い記述・違反の確認を含む)、finalize で派生文・設計・実装が
+  原文と食い違うときである。認証切れのように人の操作でしか直らない失敗、原文の要望そのものを変える判断、
+  hook が確認か拒否を返した問いは相談しない。サブエージェントは相談せず、差し戻す。
 - run の途中の発言が、待っている問いへの答えでなく、成果物か進め方を変える要望のときは、
   adjust への割り込みとして扱う(§14)。
 
@@ -495,7 +501,7 @@ intent にだけ残す。
 | intent | 読む。関係する領域の制約をユーザーに示す |
 | design(標準)/ test-spec・dev-plan(軽量) | 読む。制約を設計・仕様・手順の前提にする |
 | review | 読む。制約への違反は severity high の所見にする |
-| intent-sync | 書く。取り込みを行う唯一のフェーズ。intent の `## 意図的な制約` の表の行を、確認で取り込まないと答えた行を除いてすべて取り込み、未写しの失敗の記録を写す。今回の変更で古くなった `## 目的`・`## 意図的な制約`・`## 非ゴール`・`## 失敗の記録` の記述を、承認を得て改訂・削除する |
+| intent-sync | 書く。取り込みを行う唯一のフェーズ。intent の `## 意図的な制約` の表の行を、確認で取り込まないと答えた行を除いてすべて取り込み、未写しの失敗の記録を写す。今回の変更で古くなった `## 目的`・`## 意図的な制約`・`## 非ゴール`・`## 失敗の記録` の記述を、人かアドバイザーの承認を得て改訂・削除する |
 | finalize | 最後の intent-sync より後に出た失敗の記録を `## 失敗の記録` に書き足す。ほかのエントリとセクションは書き換えない |
 
 `knowledgeTarget` は、プロジェクトが `metatron.config.json` を持ち、metatron が構造の文書を管理しているかを
@@ -697,8 +703,8 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
   接続が拒否される・ポートが使用中・必要なサービスが無い、といった理由の失敗は「環境の失敗」とし、
   未実装による失敗にもプロダクトの失敗にも数えない。作業者は理由と出力の抜粋を報告に挙げ、
   動いている単位が無いときに 1 回だけ単独で実行し直す(この扱いは
-  test-code・implement・test-loop・`/codiel:test` に共通)。実行し直しても環境の失敗なら、人に
-  確かめる。報告のファイルはオーケストレーターが書く(§3)。
+  test-code・implement・test-loop・`/codiel:test` に共通)。run の中で実行し直しても環境の失敗なら、
+  アドバイザーに相談し、記録に無ければ人に確かめる。報告のファイルはオーケストレーターが書く(§3)。
 - **E2E のレポート(決定 103〜105)**: E2E は仕様のディレクトリごとに 1 回の実行にし、`results.json` と
   スクリーンショットを、オーケストレーターが契約に書いた `<testsDir>/e2e/…/reports/<日時>-<slug>/`
   へ出す(worktree の中で実行しても、出力はメインの作業ツリーに出す)。実行の結果から
@@ -759,7 +765,7 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
 | `fixing-failures` | systematic-debugging | test-loop の NG 修正、fix-loop のレビュー所見修正を担う。根本原因特定→最小修正。**テストコード・`spec.md`・`cases.md` を触る修正の禁止**(所見がテストに向くときは `set-test-edit` の間だけ解除される)。「テストの方が間違っている」と思ったら、修正せずに報告する(`implementing` の `references/fix-mode.md`) |
 | `reviewing-diffs` | requesting-code-review | design.md・テスト仕様書・intent の原文(`## ASIS`/`## TOBE`)と `## 受け入れ基準` を基準に diff をレビュー。severity 定義(critical/high/medium/low、原文の要望の未達・持続層の制約違反・この diff が起こした誤動作と回帰は high)、PR か課題への投稿(`vcs` が none なら投稿しない)。観点ごとのレビューに共通のプロセス(観点別の焦点は `skills/reviewing-diffs/references/` に記載)。軽量な run では design.md の代わりに intent と dev-plan.md を入力にする |
 | `fixing-review-findings` | receiving-code-review | 指摘の技術的検証→妥当なら修正、不当なら根拠を添えて反論コメント。盲目的追従の禁止。review フェーズの所見は重大度によらず直し、再レビューの所見は critical / high を直す。所見ごとに採否を記録し、不採用にした critical / high は反論を記録する。不採用にした medium / low は triage へ持ち越す |
-| `syncing-intents` | (独自) | intent-sync フェーズの運転規約。承認済みの受け入れ基準の変更と、途中でユーザーが追記した原文を、人の確認つきで派生文のセクションへ反映する。持続層(`docs/intents/domains/`)と設計資料(`docs/intents/design/`。`basicDesignDir` の下に成果物があればそちら)の更新。本文の規律:「原文のセクションは書き換えない」「intent の `status` を `done` にしない(finalize だけが付ける)」 |
+| `syncing-intents` | (独自) | intent-sync フェーズの運転規約。承認済みの受け入れ基準の変更と、途中でユーザーが追記した原文を、人かアドバイザーの確認つきで派生文のセクションへ反映する。持続層(`docs/intents/domains/`)と設計資料(`docs/intents/design/`。`basicDesignDir` の下に成果物があればそちら)の更新。本文の規律:「原文のセクションは書き換えない」「intent の `status` を `done` にしない(finalize だけが付ける)」 |
 | `filing-followup-issues` | (独自) | triage フェーズの運転規約。medium / low 指摘の一覧提示の形式、所見 1 件を 1 問にした起票の確認(「起票する」「見送る」)と、まとめ方の確認。`ticket` が none 以外: Issue 本文の書式(intent 草案の形。所見の内容・severity・根拠・対象ファイル・元 PR へのリンク)とラベル付け、既存 Issue との重複確認、**ISSUE_TEMPLATE の活用**(`ticket-<ticket>.md` の「テンプレートを探す」で探し、指摘の種類に最も合うテンプレートを選択、テンプレートがない場合のみ既定書式で起票)。none: `status: proposed` の intent 草案として `docs/intents/` に書く。本文の規律:「ユーザーの指示なしに起票しない」 |
 
 ### スキル本文に置かない根拠(退避)
@@ -844,7 +850,8 @@ codiel の指示層は特定の MCP サーバーやツールを名指しせず�
 委譲するときは契約を依頼文にし、自分で作業するときは契約を自分への作業指示として使う。
 作業者は報告の 1 行目に `result: done`・`result: undecided`・`result: declined` のどれかを書く。
 委譲先が `undecided` か `declined` で返したら、契約の不備なら契約を直してやり直し、それ以外は同じフェーズの
-待ちがすべて消えてから人に聞く(「判断を示して続ける」「委譲先を変えて続ける」「中止」)。
+アドバイザーに相談し、記録に無いので
+人に回すと返ったら、待ちがすべて消えてから人に聞く(「判断を示して続ける」「委譲先を変えて続ける」「中止」)。
 実装・テストのドメイン別注意事項は
 `skills/implementing/references/{frontend,data,infra}.md` に置く(backend は行動を変える規律が無いので 2026-12-08 に外した)。`infra` は、IaC・
 Kubernetes のマニフェスト・Dockerfile・CI の定義など、インフラをコードで管理する変更に当てる。
