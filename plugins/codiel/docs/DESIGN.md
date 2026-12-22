@@ -201,7 +201,7 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
   `pass-gate` は、フェーズが `in_progress` であることを確かめ(workflow は全サブのマージも確かめ)、
   通した時点の HEAD を記録する。フェーズの順序は次のフェーズの `start-phase` が検査し、
   その HEAD を使う連続性の検査は、コードを書くフェーズを最初に `start-phase` したときと、
-  サブでコード系のフェーズを `skip-phase` するときだけが行う(§3)。
+  test-code とサブのコード系のフェーズを `skip-phase` するときだけが行う(§3)。
 - review の security 観点は、秘密情報と破壊的な操作を、差分の文脈を読んで所見にする(§18)。
 - 修正のループ(implement・test-code のステップの修正、test-loop、fix-loop)に上限は置かない(1.1)。
   `record-attempt` は回数を数えるだけで、止める働きは持たない。
@@ -350,7 +350,7 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
   "status": "active",                     // run の状態。active | awaiting_human | awaiting_outcome | completed | rejected | stopped
   "phase": "implement",            // 現在フェーズ
   // phases の各フェーズは、status・attempts・verdict・note を持つ。verdict は skip・モードに合わず飛ばしたときの
-  // "SKIPPED" だけで、それ以外は null。passedHead は pass-gate を通した時点の HEAD(サブでコード系のフェーズを
+  // "SKIPPED" だけで、それ以外は null。passedHead は pass-gate を通した時点の HEAD(test-code か、サブでコード系のフェーズを
   // skip-phase したときは、skip した時点の HEAD)、startHead は
   // コードを書くフェーズ(workflow・test-code・implement・test-loop・fix-loop)を始めた時点の HEAD
   "phases": {
@@ -376,14 +376,14 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
 - **state.json は AI が直接書けない**。フェーズ遷移は同梱スクリプト `codiel-state`(Bash 経由で実行)
   だけが行い、スクリプトが遷移の正当性を機械的に検証する:
   - ゲート必須フェーズ(`GATED`)は `complete-phase` では通せず、`pass-gate` で通す
-    (skip できる design・fix-loop と、モードに合わず init が飛ばすフェーズを除く)。
+    (skip できる design・test-spec・test-code・fix-loop と、モードに合わず init が飛ばすフェーズを除く)。
     `pass-gate` は `in_progress` のフェーズだけを通す
   - フェーズ順序のスキップ不可(intent → discuss → workflow → design → … の順序を強制)
   - 試行カウンタは `record-attempt` で増やすだけで、減らす操作は無い。フェーズを戻したとき(`reopen`・`adjust-end`・`sub-reset`)だけ、戻したフェーズの分が 0 に戻る
   - フェーズの連続性: `pass-gate` が通した時点の HEAD を `passedHead` に記録し、コードを書くフェーズ
     (workflow・test-code・implement・test-loop・fix-loop)を最初に `start-phase` したときに、直前のゲートの `passedHead` と今の HEAD を照らす。
-    開始し直すときは照らさない。サブでコード系のフェーズを `skip-phase` するときも同じに照らし、skip した時点の HEAD をそのフェーズの `passedHead` に記録する。
-    直前のゲートに `passedHead` が無ければ照らさない(メインの run で `skip-phase` したフェーズは持たない)。ただし workflow の開始は、`passedHead` を持つ最も近いゲートまで遡り、持つゲートが無ければ開始できない。
+    開始し直すときは照らさない。test-code を `skip-phase` するときと、サブでコード系のフェーズを `skip-phase` するときも同じに照らし、skip した時点の HEAD をそのフェーズの `passedHead` に記録する。
+    直前のゲートに `passedHead` が無ければ照らさない(`skip-phase` したフェーズは、test-code とサブのコード系のフェーズのほかは持たない)。ただし workflow の開始は、`passedHead` を持つ最も近いゲートまで遡り、持つゲートが無ければ開始できない。
     照らし方は直前のゲートで分かれる。コードを書くフェーズなら、今の HEAD が `passedHead` と等しいことを求める。
     文書のフェーズなら、`passedHead` が今の HEAD の祖先で、`passedHead` から HEAD までの変更のパスが、
     run の文書・テスト仕様(`testsDir`)・設計資料(`basicDesignDir`)・intent 文書(サブの分を含む)・
@@ -391,10 +391,11 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
     workflow の開始は、変更が discuss の文書と intent 文書だけであることを求める。
     外れたときは、コミットを残すなら `stop` の後に `reopen --to <フェーズ>` でそのフェーズをやり直すよう案内して失敗する。
     `reopen` と `adjust-end`(フェーズを戻すとき)と `sub-reset` は戻した時点の HEAD を `rebaseHead` に記録し、戻した後の最初の検査は `passedHead` でなく `rebaseHead` と照らす。
-    次の `pass-gate` が `rebaseHead` を消す。
+    次の `pass-gate` か test-code の `skip-phase` が `rebaseHead` を消す。
     この検査は、コミットの時点が決まっていることを前提にする。コード系のフェーズでは、成果物を `pass-gate` の前にコミットし、
     `pass-gate` の後は次の `start-phase` までコミットを足さない。文書のフェーズでは、成果物を `pass-gate` の直後にコミットし、
     その後に足してよいのは、上に挙げた許可のパスの下のファイルだけである。
+    test-code を `skip-phase` で飛ばすときは、文書のコミットを先に済ませ、implement の `start-phase` までコミットを足さない。
     正本は `skills/orchestrating-runs/SKILL.md` の §2.1 である。
 - **並列実装・test-code・test-loop のステップ**は `step-add --kind step|test-code|test-loop` で登録し、
   `reviewing` へ進むときは単位の報告(`--report`)を求める(下の「報告の検査」)。
@@ -771,7 +772,7 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
 - `syncing-intents`(`steps/intent-sync/report.md`): 領域ごとの行を1回の追記で書き、`取り込み:` を末尾に置くのは、途中で止まったときに `取り込み:` の有無だけで全行が揃っているかを判定できるようにするためである。
 - `reviewing-diffs`(application 観点の「スキーマとデータ」。1.2 までは data 観点): 不可逆な操作は、観点ファイルが、design.md に根拠と既存データの移行・切り戻しの手順があるかを確かめる。
 - `orchestrating-runs`(active な run の数): 同時に active にできる run を1つに限るのは、hooks の `findActiveRun` が active な run は1つだけという前提で動くためである。
-- `orchestrating-runs`(`skip-phase`): `codiel-state` の `SKIPPABLE` は `discuss`・`design`・`fix-loop` の3フェーズだけを持ち、`discuss` と `design` の `skip-phase` は `state.scale` が `light` のときだけ成功する。
+- `orchestrating-runs`(`skip-phase`): `codiel-state` の `SKIPPABLE` は `discuss`・`design`・`test-spec`・`test-code`・`fix-loop` の5フェーズだけを持ち、`discuss` と `design` の `skip-phase` は `state.scale` が `light` のときだけ成功する。
 - `orchestrating-runs`(`stop` の後片付けの順): `waits` が空になってから worktree を削除するのは、委譲が止まる前に、書き込み中の worktree を消さないためである。
 - `orchestrating-runs`(待ちの消し忘れ): 待ちの記録が残っている間は `stop-guard` が停止を止めないので、消し忘れた待ちがあると、未完了のままの停止を検出できなくなる。
 - `orchestrating-runs`(`codiel-state` の並列呼び出し): `codiel-state` を並列の Bash で呼ばないのは、state の読み書きにファイルロックが無く、並列に呼ぶと更新が失われるためである。

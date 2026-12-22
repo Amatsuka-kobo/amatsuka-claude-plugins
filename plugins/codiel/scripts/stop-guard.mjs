@@ -71,7 +71,13 @@ var CODE_PHASES = new Set([
   "test-loop",
   "fix-loop"
 ]);
-var SKIPPABLE = new Set(["discuss", "design", "fix-loop"]);
+var SKIPPABLE = new Set([
+  "discuss",
+  "design",
+  "test-spec",
+  "test-code",
+  "fix-loop"
+]);
 var LIGHT_ONLY_SKIPPABLE = new Set(["discuss", "design"]);
 var TERMINAL = new Set([
   "stopped",
