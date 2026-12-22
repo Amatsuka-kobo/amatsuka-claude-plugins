@@ -1,6 +1,6 @@
 ---
 name: fixing-review-findings
-description: Codiel の fix-loop フェーズで、オーケストレーター本体が review-<m>.md の全所見の採否を決め、採った所見の修正の単位と、critical・high を採らないときの反論の記録までを運転するときに使う。orchestrating-runs が名指しで起動する。
+description: Codiel の fix-loop フェーズで、オーケストレーター本体が review-<m>.md の所見の修正の単位と再レビュー、採否と理由の記録、critical・high を直さないときの反論の記録までを運転するときに使う。orchestrating-runs が名指しで起動する。
 ---
 
 # fix-loop 運転規約
