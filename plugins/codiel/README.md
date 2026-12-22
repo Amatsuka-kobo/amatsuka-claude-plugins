@@ -359,7 +359,7 @@ Workflow の中のエージェントは、利用者と対話できません。�
 - テストの仕様とテストコード(`<testsDir>/`)
 - E2E のレポートの `results.json`・`summary.md`・`failure.md`
 
-共有しないのは次の置き場です。`.gitignore` の行で外すのは `.codiel/runs/`・`.codiel/reports/` と E2E のレポートの画像などで、
+共有しないのは次の置き場です。`.gitignore` の行で外すのは `.codiel/runs`・`.codiel/reports` と E2E のレポートの画像などで、
 `.codiel/worktrees/` は run の最初の worktree の作成時に `.git/info/exclude` へ加わります。
 
 - `.codiel/runs/`(run ごとの state・作業の単位の brief と報告・各回のテスト結果とレビュー所見)
@@ -375,6 +375,11 @@ Workflow の中のエージェントは、利用者と対話できません。�
 更新後の `/codiel:run` が未初期化と判定して止まり、`/codiel:init` を案内します。
 `/codiel:init` をやり直すと、足りない行が足されます。
 `/codiel:init` の成果物は run の外のファイルなので、コミットは利用者が行ってください。
+
+1.5.1 から、`/codiel:init` が `.gitignore` に足す行は `.codiel/runs` と `.codiel/reports` です(以前は末尾に `/` がありました)。
+`/` 付きの行は git がシンボリックリンクに当てないので、この2つをリンクにしても git に載らないようにしました。
+リンクにしていなければ、`/` 付きの行のままで使えます。リンクにしたプロジェクトに `/` 付きの行しか無いと、
+`/codiel:run` が止まって `/codiel:init` を案内します。
 
 1.1 へ上げたら、`/codiel:init` をやり直してください。`CLAUDE.md` の `## Codiel` が同梱の文面と違えば差分を示して置き換えるかを聞き、GitHub のリポジトリで `codiel` ラベルが無ければ作るかを聞きます。置き換えなくても run は止まらず、設計資料も intent-sync で書かれます。ただし、run の外で作業する AI に設計資料の置き場(`docs/intents/design/`)と、それを intent-sync の外で書き換えない規則が伝わりません。
 
