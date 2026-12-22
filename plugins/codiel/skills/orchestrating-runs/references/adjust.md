@@ -25,6 +25,7 @@ triage の後の adjust では、何を直したいか、聞きたい点があ�
 ## 会話の間
 
 - 人と会話し、頼まれた修正を run ブランチの作業ツリーで行い、`codiel(adjust): <要約> (<slug>)` でコミットする。
+- 振る舞いを変えたら、対応する仕様のディレクトリの `spec.md`・`cases.md` とテストも直す。
 - Issue は、`ticket-<state.ticket>.md` の「課題を起票する」が課題を起票するサービスなら、`<!-- codiel:generated -->` を含む本文で起票できる。
 - `git push` と PR の作成は、hook が拒む。adjust で入れたコミットは、`adjust-end` の検査を通した後にだけ出せる。
 - 使える `codiel-state` のコマンドは、`get`・`subs`・`sub-reset`・`sub-drop`・`sub-update`・`stop`・`adjust-end` と、サブの待ちを解く `resume --slug <slug> --sub <サブ>` である。`start-phase`・`pass-gate`・`complete-phase`・`skip-phase`・`mark-ask`・`wait-add` と、`--sub` を付けない `resume` は失敗する。人への問いは、`mark-ask` を挟まずに AskUserQuestion だけで聞く。
@@ -81,7 +82,7 @@ triage の後の adjust では、何を直したいか、聞きたい点があ�
 | `spec.md`・`cases.md` | `test-spec` |
 | `dev-plan.md` | `dev-plan` |
 | テストのコード | `test-code` |
-| 製品のコード | `test-loop` |
+| 製品のコード。振る舞いの変更に合わせて直した `spec.md`・`cases.md` とテストを含む | `test-loop` |
 | Workflow モードの親で、マージ済みのサブの成果物(設計書・テスト仕様・テスト・製品のコード) | `test-loop`。親は design〜implement をモードに合わないフェーズとして通しているので、そこへは戻れない |
 | Workflow モードの親で、サブを作り直したい | `workflow`。直したい内容は新しいサブ intent にし、`sub-add` で足す。マージ済みのサブは作り直せない |
 | 持続層の文書(`docs/intents/domains/`・`docs/intents/design/`) | `intent-sync` |

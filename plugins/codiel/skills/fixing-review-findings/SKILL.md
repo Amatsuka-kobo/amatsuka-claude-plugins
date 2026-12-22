@@ -29,7 +29,7 @@ fix-loop フェーズで、`reports/review-<m>.md` の所見の修正と再レ�
 
 1. 最新の `reports/review-<m>.md` に `- 投稿:` の行が無ければ、`../orchestrating-runs/references/review-common.md` の「所見の統合と投稿」の手順2・3を先に行う。そのファイルから、採否を記録していない所見と、採用して `resolution-<連番>.md` が無い所見を抽出する。review フェーズの `review-<m>.md` は全所見を重大度によらず直し、再レビューの `review-<m>.md` は critical・high を直して medium・low を直さない。直す所見は、対象コード・intent・`design.md`・`spec.md` と突き合わせて技術的に検証する。`state.mode` が `workflow` の run では、`design.md` の代わりに、`orchestrating-runs` の `references/phase-review.md` が入力ファイルに挙げるサブ intent とサブの設計の文書を使う。読み取りだけの単位で調査してよいが、妥当性の最終判断はオーケストレーター自身が行う。所見ごとに採否と理由を記録する。
 2. 所見がテスト・`spec.md`・`cases.md` の誤りや不足に向くときは、`codiel-run codiel-state.mjs set-test-edit --slug <slug>` を実行してから、`writing-test-specs`・`scripting-tests` に従う単位でテスト側を先に直す(振る舞いを変える修正ではコード修正前にテストの失敗を確かめる)。その単位が終わった直後(委譲したときは `waits/<id>.md` に書いて `wait-done` した直後)に `codiel-run codiel-state.mjs clear-test-edit --slug <slug>` を実行する。
-3. 採用した所見のうち、コードの修正が必要なものは、ドメインごとに実装の修正の単位(`implementing` の `references/fix-mode.md` の (b) レビュー所見由来)で直し、完了した所見ごとに `resolution-<連番>.md` を記録する。
+3. 採用した所見のうち、コードの修正が必要なものは、ドメインごとに実装の修正の単位(`implementing` の `references/fix-mode.md` の (b) レビュー所見由来)で直し、完了した所見ごとに `resolution-<連番>.md` を記録する。持続層の文書(`docs/intents/domains/`・`docs/intents/design/`)を指す所見は、単位に出さずにオーケストレーターが直し、同じく記録する。
 4. 不採用にした critical・high は修正せず、`rebuttal-<連番>.md` を記録し、要約・反論根拠・`rebuttal-<連番>.md` のパスを「反論済み一覧」に追記する。
 5. 1つの `review-<m>.md` に対する修正サイクルがすべて返った時点で(修正を1件以上出したときだけ)、`codiel-run codiel-state.mjs record-attempt fix-loop --slug <slug>` を1回呼ぶ。
 6. `running-regression-tests` の手順で回帰全体を実行する。パスしたら `../../references/services/vcs-<state.vcs>.md` の「push する」で PR のブランチを最新化し(「行わない」なら飛ばす)、「修正報告の投稿」を行う。

@@ -3,7 +3,7 @@
 
 使い方:
   codiel_ab.py run --before <ref> --after <ref|WORKTREE> --out <dir> --answers <json>
-                   [--bench ~/codiel-cost-bench] [--start 0f23d8d] [--intent docs/intents/2026-10-02-todo-title-search.md]
+                   [--bench ~/codiel-cost-bench] [--start 0f23d8d] [--start-after <ref>] [--intent docs/intents/2026-10-02-todo-title-search.md]
                    [--scale 標準|軽量] [--models sonnet,opus] [--runs 1]
                    [--idle-minutes 45] [--max-hours 8] [--max-replies 80]
   codiel_ab.py judge --out <dir> --prompt <md> [--model opus] [--reps 2] [--timeout 1800]
@@ -396,9 +396,9 @@ def snapshot(job, info, args, started):
     if info["session"]:
         # sandbox の中も同じパスで mount するので、transcript のディレクトリ名はホストと同じ規則になる
         fetch(job, f"{SANDBOX_HOME}/.claude/projects/" + re.sub(r"[^A-Za-z0-9]", "-", str(work)), tmp / "projects")
-    start = sgit(job, "rev-parse", "--verify", "-q", f"{args.start}^{{commit}}", check=False).strip()
+    start = sgit(job, "rev-parse", "--verify", "-q", f"{job['start']}^{{commit}}", check=False).strip()
     if not start:
-        raise InfraError(f"sandbox の中で開始コミット {args.start} を引けなかった")
+        raise InfraError(f"sandbox の中で開始コミット {job['start']} を引けなかった")
     commits = sgit(job, "log", "--all", "--format=%H%x09%s", f"{start}..")
     # run が切ったブランチは state に記録されている。state はエージェントが書けるので、名前の形とブランチの実在を確かめる
     branch = str((read_state(work) or {}).get("branch") or "")
@@ -458,6 +458,8 @@ def run(args):
     meta = {"before": resolve(args.before), "after": resolve(args.after), "scale": args.scale, "models": models,
             "runs": args.runs, "start": args.start, "intent": args.intent, "bench": str(Path(args.bench).expanduser()),
             "answers": hashlib.sha256(Path(args.answers).read_bytes()).hexdigest()[:12], "template": args.template}
+    if args.start_after:
+        meta["startAfter"] = args.start_after
     env_file = Path(args.env_file).expanduser()
     if not env_file.exists():
         sys.exit(f"{env_file} が無い。sandbox.local.example.env をコピーして値を書く")
@@ -473,9 +475,12 @@ def run(args):
     meta_path = out / META
     if meta_path.exists():
         old = json.loads(meta_path.read_text())
-        if {k: old.get(k) for k in meta} != meta:
+        if {k: old.get(k) for k in meta} != meta or old.get("startAfter") != args.start_after:
             sys.exit(f"{out} は別の条件で採取済みである。新しい --out を使う")
     else:
+        # 誤った開始コミットを meta に書くと、直した後に同じ --out で続けられない
+        for start in (args.start, args.start_after or args.start):
+            git(Path(meta["bench"]), "rev-parse", "--verify", f"{start}^{{commit}}")
         # codiel の複製を終えてから meta を書く。途中で止まっても、再実行で複製からやり直せる
         shutil.rmtree(out / "plugin", ignore_errors=True)
         for label in LABELS:
@@ -483,7 +488,7 @@ def run(args):
         meta["created"] = datetime.now().strftime("%Y-%m-%d")
         meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2))
     # 前後を交互に回し、時間帯による偏りが片方に寄らないようにする
-    jobs = [{"label": label, "model": model, "n": n, "plugin": out / "plugin" / label,
+    jobs = [{"label": label, "start": meta.get("startAfter", args.start) if label == "after" else args.start, "model": model, "n": n, "plugin": out / "plugin" / label,
              "dir": out / "runs" / label / f"{model}-{n}", "work": out / "work" / f"cab-{out.name}-{label}-{model}-{n}"}
             for n in range(1, args.runs + 1) for model in models for label in LABELS]
     for job in jobs:
@@ -494,7 +499,7 @@ def run(args):
         if job["dir"].exists():
             shutil.rmtree(job["dir"])
         job["dir"].mkdir(parents=True)
-        prepare_bench(Path(meta["bench"]), args.start, job["work"])
+        prepare_bench(Path(meta["bench"]), job["start"], job["work"])
         job["sandbox"] = sandbox_name(job["work"])
         started = time.time()
         print(f"start {name} {datetime.now():%H:%M} sandbox={job['sandbox']}", flush=True)
@@ -503,7 +508,7 @@ def run(args):
             sbx("create", "--name", job["sandbox"], "-t", args.template, "--pull", "never", "--no-progress",
                 "claude", str(job["work"]), f"{job['plugin']}:ro")
             # snapshot が sandbox の中の git で開始コミットを引けるかを、run を回す前に確かめる
-            sgit(job, "rev-parse", "--verify", "-q", f"{args.start}^{{commit}}")
+            sgit(job, "rev-parse", "--verify", "-q", f"{job['start']}^{{commit}}")
             info = drive(job, rules, args)
             if info["end"] in ("auth", "no-init", "sbx-error"):
                 raise InfraError(f"claude が起動しなかったか、途中で異常終了した({info['end']})。{job['dir'] / 'stream.jsonl'} を読む")
@@ -913,6 +918,8 @@ def main():
     p.add_argument("--answers", required=True)
     p.add_argument("--bench", default="~/codiel-cost-bench")
     p.add_argument("--start", default="0f23d8d")
+    # /codiel:init が題材に置くものを変えたときだけ、改修後の開始コミットを分ける
+    p.add_argument("--start-after")
     p.add_argument("--intent", default="docs/intents/2026-10-02-todo-title-search.md")
     p.add_argument("--scale", default="標準", choices=["標準", "軽量"])
     p.add_argument("--models", default="sonnet,opus")
