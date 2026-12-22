@@ -768,10 +768,10 @@ describe("廃止した役割 ID の通知", () => {
 
 describe("advisor の役割", () => {
   it("廃止にも未知にも扱わず、対応表に載せる", () => {
-    place("adviser", ["model: fable", "agent-policy-role: advisor"])
+    place("advisor", ["model: fable", "agent-policy-role: advisor"])
     const output = context({ AMATSUKA_AGENT_AUTO_INJECTION: "claude" })
 
-    expect(output).toContain("[advisor]: adviser")
+    expect(output).toContain("[advisor]: advisor")
     expect(output).not.toContain("廃止済みの役割 ID")
     expect(output).not.toContain("未知の役割 ID")
   })

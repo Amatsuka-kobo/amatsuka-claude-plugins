@@ -135,8 +135,10 @@ run があれば自動的に再開します。人の確認を待って `awaiting
                  フォローアップの Issue を起票(課題を置くサービスが無ければ intent 草案を書く)
 [adjust]         人と AI が run の規則に縛られずに会話し、修正や Issue の起票をする。終えるときは
                  AI がやり直すフェーズを提案し、人が決める。必ず人を待つ
-[finalize]       intent の原文(`## ASIS`/`## TOBE`)の要望ごとに達成/未達/要確認/持ち越しを報告し、
-                 持ち越しを除いてすべて達成のときだけ intent の status を done にして run を終了
+[finalize]       intent の原文(`## ASIS`/`## TOBE`)の要望ごとに達成/未達/要確認/持ち越しを判定し、
+                 持ち越しを除いてすべて達成のときだけ intent の status を done にして run を終了。
+                 報告は、人の判断が必要な事柄と人が次に行う操作だけ。PR がマージかクローズ済みなら、
+                 push も新しい PR の作成もせず、コミットを run ブランチに残す
                  (結末は、次の `/codiel:run` か `/codiel:test` の起動時に、PR のマージ/クローズを確かめて記録)
 ```
 
@@ -423,7 +425,7 @@ PR・Issue・コメントの投稿を検査するのは、`gh` と GitHub の AP
     - REST: `contents/<パス>` への PUT・DELETE、`git/refs` への POST(ref の作成)、`git/refs/<ref>` への PATCH、`merges`・`merge-upstream`・`branches/<ブランチ>/rename` への POST、`pulls/<番号>/update-branch` への PUT
     - GraphQL: `createCommitOnBranch`・`createRef`・`updateRef`・`updateRefs`・`mergeBranch`・`updatePullRequestBranch`
   - git の alias(同じコマンドの `-c alias.…`・`git config alias.…`・`include.path` での取り込み、設定済みの alias)、変数とコマンド置換のサブコマンド(`git $p`・`git $(…)`)、コマンドの位置と `xargs`・`find -exec` の後ろの `git-push`、`send-pack`、`subtree push`、`hub push`・`hub pull-request`、gh の alias(本文が `api` で始まる alias は展開した `gh api` として読む)
-  - `gh pr new`・`gh issue new`。gh が `create` の別名として受けるので、`create` と同じフェーズ・本文・ラベルの条件で止めます。
+  - `gh pr new`。gh が `create` の別名として受けるので、`create` と同じフェーズ・本文・ラベルの条件で止めます。`gh issue new` も `create` の別名として読み、本文の条件だけを当てます。
   - `python3 -c`・`node -e` など、インタプリタの `-c`・`-e` の値に書いたコードの中の `git push`・`gh pr create`(`xargs python3 -c`・`pnpm exec node -e` のように前置きのコマンドがあっても読む)
   - `env -S`・`env --split-string` の値に書いたコマンド
   - `xargs git push`・`eval "git push"`・`$(git push)`・`find -exec git push` と、`git submodule foreach` の値・`git rebase` の `-x`・`--exec` の値に書いた push。`bash -c` と同じく、値を中のコマンドとして読みます。受け手がシェル(`bash`・`sh`・`zsh`・`dash`・`ksh`・`su`・`runuser`・`fish`・`pwsh`。`bash<<'EOF'` のように空白が無い形と、`cat <<EOF | bash` のように同じパイプラインにあるものを含む)の heredoc と here-string の本文、`-c` の値(`-ce`・`-xc` の束と、`-c -e` の形を含む。pwsh は `-Command`)も同じです。`cat > file <<EOF` のように受け手がシェルでない本文は読みません。
