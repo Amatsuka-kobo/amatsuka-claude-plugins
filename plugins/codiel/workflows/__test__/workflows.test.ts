@@ -607,6 +607,42 @@ test("implement-subs は、サブが test-spec のレビューを求めると、
   ])
 })
 
+test("implement-subs は、サブが implement のレビューを求めると、レビュアーの指摘を渡して続けさせる", async () => {
+  const subReplies = [{ result: "implement-review" }, { result: "pr-created" }]
+  const { calls } = await runScript(
+    "implement-subs",
+    argsOf([sub("sub-a")]),
+    ({ prompt }) =>
+      prompt.includes("implement のレビュアー")
+        ? done([{ title: "[low] 未使用の定義", body: "消す" }])
+        : subReplies.shift()
+  )
+  expect(calls).toHaveLength(3)
+  expect(calls[2].prompt).toContain(
+    "## implement のレビューの指摘\n- [low] 未使用の定義\n消す"
+  )
+})
+
+test("implement-subs は、implement のレビュアーが done 以外を返したら、phase を implement にして review の役割で返す", async () => {
+  const { result } = await runScript(
+    "implement-subs",
+    argsOf([sub("sub-a")]),
+    ({ prompt }) =>
+      prompt.includes("implement のレビュアー")
+        ? { result: "declined", reason: "断った", findings: [] }
+        : { result: "implement-review" }
+  )
+  expect(result).toEqual([
+    {
+      slug: "sub-a",
+      role: "review",
+      result: "declined",
+      phase: "implement",
+      reason: "断った"
+    }
+  ])
+})
+
 test("implement-subs は、test-spec のレビュアーが done 以外を返したら、phase を test-spec にして review の役割で返す", async () => {
   const { result, calls } = await runScript(
     "implement-subs",

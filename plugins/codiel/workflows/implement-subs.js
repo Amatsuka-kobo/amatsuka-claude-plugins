@@ -118,14 +118,15 @@ function settle(r) {
 }
 // ---- 共通の終わり ----
 
-// サブの担当は、test-spec の `spec.md`・`cases.md` を書いた後と、test-code の全単位を merged にした後、
-// レビューの記録が無ければ test-spec-review か test-code-review で返す。
+// サブの担当は、test-spec の `spec.md`・`cases.md` を書いた後、test-code の全単位を merged にした後、
+// implement の全ステップを merged にした後に、レビューの記録が無ければ、下の REVIEWS の名前で返す。
 // この結果はスクリプトの中で受け、オーケストレーターへは返さない
 
 // 結果の名前と、レビュアーの名前と、止まったときに返すフェーズ
 const REVIEWS = {
   "test-spec-review": { name: "test-spec", phase: "test-spec" },
-  "test-code-review": { name: "test-code", phase: "test-code" }
+  "test-code-review": { name: "test-code", phase: "test-code" },
+  "implement-review": { name: "implement", phase: "implement" }
 }
 const SUB_SCHEMA = {
   type: "object",

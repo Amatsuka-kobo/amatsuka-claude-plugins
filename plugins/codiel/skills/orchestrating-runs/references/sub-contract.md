@@ -1,6 +1,6 @@
 # サブ intent の作業の契約
 
-Workflow が起動したサブの担当・観点のレビュアー・test-spec のレビュアー・test-code のレビュアー・修正の担当は、依頼文が名指しした役割のセクションと「全役割に共通の規律」に従う。フェーズの進め方は、標準の run の手順ファイルと読むスキルに従い、この契約が定める違いだけを変える。手順ファイル・読むスキルとこの契約が食い違うときは、この契約に従う。
+Workflow が起動したサブの担当・観点のレビュアー・test-spec のレビュアー・test-code のレビュアー・implement のレビュアー・修正の担当は、依頼文が名指しした役割のセクションと「全役割に共通の規律」に従う。フェーズの進め方は、標準の run の手順ファイルと読むスキルに従い、この契約が定める違いだけを変える。手順ファイル・読むスキルとこの契約が食い違うときは、この契約に従う。
 
 ## 記号
 
@@ -120,7 +120,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 | --- | --- | --- |
 | サブの担当 | `start-phase pr` の直後 | `vcs-<vcs>.md` と、「課題にラベルを付ける」「PR の本文に書く課題」を呼ぶ `ticket-<ticket>.md` |
 | 修正の担当 | 「始め方」の手順2の前 | `vcs-<vcs>.md` |
-| 観点のレビュアー・test-spec のレビュアー・test-code のレビュアー | 読まない | なし |
+| 観点のレビュアー・test-spec のレビュアー・test-code のレビュアー・implement のレビュアー | 読まない | なし |
 
 親の run とサブの担当で形が違う操作は、ファイルの「サブの担当」の項の形で書く。
 
@@ -216,6 +216,12 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
   - 採った指摘を `<wt>` の上で直してコミットし、Red の確認をし直す。
   - 最後に、`<報告>/test-code-review.md` の末尾へ `修正: 済み` の行を足す。指摘が0件のときと、採る指摘が0件のときも足す。
   - 続けるときに `<報告>/test-code-review.md` があれば、手順6の再開の決まりに従う。`steps/test-code-review/report.md` は、`修正: 済み` の行と読み替える。
+- implement の手順9では、レビューの単位を作らない。
+  - 全ステップを `merged` にした後、`<報告>/implement-review.md` が無ければ、`implement-review` で返す。Workflow が、別の担当(implement のレビュアー)にレビューさせる。
+  - 依頼文に「implement のレビューの指摘」があれば、全件を `<報告>/implement-review.md` に書き、各指摘に採否と理由を付ける。指摘が0件なら「所見なし」と書く。テスト・`spec.md`・`cases.md` に向く指摘は採らない。
+  - 採った指摘を `<wt>` の上で直してコミットし、全ステップの通すテストを実行し直す。
+  - 最後に、`<報告>/implement-review.md` の末尾へ `修正: 済み` の行を足す。指摘が0件のときと、採る指摘が0件のときも足す。
+  - 続けるときに `<報告>/implement-review.md` があれば、手順9の再開の決まりに従う。`steps/implement-review/report.md` は、`修正: 済み` の行と読み替える。
 - Red の対象を求める差分の起点は `<親ブランチ>` である。`cd "<wt>" && git diff <親ブランチ>...HEAD -- <cases.md のパス>` で読む。
 - test-loop は、最新の `test-run-<回>.md` の判定が `green` になってから `pass-gate` を呼ぶ。
 - pr フェーズでは、「ラベルを作る」を行わない。
@@ -271,6 +277,17 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 - 指摘は1件ずつ `findings` に入れる。`title` には一行要約を、`body` には観点・対象(`<パス>:<行>`)・内容・提案を入れる。
 - 指摘を返すときは `result` を `done` にする。指摘が無ければ `findings` を空の配列にする。
 - 差分を読めないときは `undecided`、引き受けないときは `declined` で返す。どちらも `reason` を入れ、`findings` を空の配列にする。
+
+## implement のレビュアー
+
+サブの implement の差分を、保守性の観点でレビューする。手順ファイルは読まない。
+
+- `<plugin-root>/skills/reviewing-diffs/SKILL.md` と、同じスキルの `references/maintainability.md` を読む。そのスキルが作業の契約の「## 前提」に求める値は、「前提の値」の `testsDir`・ARCHITECTURE のパスと、次の項の差分の範囲である。
+- 差分は `cd "<wt>" && git diff <state の phases.implement.startHead>...<ブランチ> -- . ':(exclude,glob)<testsDir>/**/reports/**'` で読む。
+- `<wt>` を読むだけにする。ファイルを書かず、git とサービスで状態を変えない。`codiel-state` は `get` と `config` だけを呼ぶ。
+- 指摘は1件ずつ `findings` に入れる。`title` には `[<severity>] <一行要約>` を、`body` にはスキルの所見の項目(観点・対象・抜粋・内容・根拠・提案)をそのまま入れる。
+- 指摘を返すときは `result` を `done` にする。指摘が無ければ `findings` を空の配列にする。
+- 観点ファイルか差分を読めないときは `undecided`、引き受けないときは `declined` で返す。どちらも `reason` を入れ、`findings` を空の配列にする。
 
 ## 修正の担当
 
