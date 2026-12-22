@@ -1045,13 +1045,13 @@ function configDir(cfg, key, fallback) {
     throw new Error(`${key} に .. のセグメントは使えません: ${v}`);
   return normalizeRel(v);
 }
+var CODIEL_IGNORED = [".codiel/runs", ".codiel/reports"];
 function gitignoreLines(testsDir) {
   const base = normalizeRel(testsDir);
   const prefix = base === "." ? "" : `${base}/`;
   const reports = `${prefix}e2e/**/reports/[0-9]*-*`;
   return [
-    ".codiel/runs/",
-    ".codiel/reports/",
+    ...CODIEL_IGNORED,
     `${reports}/**`,
     `!${reports}/results.json`,
     `!${reports}/summary.md`,
@@ -1061,7 +1061,8 @@ function gitignoreLines(testsDir) {
 function missingGitignoreLines(codielRoot, required) {
   const file = path3.join(codielRoot, ".gitignore");
   const present = new Set(fs3.existsSync(file) ? fs3.readFileSync(file, "utf8").split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== "" && !l.startsWith("#")) : []);
-  return required.filter((l) => !present.has(l));
+  const isLink = (rel) => fs3.lstatSync(path3.join(codielRoot, rel), { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
+  return required.filter((l) => !present.has(l) && !(CODIEL_IGNORED.includes(l) && present.has(`${l}/`) && !isLink(l)));
 }
 function parseArgs(argv) {
   const pos = [];

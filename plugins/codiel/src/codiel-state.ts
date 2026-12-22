@@ -785,6 +785,9 @@ function configDir(
   return normalizeRel(v)
 }
 
+// git に載せない codiel の置き場。末尾に `/` を付けると、git がシンボリックリンクに当てない
+const CODIEL_IGNORED = [".codiel/runs", ".codiel/reports"]
+
 // .gitignore に要る行(設計書 §6.15.5)。E2E の 4 行は、実行ごとのディレクトリの中を無視し、
 // 直下の results.json・summary.md・failure.md だけを戻す。runsDir は共有するので行を置かない。
 function gitignoreLines(testsDir: string): string[] {
@@ -793,8 +796,7 @@ function gitignoreLines(testsDir: string): string[] {
   const prefix = base === "." ? "" : `${base}/`
   const reports = `${prefix}e2e/**/reports/[0-9]*-*`
   return [
-    ".codiel/runs/",
-    ".codiel/reports/",
+    ...CODIEL_IGNORED,
     `${reports}/**`,
     `!${reports}/results.json`,
     `!${reports}/summary.md`,
@@ -804,6 +806,7 @@ function gitignoreLines(testsDir: string): string[] {
 
 // .codiel を持つディレクトリの .gitignore に無い必須の行を返す。行は前後の空白を除いた
 // 完全一致で比べ、`#` で始まる行と空行を数えない。ファイルが無ければ全行を返す。
+// 1.5.0 までの init が書いた `/` 付きの行は、パスがシンボリックリンクでないときだけ満たすとみなす。
 function missingGitignoreLines(
   codielRoot: string,
   required: string[]
@@ -818,7 +821,15 @@ function missingGitignoreLines(
           .filter((l) => l !== "" && !l.startsWith("#"))
       : []
   )
-  return required.filter((l) => !present.has(l))
+  const isLink = (rel: string): boolean =>
+    fs
+      .lstatSync(path.join(codielRoot, rel), { throwIfNoEntry: false })
+      ?.isSymbolicLink() ?? false
+  return required.filter(
+    (l) =>
+      !present.has(l) &&
+      !(CODIEL_IGNORED.includes(l) && present.has(`${l}/`) && !isLink(l))
+  )
 }
 
 function parseArgs(argv: string[]): {
