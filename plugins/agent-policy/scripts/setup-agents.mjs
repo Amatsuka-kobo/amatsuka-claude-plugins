@@ -104,13 +104,18 @@ var ROLES = [
     label: "敵対的レビュー",
     kind: "readonly",
     tools: ["Read", "Grep", "Glob", "Bash"]
+  },
+  {
+    id: "advisor",
+    label: "設計・計画・実装のアドバイザー",
+    kind: "readonly",
+    tools: ["Read", "Grep", "Glob"]
   }
 ];
 var RETIRED_ROLE_REPLACEMENTS = {
   "final-review": "complex-review",
   "gate-review": "complex-review",
-  "design-plan": null,
-  advisor: null
+  "design-plan": null
 };
 function isRetiredRole(id) {
   return Object.hasOwn(RETIRED_ROLE_REPLACEMENTS, id);
@@ -745,7 +750,8 @@ var ASSIGNMENTS = {
     "knowledge-elicitation": ["haiku"],
     "code-review": ["sonnet"],
     "complex-review": ["fable"],
-    "adversarial-review": ["opus"]
+    "adversarial-review": ["opus"],
+    advisor: ["fable"]
   }
 };
 var RECOMMENDED = {
@@ -761,7 +767,8 @@ var RECOMMENDED = {
   "knowledge-elicitation": ["haiku", "gpt-luna"],
   "code-review": ["gpt-sol", "sonnet"],
   "complex-review": ["gpt-astra", "fable"],
-  "adversarial-review": ["opus", "gpt-sol"]
+  "adversarial-review": ["opus", "gpt-sol"],
+  advisor: ["fable"]
 };
 var EFFORT = {
   escalation: { fable: "high", "gpt-astra": "high" },
@@ -776,7 +783,8 @@ var EFFORT = {
   "knowledge-elicitation": { haiku: "low", "gpt-luna": "low" },
   "code-review": { sonnet: "high", "gpt-sol": "high" },
   "complex-review": { "gpt-astra": "high", fable: "high" },
-  "adversarial-review": { opus: "high", "gpt-sol": "high" }
+  "adversarial-review": { opus: "high", "gpt-sol": "high" },
+  advisor: { fable: "high" }
 };
 function effortFor(roleIds, modelId) {
   let highest;

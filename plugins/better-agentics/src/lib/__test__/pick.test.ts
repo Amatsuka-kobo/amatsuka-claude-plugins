@@ -309,6 +309,39 @@ describe("候補", () => {
     expect(jev.requests).toHaveLength(0)
   })
 
+  it("consult は Jev を呼ばず advisor を返し、外していれば no-candidates", async () => {
+    const jev = fakeJev({})
+    const input = JSON.stringify({ reason: "consult", task: { summary: "x" } })
+    expect(await pickDelegate(input, deps([], jev.ask))).toEqual({
+      ok: true,
+      reason: "consult",
+      agents: [
+        {
+          role: "advisor",
+          mode: "standard",
+          agentType: "general-purpose",
+          model: "fable",
+          effort: "high",
+          preamble: "standard:advisor:en"
+        }
+      ]
+    })
+    expect(
+      await pickDelegate(input, deps([def("sage", "advisor")], jev.ask))
+    ).toEqual({
+      ok: true,
+      reason: "consult",
+      agents: [{ role: "advisor", mode: "custom", agentType: "sage" }]
+    })
+    expect(
+      await pickDelegate(input, {
+        ...deps([], jev.ask),
+        ...disabled("advisor")
+      })
+    ).toMatchObject({ ok: false, error: "no-candidates" })
+    expect(jev.requests).toHaveLength(0)
+  })
+
   it("design-plan-review は Jev を呼ばず design-review と knowledge-elicitation を返す", async () => {
     const jev = fakeJev({})
     const input = JSON.stringify({
@@ -734,7 +767,8 @@ describe("エラー", () => {
           { id: "a", summary: "y" }
         ]
       }),
-      JSON.stringify({ reason: "stuck", task: {} })
+      JSON.stringify({ reason: "stuck", task: {} }),
+      JSON.stringify({ reason: "consult", task: {} })
     ]) {
       expect((await errorOf(raw))?.error, raw).toBe("invalid-input")
     }
