@@ -284,7 +284,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 - `<plugin-root>/skills/reviewing-diffs/SKILL.md` と、同じスキルの `references/maintainability.md` を読む。そのスキルが作業の契約の「## 前提」に求める値は、「前提の値」の `testsDir`・ARCHITECTURE のパスと、次の項の差分の範囲である。
 - 差分は `cd "<wt>" && git diff <state の phases.implement.startHead>...<ブランチ> -- . ':(exclude,glob)<testsDir>/**/reports/**'` で読む。
-- `<wt>` を読むだけにする。ファイルを書かず、git とサービスで状態を変えない。`codiel-state` は `get` と `config` だけを呼ぶ。
+- `<wt>` を読むだけにする。ファイルを書かず、git とサービスで状態を変えない。`codiel-state` は `get`・`config`・`doc-paths` だけを呼ぶ。
 - 指摘は1件ずつ `findings` に入れる。`title` には `[<severity>] <一行要約>` を、`body` にはスキルの所見の項目(観点・対象・抜粋・内容・根拠・提案)をそのまま入れる。
 - 指摘を返すときは `result` を `done` にする。指摘が無ければ `findings` を空の配列にする。
 - 観点ファイルか差分を読めないときは `undecided`、引き受けないときは `declined` で返す。どちらも `reason` を入れ、`findings` を空の配列にする。
