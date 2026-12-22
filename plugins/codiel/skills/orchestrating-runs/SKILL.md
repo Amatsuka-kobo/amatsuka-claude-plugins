@@ -189,7 +189,7 @@ intent・discuss・design・triage は手順ファイルを持たず、フェー
 | `references/phase-review.md` | `start-phase review` の直後 |
 | `references/phase-fix-loop.md` | `start-phase fix-loop` の直後 |
 | `references/adjust.md` | `adjust-start` を呼ぶ前(triage の後と、割り込みの合図を受けたとき)、`reopen` が adjust へ戻した直後、state に `adjust` がある run を続けるとき |
-| `references/phase-finalize.md` | adjust を終えて finalize の作業を始める前 |
+| `references/phase-finalize.md` | adjust(`adjustEnabled` が false の run では triage)を終えて finalize の作業を始める前 |
 | `references/delegation-env.md` | test-code・implement・test-loop・fix-loop に入ったとき |
 | `references/review-common.md` | review に入ったとき、fix-loop で再レビューの単位を始める前 |
 | `references/e2e.md` | E2E を実行する単位を始める前 |
@@ -204,9 +204,9 @@ intent・discuss・design・triage は手順ファイルを持たず、フェー
 
 手順ファイルは次の4時点で読む。
 
-1. フェーズ開始時: `start-phase` の直後(adjust は `adjust-start` の前、finalize は adjust 完了後)。
+1. フェーズ開始時: `start-phase` の直後(adjust は `adjust-start` の前、finalize は adjust 完了後で、`adjustEnabled` が false の run では triage の完了後)。
 2. 共有手順を使う直前: 上表の条件に入ったとき。
-3. 再開時: `references/resume.md` を読み、待ちの処理ややり直しより前に `codiel-state get --slug <slug>` で state を確認し、`status` が `in_progress` または `awaiting_human` の全フェーズの手順ファイル(test-spec・dev-plan は `phase-test-spec.md`、state に `adjust` があれば `adjust.md`、adjust が `passed` で finalize 未完了なら `phase-finalize.md`)とそれらが使う共有手順とサービスのファイルを読む。
+3. 再開時: `references/resume.md` を読み、待ちの処理ややり直しより前に `codiel-state get --slug <slug>` で state を確認し、`status` が `in_progress` または `awaiting_human` の全フェーズの手順ファイル(test-spec・dev-plan は `phase-test-spec.md`、state に `adjust` があれば `adjust.md`、adjust が `passed`、または `adjustEnabled` が false で triage が `passed` の run で、finalize 未完了なら `phase-finalize.md`)とそれらが使う共有手順とサービスのファイルを読む。
 4. compaction 後(会話の先頭が要約で始まるとき): 次の順で読み直す。
    1. このスキルの本文を Read し直す。
    2. 要約から slug を取って `codiel-state get --slug <slug>` を呼ぶ。slug が無ければ `codiel-state get --active` のうち `status` が `active` または `awaiting_human` の run を使う(0件か2件以上なら人に確認する)。

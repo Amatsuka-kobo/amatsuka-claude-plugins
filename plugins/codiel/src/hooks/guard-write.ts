@@ -439,7 +439,7 @@ try {
     if (phase === "intent-sync") pass()
     // finalize の作業中(triage が passed で、finalize がまだ status を awaiting_outcome にしていない間)は、
     // 最後の intent-sync より後に出た失敗の記録を持続層へ写す。finalize は start-phase を呼ばないので、
-    // この間の phase は adjust-end が書いた finalize のままである(adjust の前の run は triage のままだった)。
+    // この間の phase は adjust-end が書いた finalize のままである。adjust を通らない run では triage のままである。
     if (st.phases.triage?.status === "passed" && !sub) pass()
     emit(
       "ask",

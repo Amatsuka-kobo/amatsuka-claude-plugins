@@ -129,6 +129,10 @@ export interface RunState {
   // stop が adjust.startHead を残したもの。adjust の途中で止めた run を reopen が adjust へ戻すとき、
   // 新しい adjust.startHead に引き継ぐ。adjust-end と、adjust 以外へ戻す reopen で消す(1.3 設計書 2.5)
   adjustBaseHead?: string
+  // triage の後に adjust を通すか。init が AMATSUKA_CODIEL_ENABLE_ADJUST_PHASE から決め、以降は変えない。
+  // false の run は finalize が adjust を SKIPPED で通す。割り込みの adjust はこの値に関係なく使える。
+  // 持たない state は有効として扱う
+  adjustEnabled?: boolean
 }
 
 // adjust の間の記録。割り込みでは、割り込む前の状態を from 以下に控える
@@ -1970,6 +1974,10 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     if (flags["base-branch"]) state.baseBranch = flags["base-branch"]
     Object.assign(state, ticketTarget(root, services.ticket))
     if (domainMode) state.domainMode = domainMode
+    state.adjustEnabled = ["1", "true", "on"].includes(
+      process.env.AMATSUKA_CODIEL_ENABLE_ADJUST_PHASE?.trim().toLowerCase() ??
+        ""
+    )
     const p = runStatePath(root, slug)
     writeState(p, state)
     return ok({ statePath: p, state })
@@ -2695,7 +2703,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     if (!PHASES.includes(phase)) fail(`不正なフェーズ: ${phase}`)
     if (phase === "adjust")
       fail(
-        `adjust は start-phase で始められません。triage の後は codiel-state adjust-start --slug ${flags.slug ?? "<slug>"} で入り、codiel-state adjust-end で出ます`
+        `adjust は start-phase で始められません。triage の後は codiel-state adjust-start --slug ${flags.slug ?? "<slug>"} で入り、codiel-state adjust-end で出ます。state の adjustEnabled が false の run では、adjust に入らず finalize へ進みます`
       )
     const latest = load()
     const st = latest.state
@@ -2746,7 +2754,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     if (!PHASES.includes(phase)) fail(`不正なフェーズ: ${phase}`)
     if (phase === "adjust")
       fail(
-        `adjust は skip-phase で飛ばせません。triage の後は codiel-state adjust-start --slug ${flags.slug ?? "<slug>"} で入り、codiel-state adjust-end で出ます`
+        `adjust は skip-phase で飛ばせません。triage の後は codiel-state adjust-start --slug ${flags.slug ?? "<slug>"} で入り、codiel-state adjust-end で出ます。state の adjustEnabled が false の run では、adjust に入らず finalize へ進みます`
       )
     if (!SKIPPABLE.has(phase))
       fail(
@@ -3019,14 +3027,25 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
 
   if (cmd === "finalize") {
     const latest = load()
+    const { adjust } = latest.state.phases
+    const skipAdjust =
+      latest.state.adjustEnabled === false && adjust.status === "pending"
     for (const [name, ph] of Object.entries(latest.state.phases)) {
-      if (name === "finalize") continue
+      if (name === "finalize" || (name === "adjust" && skipAdjust)) continue
       if (ph.status !== "passed")
         fail(
           name === "adjust"
             ? `adjust が未完了です(${ph.status})。codiel-state adjust-start --slug ${latest.state.runId} で adjust に入り、人と会話してから codiel-state adjust-end --to continue で終えてください`
             : `フェーズ ${name} が未完了です(${ph.status})`
         )
+    }
+    if (skipAdjust) {
+      Object.assign(adjust, {
+        status: "passed",
+        verdict: "SKIPPED",
+        note: "adjust が無効の run"
+      })
+      latest.state.phase = "finalize"
     }
     latest.state.phases.finalize.status = "passed"
     latest.state.status = "awaiting_outcome"

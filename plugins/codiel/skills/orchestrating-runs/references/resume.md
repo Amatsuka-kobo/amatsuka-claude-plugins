@@ -28,7 +28,7 @@ run を再開するときに読む。`active`・`awaiting_human` の run はこ�
    - 待ちのフェーズが `workflow` でなく、その `verdict` が null でも `SKIPPED` でもないときだけ、`resume` の前に AskUserQuestion で聞く。質問文に、フェーズの名前と `note`、成果物のパスを示す。選択肢は「成果物を確かめて続ける」と「中止」である。「成果物を確かめて続ける」は、成果物が揃っているかを確かめてから、次の項目と同じに進む。「中止」は本文 §2.4 に従う。
    - それ以外の待ちは、`resume --slug <slug>` で戻してから手順8の再開位置で続け、その位置以降の確認(`persistent-layer.md` の手順5など)をやり直す。待ちのフェーズが `workflow` のときは、手順8のサイクルが、進みの表とサブの state から問いを聞き直す。
 8. どの `status` でも、`passed` のフェーズは飛ばし、`in_progress` のフェーズから再開する。
-   - triage が `passed` で adjust が `pending` なら、`adjust-start --slug <slug>` で adjust に入り、`references/adjust.md` に従う。
+   - triage が `passed` で adjust が `pending` なら、state の `adjustEnabled` が false のときは `references/phase-finalize.md` に従って finalize を進める。それ以外は `adjust-start --slug <slug>` で adjust に入り、`references/adjust.md` に従う。
    - workflow: `phase-workflow.md` の「サイクル」の手順1から始める。
    - 環境の失敗の実行し直し済み判定: `running`・`reviewing` 要素の `steps/*/report.md`、test-code の `steps/test-code-review/report.md`、implement の `steps/merge-test-<g>/report.md`・`steps/merge-fix-<g>/report.md`、test-loop の `steps/test-loop-project/report.md` と最新 `test-run-<n>.md`、fix-loop の最新 `test-run-<n+1>.md` に `## 実行し直し` があれば再実行しない。
    - intent-sync: `steps/intent-sync/report.md` が無ければ `syncing-intents` の手順1から始める(intent の `## 変更履歴` に未コミット行があれば手順2〜5は飛ばす)。`report.md` に `設計資料:` 行があれば更新完了とする。`設計資料:` 行が無く `domains` が空なら `syncing-intents` の手順7から、空でなければ `persistent-layer.md` の「再開」で未完了領域を取り込んでから手順7へ進む。
@@ -52,7 +52,7 @@ run を再開するときに読む。`active`・`awaiting_human` の run はこ�
    - `branch` が `null` の `completed` の run は、戻り先を聞かず、`intent` にして手順2へ進む(`--to intent` しか受け付けないため)。
    - `awaiting_outcome` の run は、戻り先を聞かず、`adjust` にして手順3へ進む。その前に、再開してよい PR の状態かを確かめる。`vcs-<state.vcs>.md` の「結末を判定する」が `未確定` であることを確かめる。外れたときは、再開せずに終える。当たったときは、AskUserQuestion で「adjust に戻して直す」「戻さない(取り込み済みか却下のときもこちら)」を聞く。「戻さない」なら、取り込み済みか却下と伝えれば `references/outcome-sync.md` の手順3・4で結末を記録すると伝え、何も変えずに終える。
    - `adjustBaseHead` を持つ run は、`git diff --name-only <adjustBaseHead>..HEAD` を `references/adjust.md` の「戻り先の表」に当てる。表の戻り先(`continue` の行は無視する)と、最初の passed でないフェーズ(`finalize` は `adjust` と読む)のうち、早い方を推奨にして、次の箇条の問いで聞く。変更が無いときは、最初の passed でないフェーズを推奨にする。
-   - `awaiting_outcome` の run と、`branch` が `null` の `completed` の run 以外は、戻り先のフェーズを AskUserQuestion で人に聞く。選べるのは、最初の passed でないフェーズと、それより前のフェーズだけである。`mode` に合わず SKIPPED になっているフェーズ(`mode` が `workflow` の run の design・test-spec・dev-plan・test-code・implement)は選択肢に出さない。`finalize` は選べない。
+   - `awaiting_outcome` の run と、`branch` が `null` の `completed` の run 以外は、戻り先のフェーズを AskUserQuestion で人に聞く。選べるのは、最初の passed でないフェーズと、それより前のフェーズだけである。`mode` に合わず SKIPPED になっているフェーズ(`mode` が `workflow` の run の design・test-spec・dev-plan・test-code・implement)は選択肢に出さない。`finalize` は選べず、triage まで済んだ run は、state の `adjustEnabled` が false でも `adjust` に戻る。
    - 推奨が決まらなければ、最初の passed でないフェーズを推奨にする。
 2. 戻り先が `intent` のときの規模は、`capturing-intent` の承認ゲートで選ぶ。標準の run を Workflow モードに変えたいときは、この手順では変えず、`/codiel:run --workflow <intent のパス>` で始め直すよう案内する。
 3. `stop-cleanup.md` の手順2・3に当たる片付けが済んでいなければ行う。未コミットの E2E レポートをコミットし、戻すフェーズの単位の worktree とブランチを消す。未マージのサブの worktree とブランチは、`stop` の片付けで消えている。コミットしていない変更が作業ツリーに残っていると、`reopen` は失敗する。
