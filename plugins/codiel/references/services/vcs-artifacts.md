@@ -123,7 +123,7 @@ git merge --no-ff <state.branch>
 git push origin <state.baseBranch>
 ```
 
-squash で取り込むときは、`git merge --no-ff <state.branch>` の代わりに `git merge --squash <state.branch>` を実行し、コミットしてから push する。複数のコミットを squash で取り込んだ run は、git から取り込みを確かめられないため、結末の同期で `未確定` のまま残る。
+squash で取り込むときは、`git merge --no-ff <state.branch>` の代わりに `git merge --squash <state.branch>` を実行し、コミットしてから push する。複数のコミットを squash で取り込んだ run は、git から取り込みを確かめられず、結末の同期で `未確定` のまま残る。取り込んだと Claude に伝えると、結末を記録する。
 
 ## 画像を載せる
 
