@@ -157,13 +157,18 @@ var ROLES = [
     label: "敵対的レビュー",
     kind: "readonly",
     tools: ["Read", "Grep", "Glob", "Bash"]
+  },
+  {
+    id: "advisor",
+    label: "設計・計画・実装のアドバイザー",
+    kind: "readonly",
+    tools: ["Read", "Grep", "Glob"]
   }
 ];
 var RETIRED_ROLE_REPLACEMENTS = {
   "final-review": "complex-review",
   "gate-review": "complex-review",
-  "design-plan": null,
-  advisor: null
+  "design-plan": null
 };
 function isRetiredRole(id) {
   return Object.hasOwn(RETIRED_ROLE_REPLACEMENTS, id);
@@ -606,7 +611,7 @@ function retiredRoleBlock(marked) {
   return [
     "次の Agent 定義は廃止済みの役割 ID を宣言している。",
     ...lines,
-    "書き換え先: final-review / gate-review → complex-review、design-plan / advisor → 削除"
+    "書き換え先: final-review / gate-review → complex-review、design-plan → 削除"
   ].join(`
 `);
 }

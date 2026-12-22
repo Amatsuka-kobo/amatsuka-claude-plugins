@@ -23777,32 +23777,33 @@ class Diagnostics {
     }
   }
   async push(doc, budget) {
-    const undetermined = {
+    const undetermined = () => ({
       method: "push",
       status: "undetermined",
+      ...budget.remainingMs <= 0 ? { reason: "budget-exhausted" } : {},
       diagnostics: []
-    };
+    });
     const rechecks = doc.server.sawVersionedPublish && (!doc.server.hasRegistration(WATCHED_FILES) || RECHECKS_THOUGH_REGISTERED.has(doc.server.infoName ?? ""));
     if (rechecks && doc.server.isStale(doc.file)) {
       if (budget.remainingMs <= 0)
-        return undetermined;
+        return undetermined();
       doc.server.closeDocument(doc.file);
       await doc.server.sync(doc.file, doc.languageId, doc.text);
       const fresh = await this.awaitPublish(doc, budget, true);
-      return fresh ? this.pushed(doc, fresh) : undetermined;
+      return fresh ? this.pushed(doc, fresh) : undetermined();
     }
     let found = await this.awaitPublish(doc, budget, false);
     let sentNow = doc.sync.sentTarget;
     if (!found) {
       if (budget.remainingMs <= 0)
-        return undetermined;
+        return undetermined();
       sentNow = true;
       doc.server.closeDocument(doc.file);
       await doc.server.sync(doc.file, doc.languageId, doc.text);
       found = await this.awaitPublish(doc, budget, true);
     }
     if (!found)
-      return undetermined;
+      return undetermined();
     const result = this.pushed(doc, found);
     if (rechecks && !doc.changesKnown && !sentNow && result.diagnostics.length === 0)
       return { ...result, status: "unverified", reason: "changes-unknown" };
@@ -24438,6 +24439,7 @@ function createAsker(elicit, timeoutMs = APPROVAL_TIMEOUT_MS) {
 }
 
 // src/symbol-tools.ts
+import { realpath as realpath3, stat as stat2 } from "node:fs/promises";
 import path7 from "node:path";
 
 // src/locations.ts
@@ -24587,7 +24589,7 @@ function emit(doc, list, room) {
 function formatResult(doc, result, room) {
   const lines = headerLines(infoOf(doc), `診断の取り方: ${METHOD_TEXT[result.method]}`);
   if (result.status === "undetermined") {
-    lines.push("言語サーバーから診断が届かず、判定できなかった");
+    lines.push(result.reason === "budget-exhausted" ? "1回の呼び出しで待てる時間の合計を使い切ったので、判定できなかった。このファイルだけを渡して、もう1度呼ぶ" : "言語サーバーから診断が届かず、判定できなかった。エラーが無いときに通知を送らない言語サーバーもある。その言語の検査コマンドなど、別の手段で確かめる");
     return lines.join(`
 `);
   }
@@ -24984,7 +24986,9 @@ var WORKSPACE_SYMBOLS_INPUT = {
   query: string2().min(1).max(200).describe("シンボルの名前の検索語")
 };
 var NOT_READY = "読み込みが終わっておらず、結果が欠けているかもしれない";
+var NOT_NOTIFIED = "診断の通知が届かず、読み込みが終わったかを確かめられない。結果が欠けているかもしれない";
 var BUSY = "索引の作成中で、結果が欠けているかもしれない";
+var UNSURE_REFERENCES = "指定した位置が、参照の結果に含まれていない。別のシンボルの参照か、欠けた結果かもしれない。定義の行を指定して呼び直すと、正しい参照を得られることがある";
 var TRUNCATED = "…(出力の上限を超えたので打ち切り)";
 var UNSURE_FILES = "U+2028・U+2029・CR だけの改行のどれかを含むファイルがある。言語サーバーによって行の数え方が違うので、そのファイルの行と列は「?」と書き、行の内容は添えない";
 var UNREAD_FILES = "行の内容を読まなかったファイルがある。そのファイルの行と列は、言語サーバーが返した0始まりの値を1始まりにしただけで、確かめていない。列は UTF-16 の位置で、符号位置の数ではない";
@@ -25152,6 +25156,35 @@ function quoted(text) {
     lines.push("  …(打ち切り)");
   return lines;
 }
+async function includesPosition(call, targets) {
+  const at = call.position ?? { line: 0, character: 0 };
+  const reaches = (a, b) => a.line < b.line || a.line === b.line && a.character <= b.character;
+  for (const { uri, range } of targets)
+    if (reaches(range.start, at) && reaches(at, range.end) && await inDocument(call, uri))
+      return true;
+  return false;
+}
+var inDocument = async (call, uri) => (await call.reader.read(uri)).path === call.doc.file;
+async function withDefinition(call, uri, fn) {
+  const { doc } = call;
+  if (await inDocument(call, uri))
+    return fn(doc.uri);
+  const file = localFileOf(uri, doc.file);
+  if (file === undefined)
+    return;
+  const real = await realpath3(file);
+  if (!doc.readableDirs.some((dir) => isSameOrUnder(real, dir)) || (await stat2(real)).size > MAX_FILE_BYTES)
+    return;
+  const languageId = languageIdOf(doc.server.definition, real);
+  const text = await readRegularFile(real);
+  const wasOpen = doc.server.documentState(real) !== undefined;
+  try {
+    return await fn((await doc.server.sync(real, languageId, text)).uri);
+  } finally {
+    if (!wasOpen && !doc.server.hasExited)
+      doc.server.closeDocument(real);
+  }
+}
 async function listed(call, label, targets, max) {
   const head = targets.length > max ? `${label} ${max}件を表示(全${targets.length}件)` : `${label} ${targets.length}件`;
   const lines = [head];
@@ -25203,8 +25236,10 @@ class SymbolTools {
           call.reader.resetNotes();
           outcome = await fn(call, true);
         }
-        if (!primed.ready || outcome.retry)
+        if (outcome.retry || !primed.ready && primed.method !== "push")
           notes.push(NOT_READY);
+        else if (!primed.ready)
+          notes.push(NOT_NOTIFIED);
         if (doc.server.isBusy())
           notes.push(BUSY);
         if (call.reader.wroteUnsure)
@@ -25243,12 +25278,38 @@ class SymbolTools {
       return { lines: [head, ...outcome.lines], retry: outcome.retry };
     });
   }
-  targets(args, operation, method, label, max, extra = {}) {
+  async findReferences(call, definitions) {
+    const { server } = call.doc;
+    const ask = async (at) => readTargets(await server.request("textDocument/references", {
+      ...at,
+      context: { includeDeclaration: true }
+    }));
+    const targets = await ask(this.at(call));
+    if (!supports(call.doc, DEFINITION) || await includesPosition(call, targets))
+      return { targets, unsure: false };
+    try {
+      const [definition] = await definitions().catch((err) => {
+        if (err instanceof JsonRpcError)
+          return [];
+        throw err;
+      });
+      if (!definition)
+        return { targets, unsure: false };
+      const position = definition.range.start;
+      if (position.line === call.position?.line && await inDocument(call, definition.uri))
+        return { targets, unsure: false };
+      const again = await withDefinition(call, definition.uri, (uri) => ask({ textDocument: { uri }, position }));
+      if (again && await includesPosition(call, again))
+        return { targets: again, unsure: false };
+    } catch (err) {
+      if (err instanceof ServerExitedError)
+        throw err;
+    }
+    return { targets, unsure: true };
+  }
+  targets(args, operation, method, label, max) {
     return this.run(args.file, args, [operation], async (call) => {
-      const targets = readTargets(await call.doc.server.request(method, {
-        ...this.at(call),
-        ...extra
-      }));
+      const targets = readTargets(await call.doc.server.request(method, this.at(call)));
       if (targets.length === 0)
         return { lines: [`${call.symbol} の${label}は見つからない`] };
       return { lines: await listed(call, label, targets, max) };
@@ -25261,7 +25322,14 @@ class SymbolTools {
     return this.targets(args, IMPLEMENTATION, "textDocument/implementation", "実装", MAX_TARGETS);
   }
   references(args) {
-    return this.targets(args, REFERENCES, "textDocument/references", "参照", MAX_REFERENCES, { context: { includeDeclaration: true } });
+    return this.run(args.file, args, [REFERENCES], async (call) => {
+      const { targets, unsure } = await this.findReferences(call, async () => readTargets(await call.doc.server.request("textDocument/definition", this.at(call))));
+      const note = unsure ? [UNSURE_REFERENCES] : [];
+      if (targets.length === 0)
+        return { lines: [`${call.symbol} の参照は見つからない`, ...note] };
+      const [head, ...rest] = await listed(call, "参照", targets, MAX_REFERENCES);
+      return { lines: [head, ...note, ...rest] };
+    });
   }
   symbols(args) {
     return this.run(args.file, undefined, [SYMBOLS], async (call) => {
@@ -25369,7 +25437,9 @@ class SymbolTools {
   inspect(args) {
     return this.run(args.file, args, INSPECT_PARTS.map(([, operation]) => operation), async (call) => {
       const { doc } = call;
-      const ask = (method, extra = {}) => doc.server.request(method, { ...this.at(call), ...extra });
+      const ask = async (method) => readTargets(await doc.server.request(method, this.at(call)));
+      let asked;
+      const definitions = () => asked ??= ask("textDocument/definition");
       let retry = false;
       const parts = [
         [
@@ -25385,7 +25455,7 @@ class SymbolTools {
           "定義",
           DEFINITION,
           async () => {
-            const targets = readTargets(await ask("textDocument/definition"));
+            const targets = await definitions();
             if (targets.length === 0)
               return [`${call.symbol} の定義は見つからない`];
             const lines = [countText("定義", targets.length, MAX_TARGETS)];
@@ -25399,14 +25469,14 @@ class SymbolTools {
           "参照",
           REFERENCES,
           async () => {
-            const targets = readTargets(await ask("textDocument/references", {
-              context: { includeDeclaration: true }
-            }));
+            const { targets, unsure } = await this.findReferences(call, definitions);
+            const note = unsure ? [UNSURE_REFERENCES] : [];
             if (targets.length === 0)
-              return [`${call.symbol} の参照は見つからない`];
+              return [`${call.symbol} の参照は見つからない`, ...note];
             const shown = targets.slice(0, MAX_INSPECT_REFERENCES);
             const lines = [
-              targets.length > shown.length ? `参照 ${targets.length}件(先頭の${shown.length}件)` : `参照 ${targets.length}件`
+              targets.length > shown.length ? `参照 ${targets.length}件(先頭の${shown.length}件)` : `参照 ${targets.length}件`,
+              ...note
             ];
             for (const target of shown)
               lines.push(...await locationLines(call.reader, target));
@@ -25417,7 +25487,7 @@ class SymbolTools {
           "実装",
           IMPLEMENTATION,
           async () => {
-            const targets = readTargets(await ask("textDocument/implementation"));
+            const targets = await ask("textDocument/implementation");
             if (targets.length === 0)
               return [`${call.symbol} の実装は見つからない`];
             return listed(call, "実装", targets, MAX_TARGETS);
@@ -25514,7 +25584,7 @@ function rootsSource(server) {
   };
 }
 async function main() {
-  const server = new McpServer({ name: "cogni-code", version: "0.2.2-dev" }, {
+  const server = new McpServer({ name: "cogni-code", version: "0.2.3-dev" }, {
     instructions: INSTRUCTIONS,
     capabilities: { experimental: { "codex/sandbox-state": {} } }
   });

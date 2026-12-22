@@ -24,7 +24,7 @@ export class LocationsError extends Error {
 /** 行の内容を読むファイルの数の上限。1回の呼び出しごと */
 const MAX_FILES = 100
 /** 行の内容を読むファイルの大きさの上限 */
-const MAX_FILE_BYTES = 2 * 1024 * 1024
+export const MAX_FILE_BYTES = 2 * 1024 * 1024
 /** 1回の呼び出しで、行の内容のために読むバイト数の合計の上限 */
 const MAX_TOTAL_BYTES = 8 * 1024 * 1024
 /** URI を載せるときの上限 */
