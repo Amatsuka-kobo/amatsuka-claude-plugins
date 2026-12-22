@@ -1273,7 +1273,7 @@ function isUnder(p: string, dir: string): boolean {
 //
 // run が active か awaiting_human の間は、これを書き換えるコマンドを止める。config.json は
 // testsDir と runsDir を持つ。実装・テスト・修正のフェーズの間に書き換えると、guard-write の
-// テストの保護と、run の文書の確認が外れるためである。
+// テストの保護が外れるためである。
 // 判定は state.json と同じく parseCommands の語の列に当てる(閉じていないクォートでは
 // splitLoosely)。見るのはリダイレクト・tee・sed -i・cp・mv・rm・dd・install である。
 // 既知の限界はどれも書き込みを見逃す側である。
@@ -2357,13 +2357,13 @@ try {
     return run ? [{ root: r, run }] : []
   })
   // run が active・awaiting_human の間は、config.json への書き込みを止める。
-  // testsDir と runsDir を書き換えると、テストの保護と run の文書の確認が外れるため
+  // testsDir と runsDir を書き換えると、テストの保護が外れるため
   for (const { root } of actives) {
     const word = writesCodielConfig(cmd, cwd, root)
     if (word !== undefined)
       emit(
         "deny",
-        `.codiel/config.json(${word})はシェルで書き換えられません。run が active・awaiting_human の間、testsDir と runsDir を書き換えて、テストの保護と run の文書の確認を外すのを防ぐためです。変更するときは、利用者が自分で変更してください`
+        `.codiel/config.json(${word})はシェルで書き換えられません。run が active・awaiting_human の間、testsDir と runsDir を書き換えて、テストの保護を外すのを防ぐためです。変更するときは、利用者が自分で変更してください`
       )
   }
   const extra = remoteWrites(cmd, cwd)

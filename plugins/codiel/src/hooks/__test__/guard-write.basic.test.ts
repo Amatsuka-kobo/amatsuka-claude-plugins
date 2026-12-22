@@ -6,7 +6,10 @@ import {
   advanceRunTo,
   advanceToImplement,
   hook,
-  setupRun
+  RECORDED,
+  SPEC_DIR,
+  setupRun,
+  writeSpec
 } from "./helpers/guard-write-fixtures.js"
 
 test("state.json への直接書き込みは run の有無に関わらず deny(古い置き場の try-1/ も同じ)", () => {
@@ -49,7 +52,7 @@ test("文書フェーズ(intent)中は、src への書き込みも .codiel 配�
   ).toBe(null)
 })
 
-test("implement フェーズ中: src は素通し、testsDir の cases.md と spec.md は ask", () => {
+test("implement フェーズ中: src は素通し、testsDir の cases.md と spec.md は deny", () => {
   const root = setupRun()
   advanceToImplement(root)
   expect(hook(root, "Edit", path.join(root, "src/app.ts"))).toBe(null)
@@ -59,14 +62,14 @@ test("implement フェーズ中: src は素通し、testsDir の cases.md と sp
       "Edit",
       path.join(root, "docs/codiel/tests/e2e/frontend/login/cases.md")
     )?.permissionDecision
-  ).toBe("ask")
+  ).toBe("deny")
   expect(
     hook(
       root,
       "Edit",
       path.join(root, "docs/codiel/tests/e2e/frontend/login/spec.md")
     )?.permissionDecision
-  ).toBe("ask")
+  ).toBe("deny")
   expect(
     hook(
       root,
@@ -135,7 +138,7 @@ test("state.json 保護は大文字パスでもバイパスされない(ケー�
   expect(r?.permissionDecision).toBe("deny")
 })
 
-test("discuss フェーズ中: .codiel 配下(agenda.md/discussion.md)は素通し、src への書き込みは ask", () => {
+test("discuss フェーズ中: .codiel 配下(agenda.md/discussion.md)も src も素通し", () => {
   const root = setupRun()
   advanceRunTo(root, "discuss")
   expect(
@@ -152,16 +155,15 @@ test("discuss フェーズ中: .codiel 配下(agenda.md/discussion.md)は素通�
   expect(hook(root, "Write", path.join(root, "docs/notes.md"))).toBe(null)
 })
 
-test("intent-sync は test-loop の後なので、src への書き込みは ask、docs と .codiel は素通し(#578)", () => {
+test("intent-sync は、src への書き込みも docs と .codiel も素通し", () => {
   const root = setupRun()
   advanceRunTo(root, "intent-sync")
-  const r = hook(root, "Write", path.join(root, "src/app.ts"))
-  expect(r?.permissionDecision).toBe("ask")
-  expect(r?.permissionDecisionReason).toMatch(/intent-sync/)
-  expect(hook(root, "Write", path.join(root, "docs/notes.md"))).toBe(null)
-  expect(
-    hook(root, "Write", path.join(root, ".codiel/runs/demo/try-1/issue.md"))
-  ).toBe(null)
+  for (const f of [
+    "src/app.ts",
+    "docs/notes.md",
+    ".codiel/runs/demo/try-1/issue.md"
+  ])
+    expect(hook(root, "Write", path.join(root, f)), f).toBe(null)
 })
 
 test("intent〜dev-plan の各フェーズでは、src への書き込みを素通しする(#578)", () => {
@@ -188,35 +190,28 @@ test("discuss フェーズ中: <runsDir>/<slug>/ の agenda.md・discussion.md �
     ).toBe(null)
 })
 
-test("cwd がサブディレクトリでも intent-sync の制御が機能する(root/src への書き込みは ask)", () => {
+test("cwd がサブディレクトリでも intent-sync のテストの保護が機能する", () => {
   const root = setupRun()
   advanceRunTo(root, "intent-sync")
+  writeSpec(root, SPEC_DIR, `tests:\n  - ${RECORDED}`)
   const srcDir = path.join(root, "src")
   fs.mkdirSync(srcDir, { recursive: true })
-  const r = hook(srcDir, "Write", path.join(root, "src/app.ts"))
-  expect(r?.permissionDecision).toBe("ask")
+  const r = hook(srcDir, "Write", path.join(root, RECORDED))
+  expect(r?.permissionDecision).toBe("deny")
 })
 
-test("残す分岐の理由の文は、エージェントが次に取れる手を含む(#580)", () => {
+test("テストの保護の理由の文は、フェーズごとに次に取れる手を含む", () => {
   const root = setupRun()
-  advanceRunTo(root, "review")
-  expect(
-    hook(root, "Write", path.join(root, "src/app.ts"))?.permissionDecisionReason
-  ).toMatch(/fix-loop の所見として.*adjust で直してください/)
-  advanceRunTo(root, "intent-sync")
-  expect(
-    hook(root, "Write", path.join(root, "src/app.ts"))?.permissionDecisionReason
-  ).toMatch(/書かずに、人に知らせてください/)
-  advanceRunTo(root, "implement")
-  expect(
-    hook(root, "Write", path.join(root, "docs/codiel/runs/demo/design.md"))
+  writeSpec(root, SPEC_DIR, `tests:\n  - ${RECORDED}`)
+  const reason = (phase: string) => {
+    advanceRunTo(root, phase)
+    return hook(root, "Write", path.join(root, RECORDED))
       ?.permissionDecisionReason
-  ).toMatch(/書き換えずに、誤りを人に知らせてください/)
-  expect(
-    hook(
-      root,
-      "Write",
-      path.join(root, "docs/codiel/tests/units/x.ts/cases.md")
-    )?.permissionDecisionReason
-  ).toMatch(/テストの誤りが疑われるときは/)
+  }
+  expect(reason("intent-sync")).toMatch(/人に知らせてください。どのフェーズ/)
+  expect(reason("pr")).toMatch(/fix-loop の所見として/)
+  expect(reason("review")).toMatch(/fix-loop の所見として/)
+  expect(reason("triage")).toMatch(/adjust で直してください/)
+  expect(reason("finalize")).toMatch(/adjust で直してください/)
+  expect(reason("implement")).toMatch(/テストを変えずに実装を直してください/)
 })

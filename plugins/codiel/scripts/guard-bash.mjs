@@ -1938,7 +1938,7 @@ try {
   for (const { root } of actives) {
     const word = writesCodielConfig(cmd, cwd, root);
     if (word !== undefined)
-      emit("deny", `.codiel/config.json(${word})はシェルで書き換えられません。run が active・awaiting_human の間、testsDir と runsDir を書き換えて、テストの保護と run の文書の確認を外すのを防ぐためです。変更するときは、利用者が自分で変更してください`);
+      emit("deny", `.codiel/config.json(${word})はシェルで書き換えられません。run が active・awaiting_human の間、testsDir と runsDir を書き換えて、テストの保護を外すのを防ぐためです。変更するときは、利用者が自分で変更してください`);
   }
   const extra = remoteWrites(cmd, cwd);
   const pushLike = isGitPush || extra.push;

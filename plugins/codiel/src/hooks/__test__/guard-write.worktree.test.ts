@@ -73,7 +73,7 @@ test("W-1・W-1b: cwd が step の worktree の中なら、テストの保護が
   })
   const cwd = path.join(wt, "src")
   const r1 = hook(cwd, "Write", path.join(wt, CASES))
-  expect(r1?.permissionDecision).toBe("ask")
+  expect(r1?.permissionDecision).toBe("deny")
   expect(r1?.permissionDecisionReason).toContain(`テスト(${CASES})`)
   expect(hook(cwd, "Write", path.join(wt, "src/app/page.tsx"))).toBe(null)
 })
@@ -87,7 +87,7 @@ for (const commitCodiel of [true, false])
     expect(
       hook(path.join(wt, "src"), "Write", path.join(wt, CASES))
         ?.permissionDecision
-    ).toBe("ask")
+    ).toBe("deny")
   })
 
 test("W-5: メインの外の <other>/.codiel/worktrees/ の中では、git に問い合わせず other をルートとみなす", () => {
@@ -98,7 +98,7 @@ test("W-5: メインの外の <other>/.codiel/worktrees/ の中では、git に�
   )
   const wt = path.join(other, worktreeRel("step-1"))
   git(main, ["worktree", "add", "-q", "-b", "codiel/other", wt])
-  // other に run は無いので素通しになる。git に問い合わせればメインの run が見つかり ask になる
+  // other に run は無いので素通しになる。git に問い合わせればメインの run が見つかり deny になる
   expect(hook(wt, "Write", path.join(main, CASES))).toBe(null)
 })
 
@@ -129,6 +129,6 @@ test("P-11: implement で step の worktree の中の記録されたテストは
   // spec.md はメインの作業ツリーにだけ置く(worktree の中の spec.md は読まない)
   writeSpec(main, SPEC_DIR, `tests:\n  - ${RECORDED}`)
   const r = hook(wt, "Write", path.join(wt, RECORDED))
-  expect(r?.permissionDecision).toBe("ask")
+  expect(r?.permissionDecision).toBe("deny")
   expect(r?.permissionDecisionReason).toContain(`テスト(${RECORDED})`)
 })

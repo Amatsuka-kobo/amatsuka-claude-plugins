@@ -13,7 +13,6 @@ import {
   advanceSubTo,
   patchSub,
   SUB,
-  SUB_INTENT,
   setupWorkflowRun,
   subStatePath
 } from "./helpers/workflow-fixtures.js"
@@ -38,18 +37,16 @@ test("サブの worktree への書き込みは、サブの state のフェーズ
   expect(decisionOf(main, path.join(wt, "src/server/a.ts"))).toBeNull()
   // cwd がサブの worktree でも同じに判定する
   expect(decisionOf(wt, "src/server/a.ts")).toBeNull()
-  // コード系フェーズのサブは、run の文書を書き換えない
-  expect(
-    decisionOf(main, path.join(wt, `docs/codiel/runs/${SLUG}/${SUB}/design.md`))
-  ).toBe("ask")
-  // review のサブは、test-loop と review を経ないコードを書かない
+  // review のサブは、テストの保護が当たる
   advanceSubTo(main, "review")
-  expect(decisionOf(main, path.join(wt, "src/server/a.ts"))).toBe("ask")
+  expect(decisionOf(main, path.join(wt, "src/server/a.ts"))).toBeNull()
+  expect(decisionOf(main, path.join(wt, SPEC_DIR, "cases.md"))).toBe("deny")
 })
 
-test("フェーズを始めていないサブの worktree への書き込みは、人に確かめる", () => {
+test("フェーズを始めていないサブの worktree への書き込みは通す", () => {
   const { main, wt } = setupWorkflowRun()
-  expect(decisionOf(main, path.join(wt, "src/server/a.ts"))).toBe("ask")
+  expect(decisionOf(main, path.join(wt, "src/server/a.ts"))).toBeNull()
+  expect(decisionOf(main, path.join(wt, SPEC_DIR, "cases.md"))).toBeNull()
 })
 
 test("サブのテストの保護は、サブの worktree の spec.md から記録済みのテストを読む", () => {
@@ -60,63 +57,78 @@ test("サブのテストの保護は、サブの worktree の spec.md から記�
   expect(decisionOf(main, path.join(wt, RECORDED))).toBeNull()
   writeSpec(wt, SPEC_DIR, `tests:\n  - ${RECORDED}`)
   const out = hook(main, "Write", path.join(wt, RECORDED))
-  expect(out?.permissionDecision).toBe("ask")
-  expect(out?.permissionDecisionReason).toMatch(/改竄の疑い/)
-  expect(decisionOf(main, path.join(wt, SPEC_DIR, "cases.md"))).toBe("ask")
+  expect(out?.permissionDecision).toBe("deny")
+  expect(out?.permissionDecisionReason).toMatch(/テストの期待値/)
+  expect(decisionOf(main, path.join(wt, SPEC_DIR, "cases.md"))).toBe("deny")
   // テストを書くフェーズのサブは、保護に当たらない
   advanceSubTo(main, "test-code")
   expect(decisionOf(main, path.join(wt, RECORDED))).toBeNull()
 })
 
-test("fix-loop を通したサブの worktree では、コンフリクトの解消の書き込みを通す", () => {
+test("fix-loop を通したサブの worktree では、コードの競合の解消は通し、テストの競合は作り直しへ案内する", () => {
   const { main, wt } = setupWorkflowRun()
   advanceSubTo(main, "fix-loop")
   patchSub(main, (s) => {
     s.phases["fix-loop"].status = "passed"
   })
   expect(decisionOf(main, path.join(wt, "src/server/a.ts"))).toBeNull()
+  const out = hook(main, "Write", path.join(wt, SPEC_DIR, "cases.md"))
+  expect(out?.permissionDecision).toBe("deny")
+  expect(out?.permissionDecisionReason).toMatch(
+    /git merge --abort.*sub-reset --from fix-loop/
+  )
 })
 
-test("進行中でないサブと、形の欠けたサブの state では、worktree への書き込みを人に確かめる", () => {
+for (const phase of ["pr", "review"])
+  test(`${phase} のサブは、記録されたテストを deny し、サブの worktree のコードは通す`, () => {
+    const { main, wt } = setupWorkflowRun()
+    advanceSubTo(main, phase)
+    writeSpec(wt, SPEC_DIR, `tests:\n  - ${RECORDED}`)
+    expect(decisionOf(main, path.join(wt, RECORDED))).toBe("deny")
+    expect(decisionOf(main, path.join(wt, "src/server/a.ts"))).toBeNull()
+  })
+
+test("進行中でないサブの worktree はテストの保護だけを当て、形の欠けた state は拒否する", () => {
   const { main, wt } = setupWorkflowRun()
   advanceSubTo(main, "implement")
   const target = path.join(wt, "src/server/a.ts")
-  expect(decisionOf(main, target)).toBeNull()
+  const cases = path.join(wt, SPEC_DIR, "cases.md")
   for (const status of ["awaiting_human", "stopped", "completed"]) {
     patchSub(main, (s) => {
       s.status = status as never
     })
-    const out = hook(main, "Write", target)
-    expect(out?.permissionDecision, status).toBe("ask")
-    expect(out?.permissionDecisionReason, status).toMatch(
-      /進行中ではありません/
-    )
+    expect(decisionOf(main, target), status).toBeNull()
+    expect(decisionOf(main, cases), status).toBe("deny")
   }
   // status の無い state と、中身の無い state
   const raw = JSON.parse(fs.readFileSync(subStatePath(main), "utf8"))
   delete raw.status
   fs.writeFileSync(subStatePath(main), JSON.stringify(raw))
-  expect(decisionOf(main, target)).toBe("ask")
+  expect(decisionOf(main, target)).toBeNull()
+  expect(decisionOf(main, cases)).toBe("deny")
   fs.writeFileSync(subStatePath(main), "{}")
-  expect(decisionOf(main, target)).toBe("ask")
+  const out = hook(main, "Write", target)
+  expect(out?.permissionDecision).toBe("deny")
+  expect(out?.permissionDecisionReason).toMatch(/形が欠けている/)
 })
 
 test("マージ済みのサブの worktree は、サブの state で判定しない", () => {
   const { main, wt } = setupWorkflowRun()
-  advanceSubTo(main, "review")
-  expect(decisionOf(main, path.join(wt, "src/server/a.ts"))).toBe("ask")
+  advanceSubTo(main, "test-code")
+  const cases = path.join(wt, SPEC_DIR, "cases.md")
+  expect(decisionOf(main, cases)).toBeNull()
   patchState(main, (s) => {
     for (const e of s.subs ?? []) e.merged = true
   })
-  // 親の workflow フェーズ(コード系)の規則で通る
-  expect(decisionOf(main, path.join(wt, "src/server/a.ts"))).toBeNull()
+  // 親の workflow フェーズのテストの保護が当たる
+  expect(decisionOf(main, cases)).toBe("deny")
 })
 
-test("読めないサブの state では、サブの worktree への書き込みを人に確かめる", () => {
+test("読めないサブの state では、サブの worktree への書き込みを拒否する", () => {
   const { main, wt } = setupWorkflowRun()
   fs.writeFileSync(subStatePath(main), "{ broken")
   const out = hook(main, "Write", path.join(wt, "src/server/a.ts"))
-  expect(out?.permissionDecision).toBe("ask")
+  expect(out?.permissionDecision).toBe("deny")
   expect(out?.permissionDecisionReason).toMatch(/state を読めない/)
 })
 
@@ -125,48 +137,11 @@ test("サブの state.json の直接の編集を拒否する", () => {
   expect(decisionOf(main, subStatePath(main))).toBe("deny")
 })
 
-test("登録したサブ intent の文書への書き込みは、どのフェーズでも通す", () => {
-  const { main } = setupWorkflowRun()
-  // 親の workflow フェーズでは、ほかの intent 文書は想定外
-  expect(decisionOf(main, "docs/intents/2026-09-27-other.md")).toBe("ask")
-  expect(decisionOf(main, SUB_INTENT)).toBeNull()
-})
-
-test("登録の前のサブ intent は、親の intent と discuss の間だけ、frontmatter の parent で通す", () => {
-  const { main } = setupWorkflowRun()
-  const unregistered = "docs/intents/2026-09-27-sub-b.md"
-  fs.mkdirSync(path.join(main, "docs/intents"), { recursive: true })
-  const write = (parent: string) =>
-    fs.writeFileSync(
-      path.join(main, unregistered),
-      `---\nslug: sub-b\nparent: ${parent}\n---\n`
-    )
-  write(SLUG)
-  // 親の workflow フェーズでは、書き込む内容の parent を材料にしない
-  expect(decisionOf(main, unregistered)).toBe("ask")
-  patchState(main, (s) => {
-    s.phases.workflow.status = "pending"
-    s.phases.discuss.status = "in_progress"
-    s.phase = "discuss"
-  })
-  expect(decisionOf(main, unregistered)).toBeNull()
-  write("another")
-  expect(decisionOf(main, unregistered)).toBe("ask")
-  // 大文字小文字の違う置き場は、intent 文書の置き場ではない
-  fs.mkdirSync(path.join(main, "docs/INTENTS"), { recursive: true })
-  fs.writeFileSync(
-    path.join(main, "docs/INTENTS/x.md"),
-    `---\nparent: ${SLUG}\n---\n`
-  )
-  expect(decisionOf(main, "docs/INTENTS/x.md")).not.toBeNull()
-})
-
 test("親の workflow フェーズのメインの作業ツリーには、コード系フェーズの規則とテストの保護を当てる", () => {
   const { main } = setupWorkflowRun()
   expect(decisionOf(main, "src/server/a.ts")).toBeNull()
   writeSpec(main, SPEC_DIR, `tests:\n  - ${RECORDED}`)
-  expect(decisionOf(main, RECORDED)).toBe("ask")
-  expect(decisionOf(main, `docs/codiel/runs/${SLUG}/design.md`)).toBe("ask")
+  expect(decisionOf(main, RECORDED)).toBe("deny")
 })
 
 test("メインの作業ツリーを symlink 越しに指しても、サブの worktree の新しいファイルをサブの state で判定する", () => {
@@ -177,16 +152,11 @@ test("メインの作業ツリーを symlink 越しに指しても、サブの w
   const viaAlias = path.join(
     alias,
     path.relative(main, wt),
-    "src/server/new.ts"
+    "docs/codiel/tests/units/new/cases.md"
   )
-  expect(decisionOf(alias, viaAlias)).toBe("ask")
-  advanceSubTo(main, "implement")
+  expect(decisionOf(alias, viaAlias)).toBe("deny")
+  advanceSubTo(main, "test-code")
   expect(decisionOf(alias, viaAlias)).toBeNull()
-})
-
-test("フェーズを始める前のサブの worktree では、intent 文書の置き場への書き込みも人に確かめる", () => {
-  const { main, wt } = setupWorkflowRun()
-  expect(decisionOf(main, path.join(wt, "docs/intents/x.md"))).toBe("ask")
 })
 
 test("worktree と名前の先頭が同じ別のディレクトリは、サブの worktree と見なさない", () => {
@@ -196,33 +166,15 @@ test("worktree と名前の先頭が同じ別のディレクトリは、サブ�
   expect(decisionOf(main, `${wt}x/src/a.ts`)).toBeNull()
 })
 
-test("フェーズを始める前のサブの worktree では、intent 文書と同じパスへの書き込みも人に確かめる", () => {
-  const { main, wt } = setupWorkflowRun()
-  expect(decisionOf(main, path.join(wt, SUB_INTENT))).toBe("ask")
-  expect(
-    decisionOf(main, path.join(wt, "docs/intents/2026-09-27-demo.md"))
-  ).toBe("ask")
-})
-
-test("親の intent 文書と同じ名前の、指す先の無い symlink への書き込みも人に確かめる", () => {
-  const { main, wt } = setupWorkflowRun()
-  advanceSubTo(main, "implement")
-  const link = path.join(wt, "docs/intents/2026-09-27-demo.md")
-  fs.mkdirSync(path.dirname(link), { recursive: true })
-  fs.rmSync(link, { force: true })
-  fs.symlinkSync(path.join(main, "src/out.ts"), link)
-  expect(decisionOf(main, link)).toBe("ask")
-})
-
 test("親が人の判断を待つ間も、サブの worktree への書き込みをサブの state で判定する", () => {
   const { main, wt } = setupWorkflowRun()
   advanceSubTo(main, "review")
   patchState(main, (s) => {
     s.status = "awaiting_human"
   })
-  expect(decisionOf(main, path.join(wt, "src/server/a.ts"))).toBe("ask")
+  expect(decisionOf(main, path.join(wt, SPEC_DIR, "cases.md"))).toBe("deny")
   // メインの作業ツリーへの書き込みは、今までどおり止めない
-  expect(decisionOf(main, "src/x.ts")).toBeNull()
+  expect(decisionOf(main, `${SPEC_DIR}/cases.md`)).toBeNull()
 })
 
 test("サブの domain、Workflow の待ち、symlink を通るパスがあっても、範囲の確認はしない(#585)", () => {
@@ -241,7 +193,7 @@ test("サブの domain、Workflow の待ち、symlink を通るパスがあっ�
   expect(decisionOf(main, `${wt}/s/../escaped.ts`)).toBeNull()
 })
 
-test("`.codiel` が外を指す symlink でも、サブの worktree のテストの保護と review の確認が効く(PR #587 の R1-1)", () => {
+test("`.codiel` が外を指す symlink でも、サブの worktree のサブの state のテストの保護が効く(PR #587 の R1-1)", () => {
   const { main, wt } = setupWorkflowRun()
   advanceSubTo(main, "implement")
   writeSpec(wt, SPEC_DIR, `tests:\n  - ${RECORDED}`)
@@ -249,18 +201,8 @@ test("`.codiel` が外を指す symlink でも、サブの worktree のテスト
   fs.renameSync(path.join(main, ".codiel"), real)
   fs.symlinkSync(real, path.join(main, ".codiel"), "dir")
   const viaReal = (rel: string) => path.join(fs.realpathSync(wt), rel)
-  expect(decisionOf(main, viaReal(RECORDED))).toBe("ask")
-  expect(decisionOf(main, path.join(wt, RECORDED))).toBe("ask")
+  expect(decisionOf(main, viaReal(RECORDED))).toBe("deny")
+  expect(decisionOf(main, path.join(wt, RECORDED))).toBe("deny")
   advanceSubTo(main, "review")
-  expect(decisionOf(main, viaReal("src/server/a.ts"))).toBe("ask")
-})
-
-test("サブの worktree の intent 文書への書き込みは、報告で返すよう案内する(#580)", () => {
-  const { main, wt } = setupWorkflowRun()
-  advanceSubTo(main, "implement")
-  const out = hook(main, "Write", path.join(wt, "docs/intents/other.md"))
-  expect(out?.permissionDecision).toBe("ask")
-  expect(out?.permissionDecisionReason).toMatch(
-    /サブでは書かずに、報告で返してください/
-  )
+  expect(decisionOf(main, viaReal(RECORDED))).toBe("deny")
 })

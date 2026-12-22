@@ -3,7 +3,7 @@ import { hook } from "./helpers/guard-bash-fixtures.js"
 import { patchState } from "./helpers/guard-write-fixtures.js"
 import { newProject, setupRun } from "./helpers/run-setup.js"
 
-// --- .codiel/config.json の保護(testsDir と runsDir を書き換えて、テストの保護と run の文書の確認を外すのを防ぐ) ---
+// --- .codiel/config.json の保護(testsDir と runsDir を書き換えて、テストの保護を外すのを防ぐ) ---
 
 // 書き込みの形(リダイレクトは 3 通り)
 const WRITE_FORMS = [
