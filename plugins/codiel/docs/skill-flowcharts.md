@@ -57,6 +57,21 @@ digraph facilitating_design_discussions {
   bulk -> confirm;
   confirm -> present [label="修正あり(該当論点へ)"];
   confirm -> commit [label="承認"];
+
+  review [label="設計ウォークスルー(design フェーズ)\n読み取り単位が design.md を\ndiscussion.md の決定と照らして\n1 回だけレビュー", shape=box];
+  adopt [label="採否と理由を\nsteps/design-review/review.md に書き、\n採った指摘を design.md に反映", shape=box];
+  show [label="要点を本文に示す\n(回答は待たない)", shape=box];
+  conflict [label="再協議事項がある?", shape=diamond];
+  reask [label="ユーザーに聞き\ndiscussion.md と design.md に反映", shape=box];
+  screen [label="新しい画面があれば\n候補から名前を聞く", shape=box];
+  gate [label="pass-gate design", shape=ellipse, style=filled, fillcolor="#ccffcc"];
+
+  commit -> review [label="design.md を書き終えた後", style=dashed];
+  review -> adopt -> show -> conflict;
+  conflict -> reask [label="Yes"];
+  conflict -> screen [label="No"];
+  reask -> screen;
+  screen -> gate;
 }
 ```
 
@@ -82,7 +97,7 @@ digraph writing_design_docs {
   selfcheck [label="各変更対象の根拠を\nintent上で即答できるか?", shape=diamond];
   demote [label="根拠不明な行を削るか\n要件との対応を書き直す", shape=box];
   done [label="design.md を書き終える\n(design.md パス + 影響 unit 数)\n※コミットもオーケストレーターが行う", shape=ellipse, style=filled, fillcolor="#ccffcc"];
-  gate [label="pass-gate design\n(成果物の確認と設計ウォークスルーの後に\nオーケストレーターが呼ぶ)", shape=ellipse];
+  gate [label="pass-gate design\n(成果物の確認と設計ウォークスルー\n(レビューを含む)の後に\nオーケストレーターが呼ぶ)", shape=ellipse];
 
   read_issue -> read_discussion -> read_existing -> map_criteria -> check_criteria;
   check_criteria -> map_criteria [label="No: 未対応の基準あり"];
@@ -314,7 +329,7 @@ digraph running_regression_tests {
   report [label="レポート作成\n(実行出力の抜粋・NG は3項目)", shape=box];
   standalone_end [label="単独実行(/codiel:test):\nNG があっても修正の単位を始めず\n報告のみで終了", shape=ellipse, style=filled, fillcolor="#ccffcc"];
   report_ng [label="run 経由: NG を仕様のディレクトリ\nごとにまとめてオーケストレーターへ報告\n(修正の単位はオーケストレーターが始める)", shape=box];
-  broken_gate [label="broken はテストが保護されているため\nmark-ask test-loop の後に\n人が承認してから直す", shape=box, style=filled, fillcolor="#fff2cc"];
+  broken_gate [label="原因がテスト側の broken は\n保護を外して直す\n(プロダクト側は NG として直し、\n決められなければ人に聞く)", shape=box, style=filled, fillcolor="#fff2cc"];
   done [label="最終の返答で報告\n(レポート本文 / 実行したテストの件数 /\nOK・NG・broken・環境の失敗の内訳)", shape=ellipse, style=filled, fillcolor="#ccffcc"];
 
   mode -> scope;
@@ -430,8 +445,8 @@ digraph fixing_review_findings {
   rankdir=TB;
   node [fontname="sans-serif"];
 
-  findings [label="review-<n>.md の\n全所見(重大度によらず)を一覧化", shape=box];
-  verify [label="技術的に検証して\n所見ごとに採否と理由を記録する\n(必要なら読み取り調査の単位にする)", shape=box];
+  findings [label="review-<n>.md の\n所見を一覧化", shape=box];
+  verify [label="review フェーズの所見はすべて直す。\n再レビューは critical/high を直し、\nmedium/low は直さない。\n直す所見は技術的に検証し、\n所見ごとに採否と理由を記録する\n(必要なら読み取り調査の単位にする)", shape=box];
   valid [label="採否は?", shape=diamond];
   dispatch [label="修正の単位を始める\n(fix-mode の (b): 所見+根拠+提案+対象ファイル)", shape=box];
   rebut [label="不採用の critical/high:\nPRコメントで反論\n(修正しない)\n反論済み一覧に追記", shape=box, style=filled, fillcolor="#ffe0b3"];
@@ -478,7 +493,7 @@ digraph filing_followup_issues {
   for_each [label="起票対象ごとに処理", shape=box];
   mode [label="ticket?", shape=diamond];
   find_template [label="「テンプレートを探す」で\nテンプレートの一覧を得る", shape=box];
-  select_template [label="所見の種類に最も合う\nテンプレートを選択\n(なければ既定書式)", shape=box];
+  select_template [label="所見の種類に最も合う\nテンプレートを選択\n(なければ intent 草案の形の\n既定書式)", shape=box];
   dup_check [label="「似た課題を探す」で\n重複確認", shape=box];
   dup_found [label="重複あり?", shape=diamond];
   ask_dup [label="重複 Issue を提示し\nユーザーに判断を仰ぐ", shape=box, style=filled, fillcolor="#fff2cc"];
@@ -534,13 +549,13 @@ digraph codiel_run {
   intent_init [label="codiel-state init --slug <slug>\n--intent <パス> --ticket <値> --vcs <値>\n--scale <standard|light> ...\n(続行で run ブランチが無ければ git switch -c codiel/<slug>)", shape=box];
   discuss [label="[discuss]\nオーケストレーターが agenda.md を書き、\n進行する+ユーザー", shape=box, style=filled, fillcolor="#e6f2ff"];
   workflow [label="[workflow]\nサブ intent ごとに、design から pr フェーズまでを\nWorkflow で並列に進め、親ブランチへ入れる\n(references/phase-workflow.md)", shape=box, style=filled, fillcolor="#e6f2ff"];
-  design [label="[design]\nオーケストレーターが design.md を書く\n+ウォークスルー(ユーザー承認)", shape=box];
+  design [label="[design]\nオーケストレーターが design.md を書く\n+レビュー 1 回と指摘の反映\n(承認は待たない)", shape=box];
   testspec [label="[test-spec]\n仕様のディレクトリの同定は自分で行い、\nspec.md / cases.md を書く単位を始める\n(委譲したら待ちを記録し、待つ間に dev-plan を書く。\n新しい画面は名前の候補。\n全仕様が揃ったらゲートの前に1回だけ\nレビューして、採った指摘を直す)", shape=box];
   devplan [label="[dev-plan]\nオーケストレーターが書く\n(dev-plan.md。触るファイル・前提ステップ・\n通すテスト・環境準備・生成物)", shape=box];
   testcode [label="[test-code]\n仕様のディレクトリごとに worktree で\nテストコードを書き Red を確認\n(順にマージし、全件のマージ後に\n差分を1回だけレビューして、\n採った指摘を直す)", shape=box];
   waves [label="codiel-state waves で\nwave(依存の無いステップの最大4件の\n並列グループ)に分ける", shape=note];
   implement [label="[implement]\nwave ごとに worktree で並列実装\n(通すテストを Green にする。\nE2E も含む。wave のマージ後に\nrun ブランチで通すテストを実行。\n全 wave の後に保守性のレビューを1回行い、\n採った指摘を直して通すテストを再実行)", shape=box];
-  testloop [label="[test-loop]\n記録された全テストと test コマンドの回帰を確認\n(units/ と test コマンドは自分で、e2e/ は実行の単位)\nNG は worktree で修正(broken は人の確認後に直す)", shape=box];
+  testloop [label="[test-loop]\n記録された全テストと test コマンドの回帰を確認\n(units/ と test コマンドは自分で、e2e/ は実行の単位)\nNG は worktree で修正\n(broken は原因がテスト側なら保護を外して直し、\nプロダクト側なら NG、決められなければ人に聞く)", shape=box];
   intentsync [label="[intent-sync]\nオーケストレーターが書く\n(受け入れ基準の変更・追記原文を\n派生文へ反映。持続層と\n設計資料 docs/intents/design/ を更新。\nbasicDesignDir の下に成果物があれば\n成果物の側を更新)", shape=box];
   pr [label="[pr]\ncodiel ラベルを確かめ(無ければ作る)、\npush して PR を作る\n(vcs が none なら state に記録するだけ)", shape=box];
   review [label="[review]\napplication+doc/security の観点で\nレビューの単位(並列に進めてよい)\n(PR か課題にも投稿)", shape=box];
@@ -592,7 +607,7 @@ digraph codiel_run {
   outcome -> adjust [label="PR が開いている間\nreopen --to adjust", style=dashed];
   { intent discuss workflow design testspec devplan testcode implement testloop intentsync pr review fixloop triage } -> adjust [label="ユーザーの発言で割り込み\n(adjust-start)", style=dashed];
 
-  { discuss workflow design testspec devplan testcode implement testloop intentsync pr review fixloop triage finalize } -> human [label="人の判断が要る場面\n(決めずに返った単位、broken の承認、\n新しい画面の名前など)", style=dashed];
+  { discuss workflow design testspec devplan testcode implement testloop intentsync pr review fixloop triage finalize } -> human [label="人の判断が要る場面\n(決めずに返った単位、\n新しい画面の名前など)", style=dashed];
   human -> stopped [label="「中止」の答え\n(stop --reason ask-aborted)"];
   human -> { discuss workflow design testspec devplan testcode implement testloop intentsync pr review fixloop triage finalize } [label="続ける答え\n(resume で元のフェーズに戻る)", style=dashed];
 }

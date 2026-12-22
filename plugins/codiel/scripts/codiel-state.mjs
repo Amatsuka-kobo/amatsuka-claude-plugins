@@ -1581,7 +1581,8 @@ function requireStepFile(root, latest, value, spec) {
 }
 var CODE_WRITING_PHASES = ["workflow", "implement", "test-loop", "fix-loop"];
 var STEP_DIR_PREFIXES = {
-  implement: ["step-", "merge-"],
+  design: ["design-review"],
+  implement: ["step-", "merge-", "implement-review"],
   "test-spec": ["test-spec-"],
   "test-code": ["test-code-"],
   "test-loop": ["test-loop-"]
@@ -1839,6 +1840,7 @@ function main(argv, root = process.cwd()) {
     Object.assign(state, ticketTarget(root, services.ticket));
     if (domainMode)
       state.domainMode = domainMode;
+    state.adjustEnabled = ["1", "true", "on"].includes(process.env.AMATSUKA_CODIEL_ENABLE_ADJUST_PHASE?.trim().toLowerCase() ?? "");
     const p = runStatePath(root, slug);
     writeState(p, state);
     return ok({ statePath: p, state });
@@ -2374,7 +2376,7 @@ function main(argv, root = process.cwd()) {
     if (!PHASES.includes(phase))
       fail(`不正なフェーズ: ${phase}`);
     if (phase === "adjust")
-      fail(`adjust は start-phase で始められません。triage の後は codiel-state adjust-start --slug ${flags.slug ?? "<slug>"} で入り、codiel-state adjust-end で出ます`);
+      fail(`adjust は start-phase で始められません。triage の後は codiel-state adjust-start --slug ${flags.slug ?? "<slug>"} で入り、codiel-state adjust-end で出ます。state の adjustEnabled が false の run では、adjust に入らず finalize へ進みます`);
     const latest = load();
     const st = latest.state;
     if (st.status !== "active")
@@ -2401,6 +2403,7 @@ function main(argv, root = process.cwd()) {
     }
     st.phases[phase].status = "in_progress";
     st.phase = phase;
+    delete st.testEdit;
     writeState(latest.statePath, st);
     return ok({ statePath: latest.statePath, state: st });
   }
@@ -2409,7 +2412,7 @@ function main(argv, root = process.cwd()) {
     if (!PHASES.includes(phase))
       fail(`不正なフェーズ: ${phase}`);
     if (phase === "adjust")
-      fail(`adjust は skip-phase で飛ばせません。triage の後は codiel-state adjust-start --slug ${flags.slug ?? "<slug>"} で入り、codiel-state adjust-end で出ます`);
+      fail(`adjust は skip-phase で飛ばせません。triage の後は codiel-state adjust-start --slug ${flags.slug ?? "<slug>"} で入り、codiel-state adjust-end で出ます。state の adjustEnabled が false の run では、adjust に入らず finalize へ進みます`);
     if (!SKIPPABLE.has(phase))
       fail(`${phase} はスキップできません(skip-phase は discuss・design・test-spec・test-code・fix-loop のみ対応)`);
     if (!flags.reason)
@@ -2626,11 +2629,21 @@ function main(argv, root = process.cwd()) {
   }
   if (cmd === "finalize") {
     const latest = load();
+    const { adjust } = latest.state.phases;
+    const skipAdjust = latest.state.adjustEnabled === false && adjust.status === "pending";
     for (const [name, ph] of Object.entries(latest.state.phases)) {
-      if (name === "finalize")
+      if (name === "finalize" || name === "adjust" && skipAdjust)
         continue;
       if (ph.status !== "passed")
         fail(name === "adjust" ? `adjust が未完了です(${ph.status})。codiel-state adjust-start --slug ${latest.state.runId} で adjust に入り、人と会話してから codiel-state adjust-end --to continue で終えてください` : `フェーズ ${name} が未完了です(${ph.status})`);
+    }
+    if (skipAdjust) {
+      Object.assign(adjust, {
+        status: "passed",
+        verdict: "SKIPPED",
+        note: "adjust が無効の run"
+      });
+      latest.state.phase = "finalize";
     }
     latest.state.phases.finalize.status = "passed";
     latest.state.status = "awaiting_outcome";
@@ -2843,9 +2856,8 @@ function main(argv, root = process.cwd()) {
     const st = latest.state;
     if (TERMINAL.has(st.status))
       fail(`すでに終端状態です: ${st.status}`);
-    const fixLoop = st.phases["fix-loop"].status;
-    if (st.phase !== "fix-loop" || fixLoop !== "in_progress")
-      fail(`set-test-edit は fix-loop が in_progress のときだけ使えます(phase: ${st.phase}、fix-loop: ${fixLoop})`);
+    if (st.phase !== "test-loop" && st.phase !== "fix-loop" || st.phases[st.phase].status !== "in_progress")
+      fail(`set-test-edit は test-loop か fix-loop が in_progress のときだけ使えます(phase: ${st.phase}、status: ${st.phase ? st.phases[st.phase].status : "-"})`);
     st.testEdit = true;
     writeState(latest.statePath, st);
     return ok({ statePath: latest.statePath, state: st });

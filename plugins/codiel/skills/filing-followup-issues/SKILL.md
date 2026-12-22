@@ -5,7 +5,7 @@ description: Codiel の triage フェーズで、オーケストレーター本�
 
 # triage フェーズ運転規約
 
-triage フェーズで、最新の `reports/review-<m>.md` のうち、fix-loop が全所見の採否を記録し終えた時点で `→ 採否: 不採用` の medium・low 所見をユーザーに提示し、指示に従って、`../../references/services/ticket-<ticket>.md` の「課題を起票する」で Issue を起票するか、課題を起票しないサービスでは、そこに書かれた代わりの手段で intent 草案を作成する。起票するかの判断とまとめ方は、「起票の判断の聞き方」に従ってユーザーに聞いて決める。
+triage フェーズで、最新の `reports/review-<m>.md` にある `→ 採否: 不採用` の medium・low 所見(再レビューで直さなかったものと、前の回から写したものを含む)をユーザーに提示し、指示に従って、`../../references/services/ticket-<ticket>.md` の「課題を起票する」で Issue を起票するか、課題を起票しないサービスでは、そこに書かれた代わりの手段で intent 草案を作成する。起票するかの判断とまとめ方は、「起票の判断の聞き方」に従ってユーザーに聞いて決める。
 
 `mode` が `workflow` の run では、`dropped` が true でないサブごとの `.codiel/runs/<slug>/subs/<サブ>/reports/` の `review-<数字>.md` のうち番号が最大のものの medium・low 所見も扱う。親とサブ、サブどうしで、同じ箇所の同じ問題は1件にまとめ、起票の記録を元のすべてのファイルに追記する。手順1の起票済みの判定と、手順6の記録も、同じに扱う。サブは `codiel-run codiel-state.mjs subs --slug <slug>` で読む。一覧の各所見には、サブの slug を添える。起票の記録は、その所見のある `review-<m>.md` に追記する。PR へのコメントは、親 PR に行う。
 
