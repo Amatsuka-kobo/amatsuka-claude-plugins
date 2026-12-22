@@ -234,7 +234,7 @@ Epic のセッションは、次のサイクルを、全ストーリーが終わ
 
 - 1.2 の Workflow は子からさらに子を呼ばないので、子としてそのまま使える。Workflow の子の中からは、さらに子を呼べない。
 - 1.2 の規則のうち「メインの作業ツリー」を基準にするもの(親ブランチの fetch と fast-forward と local のマージ、テストの保護、`workflow-` の待ちの間の書き込みの制限)は、Loop では「ストーリーの worktree」と読み替える。ストーリーのブランチは、ストーリーの worktree にチェックアウトされているためである。メインのチェックアウトは利用者のもので、Loop は触らない。
-- ストーリーに当てる 1.2 の規則の「ベースブランチ」は、Loop では「Epic のブランチ」と読み替える。ストーリーの親 PR のマージ先と、後工程の差分の起点に当てる。
+- ストーリーに当てる 1.2 の規則の「ベースブランチ」は、Loop では「Epic のブランチ」と読み替える。ストーリーの親 PR のマージ先と、後工程の差分の起点に当てる。ストーリーの finalize では、ストーリー自身の worktree とブランチを残す。マージ(4.5)で使うためである。
 - ストーリーの intent の工程と、Loop の triage・チェックポイントでの起票は、run の中で行う。現行の hook は `gh issue create` を triage でだけ許す(`src/hooks/lib.ts:50-54`)。そこで次のように改める。
   - フェーズの許可: `ghPostPhaseProblem` に `mode` を渡し、判定に使う state がストーリーの intent フェーズか、Epic の run の `loop` フェーズのときも許す。guard-bash と guard-github-mcp は同じ関数を使うので、フェーズの許可は 1 箇所の変更で両方に効く。
   - ラベルの検査: `ghPostPhaseProblem` はコマンドの引数を見ない(`lib.ts:43-46`)ので、1.1 の 3.2 と同じく各 hook に置く(guard-bash は `gh` の引数、guard-github-mcp は `labels` の引数)。Loop の run(`mode: loop`)では `gh issue create` にも `codiel` を求め、標準の run の triage では求めない。
@@ -270,12 +270,15 @@ Epic のセッションは、次のサイクルを、全ストーリーが終わ
      - タスクの追加: ストーリー Issue のサブ Issue で、`codiel` と `subtask` が付いたもの。
      - `codiel` が付いていない Issue は、Epic Issue の配下にあっても取り込まない。全体のセッションで進み具合を報告するときに、取り込まなかった Issue の番号だけを示す。
   5. マージ待ちのストーリーを、1 件ずつ Epic のブランチへマージする。
-     - マージ済みかを先に確かめる。github モードでは `gh pr view`、local モードでは `git merge-base --is-ancestor <ストーリーのブランチ> <Epic のブランチ>` で確かめる。PR がマージされずに閉じられていれば(`state` が `CLOSED`)、問い(4.6)にする。
+     - マージ済みかを先に確かめる。github モードでは `gh pr view`、local モードでは `git merge-base --is-ancestor <ストーリーのブランチ> <Epic のブランチ>` で確かめる。PR がマージされずに閉じられていれば(`state` が `CLOSED`)、問い(4.6)にし、進みを「人の判断待ち」にする。選択肢は「PR を開き直してマージする」と「中止」とする。
      - 未マージなら、ストーリーの worktree で Epic のブランチ(github モードでは fetch したリモートのもの)を取り込み、コンフリクトを解消して、記録された全テストとプロジェクトの test コマンドを実行する。
      - テストが失敗したら、`story-reset --from fix-loop` の後に進みを「実行中」に戻し、次のサイクルで fix-loop から進める。
      - 解消できないコンフリクトは問いにし、進みを「人の判断待ち」にする。選択肢は「作り直す」と「中止」とする。「作り直す」では、Epic のブランチの新しい HEAD からストーリーのブランチを切り直し、intent と discuss のコミットを載せ、`story-reset --from workflow` でやり直す。
-     - テストが通ったら、github モードではストーリーのブランチを push して `gh pr merge --merge` でマージし、Epic の worktree でリモートの Epic のブランチを取り込む。local モードでは Epic の worktree で `git merge --no-ff <ストーリーのブランチ>` する。
-     - マージ済みになったら、進みを「マージ済み」にする。結末はここでは記録しない(4.9)。
+       - ブランチは末尾に `-r<m>` を付けた新しい名前で切る。古い PR は閉じ、進みの表のブランチを書き換え、PR の URL を空に戻す。
+       - `--from workflow` の `story-reset` は、サブの進みをすべて「未着手」に戻し、サブの state を `archive/` へ移す。サブの worktree とブランチも片付ける。サブの成果は切り直したブランチに残らないためである。
+     - 記録済みのテストのファイルでコンフリクトしたときは、解消せずに問いにし、進みを「人の判断待ち」にする(4.8 のテストの保護と揃える)。
+     - テストが通ったら、github モードではストーリーのブランチを push して `gh pr merge --merge` でマージし、Epic の worktree でリモートの Epic のブランチを取り込む。`gh pr merge` が失敗したら(必須チェック・ブランチ保護など)、理由を添えて問いにし、進みを「人の判断待ち」にする。local モードでは Epic の worktree で `git merge --no-ff <ストーリーのブランチ>` する。
+     - マージ済みになったら、進みを「マージ済み」にし、ストーリーの worktree とブランチを片付ける。結末はここでは記録しない(4.9)。
   6. Epic 文書の変更をコミットし、github モードでは Epic のブランチを push する。
 - 変化ごとの扱いは次のとおりである。D5 の 4 種類(ストーリーの追加・タスクの追加・優先度の変更・非対応)では止まらない。D3 の「そこで止まらせる」状態だけが、意図して止まる。
 
@@ -295,7 +298,7 @@ Epic のセッションは、次のサイクルを、全ストーリーが終わ
 ### 4.6 人に聞く内容は問いの一覧に記録し、手すきになって待つ
 
 - Epic の state に、問いの一覧を置く。一覧には問いごとの ID・対象(Epic / ストーリー / サブ)・種類・状態(未回答 / 回答済み)を記録し、問いの全文(問い・選択肢と帰結・評価 ID)は `.codiel/runs/<Epic>/try-<n>/questions/<ID>.md` に書く。
-- 対象がストーリーかサブなら、その state を `mark-ask` で `awaiting_human` にする。決めずに返した場面(`undecided`・`declined`。4.4)では state に記録せず、進みだけを人の判断待ちにする。対象が Epic(範囲外のストーリーなど)なら、Epic の run は active のままにする。
+- 対象がストーリーかサブなら、その state を `mark-ask` で `awaiting_human` にする。決めずに返した場面(`undecided`・`declined`。4.4)と、マージ待ちのストーリーの問い(4.5)では state に記録せず、進みだけを人の判断待ちにする。後者の state は `awaiting_outcome` で、`mark-ask` を受け付けない。対象が Epic(範囲外のストーリーなど)なら、Epic の run は active のままにする。
 - 人に聞く場面:
   - D2 の 7 つの場面と、その Loop だけの止まる条件(4.8)
   - Auto Ask が無効なときの ASK と discuss の論点、Auto Ask が人に回した ASK(5.1)
@@ -303,7 +306,7 @@ Epic のセッションは、次のサイクルを、全ストーリーが終わ
   - `failed` の 2 回目、解消できないコンフリクト、任せた範囲の外の判断と、担い手が引き受けないか進められない作業(1.2 の 3.6・3.8)。Auto Ask が有効でも人に回す
   - Epic の範囲外のストーリー(D4)、マージされずに閉じられたストーリーの PR(4.5)、Epic 文書の衝突(4.5)
   - 運用方針が人の判断を求めたとき(委譲先の選定の失敗、委譲先の起動のエラーなど)。運用方針は、人のいないセッションでの人への聞き方を、この問いの一覧に委ねる。Auto Ask が有効なら Jev が判断し(5.1)、無効なら人に回す
-- 答えを受けたら(3.4)、Epic のセッションは答えを問いのファイルに書き、問いを回答済みにする。該当するストーリーの Workflow が動いている間は、ストーリーとサブの state を書かない(4.3)。Workflow が戻った後に、該当する state を `resume` して、次のサイクルで続きから進める。ASK の「このまま承認」と STOP の「誤検知として続ける」は、Epic のセッションが Workflow の外で `record_outcome` と `pass-gate --human-approved` を済ませてから再開させる。決めずに返した場面で「判断を示して続ける」なら、判断を次のサイクルの `args` で渡す。「委譲の指定を変えて続ける」なら、Loop にはサブごとの上書きが無いので、そのストーリーの次のサイクルの `args` で、断ったか失敗した役割の指定を置き換える。新しい指定は Epic のセッションが運用方針に従って選び直し、人が示したときはそれを使う。運用方針が選び直せる候補を持たず、指定を返さないときは、その役割の指定を渡さずに既定の担い手で続け、問いにしない。置き換えた指定はストーリーの state に役割ごとに記録し、セッションを立て直したときもそれを使う。続けるときは、そのストーリーの進みを「実行中」に戻す。サブから続けるときは、サブの進みも「実行中」に戻す。決めずに返した場面の選択肢は 1.2 の 3.6 と同じとし、「判断を示して続ける」は担い手が問いを返したときだけ出す。決めずに返した場面(`undecided`・`declined`)から続けるときは、state を `resume` せず、次のサイクルで止まった場所から着手させる。`failed` の 2 回目と利用上限の問い(4.7)から続けるときは、`mark-ask` した state を `resume` して `in_progress` に戻してから着手させる。`pass-gate` はフェーズが `in_progress` であることを求めるためである(`codiel-state.ts:1116-1117`)。
+- 答えを受けたら(3.4)、Epic のセッションは答えを問いのファイルに書き、問いを回答済みにする。該当するストーリーの Workflow が動いている間は、ストーリーとサブの state を書かない(4.3)。Workflow が戻った後に、該当する state を `resume` して、次のサイクルで続きから進める。マージ待ちのストーリーの問いでは `resume` せず、「作り直す」なら 4.5 の手順でやり直し、マージを続けるなら進みを「マージ待ち」に戻す。ASK の「このまま承認」と STOP の「誤検知として続ける」は、Epic のセッションが Workflow の外で `record_outcome` と `pass-gate --human-approved` を済ませてから再開させる。決めずに返した場面で「判断を示して続ける」なら、判断を次のサイクルの `args` で渡す。「委譲の指定を変えて続ける」なら、Loop にはサブごとの上書きが無いので、そのストーリーの次のサイクルの `args` で、断ったか失敗した役割の指定を置き換える。新しい指定は Epic のセッションが運用方針に従って選び直し、人が示したときはそれを使う。運用方針が選び直せる候補を持たず、指定を返さないときは、その役割の指定を渡さずに既定の担い手で続け、問いにしない。置き換えた指定はストーリーの state に役割ごとに記録し、セッションを立て直したときもそれを使う。続けるときは、そのストーリーの進みを「実行中」に戻す。サブから続けるときは、サブの進みも「実行中」に戻す。決めずに返した場面の選択肢は 1.2 の 3.6 と同じとし、「判断を示して続ける」は担い手が問いを返したときだけ出す。決めずに返した場面(`undecided`・`declined`)から続けるときは、state を `resume` せず、次のサイクルで止まった場所から着手させる。`failed` の 2 回目と利用上限の問い(4.7)から続けるときは、`mark-ask` した state を `resume` して `in_progress` に戻してから着手させる。`pass-gate` はフェーズが `in_progress` であることを求めるためである(`codiel-state.ts:1116-1117`)。
 - 中止を選ばれたときは、そのストーリーの部分だけを止め、進みを「中止」にする。Epic の run は止めない。決めずに返した場面の中止は、1.2 と同じく理由を `ask-aborted` としてストーリーの state に記録する。1.2 では親 run ごと止めたが、Loop ではストーリーが親に当たるためである。
 - 中止したストーリーは、ユーザーが全体のセッションで再開を指示したときだけ、`story-reset` で作り直して再開する。STOP を妥当として止めたストーリーの再開は、ユーザーの再開の指示を人の承認として扱う(現行の「STOP の後の try は人の承認の後」と同じ考え方)。
 
@@ -343,7 +346,7 @@ Epic のセッションは、次のサイクルを、全ストーリーが終わ
 ### 4.9 Loop の完了
 
 - 全ストーリーの進みが、マージ済みか非対応か中止になったとき、Epic の `loop` フェーズを閉じ、`close --reason loop-complete` で Epic の run を終える。
-- 全体のセッションは、手すきの知らせで完了を知る。github モードでは Epic のブランチをベースブランチへ入れる PR を出し、Epic のセッションを片付ける(`claude rm`)。
+- 全体のセッションは、手すきの知らせで完了を知る。github モードでは Epic のブランチをベースブランチへ入れる PR を出し、その URL を `set-pr-url` で Epic の state の `pr.url` に記録し(結末の同期が PR を引くために使う)、Epic のセッションを片付ける(`claude rm`)。
 - Epic の PR の本文には、Epic Issue と、マージ済みのストーリーとそのサブの Issue の `Closes #<番号>` を書く。ストーリーの PR は既定のブランチに入らず、Issue を閉じないためである。
 - 結末は、`/codiel:run` の起動時の同期(`outcome-sync.md`)で、Epic のブランチがベースブランチへ入ったかを確かめて記録する。Epic の run と、マージ済みのストーリーとそのサブに、同じ結末を記録する。
 - マージのうち人が行うのは、Epic のブランチをベースブランチへ入れる PR のマージだけである。local モードでは PR を作らず、人が Epic のブランチをベースブランチへマージする。
@@ -442,10 +445,11 @@ Loop の discuss の論点では、選択肢そのものを `agenda.md` を書�
 | `src/hooks/lib.ts` の `ghPostPhaseProblem`(`:46-59`) | Issue の作成は triage だけ | ストーリーの intent フェーズと、Epic の `loop` フェーズでも許し、`codiel` ラベルを求める(4.4) |
 | hook の安全側の `ask`(`guard-write.ts:384-388,407-411,511-516`、`guard-bash.ts:1237-1242`、`guard-github-mcp.ts:58-63`) | state を読めないときに `ask` | `CODIEL_LOOP_SESSION=1` か `cwd` が `.codiel/epics/` の下なら `deny`(4.8) |
 | `mark-ask`・`resume`・`set-domain`・`wait-*` | run 全体 | `--story`(と `--sub`)で対象を絞る。`wait-add` に種類を足す |
+| `pr.url` の記録 | `pr` フェーズの `pass-gate --pr-url` だけ | `set-pr-url --slug <Epic> --pr-url <URL>` を足し、`mode: loop` で `awaiting_outcome` の run にだけ許す(4.9) |
 | `pass-gate`(`:1113-1200`) | `--human-approved` | `--jev-approved` を足す(5.2)。`--story` の基準(4.3) |
 | 新設 | — | `--epic`・`--story`・`story-reset`・進みの表・問いの一覧・`worktreeRoot`・`autoAsk`。ストーリーの state に、中止の理由と、役割ごとに渡した委譲の指定(置き換えたものを含む。1.2 の 3.4 と同じ控え)の欄を置き、`stop --story` で中止の理由を記録する(4.6) |
 | `src/raguel-records.ts`(`:433-444,488-497`) | ruling `as-is` を検査する | `jev-as-is` を受ける |
-| `src/hooks/stop-guard.ts`・`guard-write.ts`・`guard-bash.ts`・`guard-github-mcp.ts`・`lib.ts` | run を 1 つ選んで判定する。`ask` を返す | 4.1 の順で state を選ぶ。`mode: loop` では `ask` を `deny` と理由に変える(4.8)。`loop` フェーズでは、Epic のブランチの push、Epic 文書への書き込み、マージ待ちのストーリーのブランチの push、Epic のブランチへ出したストーリーの PR のマージ、マージ待ちのストーリーの worktree でコンフリクトを解消する書き込みを許す。ストーリーのブランチの PR を進みの表から引く |
+| `src/hooks/stop-guard.ts`・`guard-write.ts`・`guard-bash.ts`・`guard-github-mcp.ts`・`lib.ts` | run を 1 つ選んで判定する。`ask` を返す | 4.1 の順で state を選ぶ。`mode: loop` では `ask` を `deny` と理由に変える(4.8)。`loop` フェーズでは、Epic のブランチの push、Epic 文書への書き込み、マージ待ちのストーリーのブランチの push、Epic のブランチへ出したストーリーの PR のマージ、Epic のブランチの取り込みを許す。ストーリーの worktree への書き込みはストーリーの state で判定し、進みがマージ待ちなら、記録済みのテストを除いてコンフリクトを解消する書き込みを許す。ストーリーのブランチの PR を進みの表から引く |
 | `raguel-mcp/src/codiel/phases.ts` と 2 者比較のテスト | 1.2 で `workflow` を足した表 | `loop` の分だけ後ろの `stage` を 1 ずつ大きくする |
 | `raguel-mcp/src/tools/recordOutcome.ts`(`:22-25,56-80,150-170`)と `core/types.ts:200` の `Ruling` | ruling は `as-is`・`false-positive`・`revise`。判例は `false-positive` か内容判定が ok のときに作る | `jev-as-is`・`jev-revise` を足す。`jev-as-is` と `jev-revise` からは判例を作らない |
 | `raguel-mcp/src/casefile/store.ts:429` の `hasRuling` | `as-is`・`false-positive` を裁定済みとする | `jev-as-is` も裁定済みとする |
