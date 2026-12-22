@@ -8,7 +8,7 @@ import {
 } from "../roles"
 
 describe("ROLES", () => {
-  it("役割 ID が 13 件あり、定義順で重複しない", () => {
+  it("役割 ID が 14 件あり、定義順で重複しない", () => {
     expect(ROLES.map((role) => role.id)).toEqual([
       "complex-impl",
       "normal-impl",
@@ -22,9 +22,10 @@ describe("ROLES", () => {
       "knowledge-elicitation",
       "code-review",
       "complex-review",
-      "adversarial-review"
+      "adversarial-review",
+      "advisor"
     ])
-    expect(new Set(ROLES.map((role) => role.id)).size).toBe(13)
+    expect(new Set(ROLES.map((role) => role.id)).size).toBe(14)
   })
 
   it("一般作業役割の label・kind・tools が固定値と一致する", () => {
@@ -72,6 +73,15 @@ describe("ROLES", () => {
       label: "重要な実装・高リスク設計書の最終レビュー",
       kind: "readonly",
       tools: ["Read", "Grep", "Glob", "Bash"]
+    })
+  })
+
+  it("advisor の label・kind・tools が固定値と一致する", () => {
+    expect(ROLES.find((role) => role.id === "advisor")).toEqual({
+      id: "advisor",
+      label: "設計・計画・実装のアドバイザー",
+      kind: "readonly",
+      tools: ["Read", "Grep", "Glob"]
     })
   })
 
@@ -145,7 +155,7 @@ describe("roleById", () => {
 describe("roleOrder", () => {
   it("組み込み役割には ROLES の添字を返す", () => {
     expect(roleOrder("complex-impl")).toBe(0)
-    expect(roleOrder("adversarial-review")).toBe(ROLES.length - 1)
+    expect(roleOrder("advisor")).toBe(ROLES.length - 1)
   })
 
   it("未知の ID には ROLES.length を返す", () => {
