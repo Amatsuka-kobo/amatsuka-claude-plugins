@@ -764,6 +764,8 @@ def main():
             p.add_argument("--workers", type=int, default=6)
             p.add_argument("--timeout", type=int, default=300)
     args = parser.parse_args()
+    # 目安は normal の口調で決めたので、端末に設定された口調のモードを採取に引き継がない
+    os.environ.pop("AMATSUKA_JAPANESE_MODE", None)
     (run if args.cmd == "run" else report)(args)
 
 
