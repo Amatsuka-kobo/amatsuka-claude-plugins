@@ -157,7 +157,7 @@ run の slug から書き始めるのは、Epic とストーリーが同じ slug
 - 利用者の決定を `reports/decisions.md` に通すと、AI が決めた判断として残り、後の finalize が書き換えられる行になる。
 - 未反映の決定は intent に書かず、結果レポートに「要確認」として示す。
 - サブの担当は、dev-plan を通すまでに届いた決定を `design.md` にも書く。test-spec のレビュアーは `design.md` を材料にするので、書かないと、決定に従ったケースが指摘される。軽量のサブには `design.md` が無いので、test-spec のレビュアーの材料に、そのサブに関わる議題の決定を加える。
-- その後に届いた決定は、intent への書き写しに任せる。コード系のフェーズを通した後のコミットは次の `start-phase` が拒み(`codiel-state.ts` の `continuityProblem`)、fix-loop ではサブの文書を書き換えられない(`sub-contract.md:331`)。
+- その後に届いた決定は、intent への書き写しに任せる。コード系のフェーズを通した後のコミットは次の `start-phase` が拒み(`codiel-state.ts` の `continuityProblem`)、fix-loop ではサブの文書を書き換えられない(`sub-contract.md:330`)。
 - 終わった run の決定は参考として扱う。今のコードか設計書と食い違うときは、コードと設計書に従う。
 
 ## 4. 担当の動き
@@ -454,7 +454,7 @@ Epic のセッションと全体のセッションは、ターンを終えるた
 | --- | --- |
 | 新しいコマンド(`codiel-run` で呼ぶ) | 議題を開く・投稿する・決める・再開する・反映を書く・取り下げる・持ち場に関わる議題を読む・検索する・動いている担当の一覧・答える・待つ・受け取る・Epic のセッションを起こす・ビューアーの起動と停止 |
 | `src/hooks/lib.ts` の `pass` を呼ぶ `guard-bash`・`guard-write` の経路 | 通すときに未読を差し込む(5 章)。拒否と確認の出力は変えない |
-| `src/codiel-state.ts` | `init` と `reopen` で、ワークスペースの場所を state に記録し、`runs/` に登録する(9 章)。進みの表の書き換えと run の終わりで `#お知らせ` に書く。run が終わったら議題を `archive/` へ移す。`workspace.viewer` を読む。`CODIEL_LOCAL_DIRS`(`:1593-1597`)に `.codiel/workspace/` を加える |
+| `src/codiel-state.ts` | `init` と `reopen` で、ワークスペースの場所を state に記録し、`runs/` に登録する(9 章)。進みの表の書き換えと run の終わりで `#お知らせ` に書く。run が終わったら議題を `archive/` へ移す。`workspace.viewer` を読む。`UNCOUNTED_DIRS`(`:1606-1611`)に `.codiel/workspace/` を加える |
 | `workflows/implement-subs.js`・`review-fix-subs.js`・`story.js`(新設) | `ruling-needed` を受けて調停役を挟む |
 | `skills/orchestrating-runs/references/sub-contract.md` | 4.2〜4.4 の動き、書き込みの例外、軽量のサブの test-spec のレビュアーの材料(3.5)を加える |
 | `skills/orchestrating-runs/references/phase-workflow.md` | マージの前と親の fix-loop の前の確認(2 章・4.5)、サブを外す前に決定を回す手順(3.2)、design からの作り直し(4.4)、`#質問` による人への確認、利用者の投稿の取り込みを加える。`workflow-` の待ちが残る間に `wait` が終わったら、投稿を控えるだけでターンを終え、動いているサブを起動し直さない |
