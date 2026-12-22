@@ -1,6 +1,6 @@
 ---
 name: facilitating-design-discussions
-description: Codiel の discuss フェーズで、オーケストレーター本体が agenda.md を基にユーザーと論点を議論し合意を discussion.md に記録するとき、および design フェーズの設計ウォークスルーで design.md をレビューさせ新しい画面の名前を決めるときに使う。orchestrating-runs が名指しで起動する。
+description: Codiel の discuss フェーズで、オーケストレーター本体が agenda.md を基にユーザーと論点を議論し合意を discussion.md に記録するとき、および design フェーズの設計ウォークスルーで design.md をレビューさせるときに使う。orchestrating-runs が名指しで起動する。
 ---
 
 # ディスカッション進行規約
