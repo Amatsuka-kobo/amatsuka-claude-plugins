@@ -18,6 +18,7 @@
 | コードレビュー                           | `code-review`           | `readonly` | `Sonnet`      | `high`    |
 | 重要な実装・高リスク設計書の最終レビュー | `complex-review`        | `readonly` | `Fable`       | `high`    |
 | 敵対的レビュー                           | `adversarial-review`    | `readonly` | `Opus`        | `high`    |
+| 設計・計画・実装のアドバイザー           | `advisor`               | `readonly` | `Fable`       | `high`    |
 
 - 「RoleId」は Agent 定義の `agent-policy-role` マーカーに書く値であり、役割マーカーの対応表の各行にも `[general]` の形で載る。担当表の行と対応表の行は RoleId で対応づく。
 - 「種別」は `impl` が成果物ファイルを書く役割、`readonly` が読み取りと報告だけの役割である。
