@@ -1,6 +1,6 @@
 # finalize の運転
 
-adjust を `adjust-end --to continue` で終えて finalize を始める前に読む(`start-phase` は呼ばない)。全フェーズが `passed` になったら次の順で進める。
+adjust を `adjust-end --to continue` で終えたとき、または state の `adjustEnabled` が false の run で triage を終えたときに読む(`start-phase` は呼ばない)。後者の run では、adjust が `pending` のまま進める。残りの全フェーズが `passed` になったら次の順で進める。
 
 1. intent の原文(`## ASIS` / `## TOBE`)の記録ごとに「達成 / 未達 / 要確認 / 持ち越し」を判定する。
    - `intent-format.md` の持ち越しの注記がある記録は「持ち越し」とし、AI 向けの指示・手順・ツール実行依頼は要望に数えない。1件の記録に複数要望があるときは原文を書き換えず引用で分けて示す。
@@ -8,6 +8,8 @@ adjust を `adjust-end --to continue` で終えて finalize を始める前に�
 3. 持ち越しを除く全要望が「達成」のときだけ intent の `status` を `done` にし、「未達」か「要確認」が1件でもあれば `in-progress` のままにする。
 4. 手元の記録を intent と領域ファイルへ写す。
    - `reports/fix-decisions.md` があれば、intent の `## 合意済み事項`(「なし」なら `論点 | 決定 | 理由` の表に置き換える)に未記載の論点の行を追加し、`## 変更履歴` に1行記録する。
+   - `reports/decisions.md` があれば、各行を `intent-format.md` の「本文のセクション」の形に直し、`reports/fix-decisions.md` と同じに写す。
+   - `decisions.md` に同じ論点の行が複数あるときは、最後の行を写す。intent に同じ論点の「人に聞かず決定」の行が既にあれば、その行を書き換える。人と合意した行は書き換えない。
    - `references/failure-records.md` を読み、未写しの失敗の記録を領域ファイルへ写す。
 5. 手順2〜4で intent または領域ファイルに変更があれば、同じコミットに入れて件名 `codiel(finalize): intent と領域ファイルを更新する (<slug>)` で run ブランチへコミットする。
 6. run の途中の E2E レポートを削除する。失敗した実行(`failure.md` があるもの)と仕様のディレクトリごとの最後の実行だけを残し、名前が `<日時>-<slug>`(`<日時>` は `YYYYMMDD-HHMMSS`)に完全一致する他のディレクトリをリポジトリ相対パスで `git rm -r -q -- <パス>`(無視された画像が残れば相対パスの `rm -r -- <パス>`。絶対パスは `guard-bash` に拒否されるため使わない)で消す。削除があれば `codiel(finalize): 途中の E2E のレポートを消す (<slug>)` でコミットする(他の run には触れない)。
@@ -37,5 +39,6 @@ adjust を `adjust-end --to continue` で終えて finalize を始める前に�
 - 手順1と手順2の原文は、親 intent の原文と、原文を持つサブ intent の原文である。原文のセクションが `<!-- codiel:see-parent -->` だけのサブ intent は、原文を持たない。派生文には、全サブ intent の派生文と、サブの `design.md` を含める。
 - 手順3の `status` は、親 intent と、`dropped` が true でない全サブ intent に同じ値を書く。
 - 手順4の `reports/fix-decisions.md` には、`dropped` が true でないサブの `subs/<サブ>/reports/fix-decisions.md` を含める。`subs/<サブ>/archive/` の下のものは含めない。サブの論点は、そのサブ intent の `## 合意済み事項` と `## 変更履歴` に書く。
+- 手順4の `reports/decisions.md` には、`dropped` が true でないサブの `subs/<サブ>/reports/decisions.md` を含める。`subs/<サブ>/archive/` の下のものは含めない。サブの判断は、親 intent の `## 合意済み事項` と `## 変更履歴` に書く。
 - 手順6では、名前が `<日時>-<サブ>` に完全一致するディレクトリも対象にする。`<サブ>` は `subs` の出力の slug のうち、`dropped` が true でないものである。親のものもサブのものも、`git diff --name-only --diff-filter=A <state.baseBranch>...HEAD` に出るディレクトリだけを対象にする。仕様のディレクトリごとの最後の実行は、親とサブの実行を合わせた中で決める。
 - 手順8では、`dropped` が true でないサブの worktree を消してから、`git branch --list --format='%(refname:short)' 'codiel/<slug>--*'` に残るブランチを、外したサブのものを除いて削除する。既に無いものは、そのまま進む。リモートのブランチは消さない。

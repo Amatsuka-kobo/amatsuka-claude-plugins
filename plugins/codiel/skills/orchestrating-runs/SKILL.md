@@ -189,7 +189,7 @@ intent・discuss・design・triage は手順ファイルを持たず、フェー
 | `references/phase-review.md` | `start-phase review` の直後 |
 | `references/phase-fix-loop.md` | `start-phase fix-loop` の直後 |
 | `references/adjust.md` | `adjust-start` を呼ぶ前(triage の後と、割り込みの合図を受けたとき)、`reopen` が adjust へ戻した直後、state に `adjust` がある run を続けるとき |
-| `references/phase-finalize.md` | adjust を終えて finalize の作業を始める前 |
+| `references/phase-finalize.md` | adjust(`adjustEnabled` が false の run では triage)を終えて finalize の作業を始める前 |
 | `references/delegation-env.md` | test-code・implement・test-loop・fix-loop に入ったとき |
 | `references/review-common.md` | review に入ったとき、fix-loop で再レビューの単位を始める前 |
 | `references/e2e.md` | E2E を実行する単位を始める前 |
@@ -204,9 +204,9 @@ intent・discuss・design・triage は手順ファイルを持たず、フェー
 
 手順ファイルは次の4時点で読む。
 
-1. フェーズ開始時: `start-phase` の直後(adjust は `adjust-start` の前、finalize は adjust 完了後)。
+1. フェーズ開始時: `start-phase` の直後(adjust は `adjust-start` の前、finalize は adjust 完了後で、`adjustEnabled` が false の run では triage の完了後)。
 2. 共有手順を使う直前: 上表の条件に入ったとき。
-3. 再開時: `references/resume.md` を読み、待ちの処理ややり直しより前に `codiel-state get --slug <slug>` で state を確認し、`status` が `in_progress` または `awaiting_human` の全フェーズの手順ファイル(test-spec・dev-plan は `phase-test-spec.md`、state に `adjust` があれば `adjust.md`、adjust が `passed` で finalize 未完了なら `phase-finalize.md`)とそれらが使う共有手順とサービスのファイルを読む。
+3. 再開時: `references/resume.md` を読み、待ちの処理ややり直しより前に `codiel-state get --slug <slug>` で state を確認し、`status` が `in_progress` または `awaiting_human` の全フェーズの手順ファイル(test-spec・dev-plan は `phase-test-spec.md`、state に `adjust` があれば `adjust.md`、adjust が `passed`、または `adjustEnabled` が false で triage が `passed` の run で、finalize 未完了なら `phase-finalize.md`)とそれらが使う共有手順とサービスのファイルを読む。
 4. compaction 後(会話の先頭が要約で始まるとき): 次の順で読み直す。
    1. このスキルの本文を Read し直す。
    2. 要約から slug を取って `codiel-state get --slug <slug>` を呼ぶ。slug が無ければ `codiel-state get --active` のうち `status` が `active` または `awaiting_human` の run を使う(0件か2件以上なら人に確認する)。
@@ -267,7 +267,7 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
 
 各フェーズの作業は単位に分けて契約を作る。委譲するかと委譲先はセッションの運用方針に従う(依頼文の前後に運用方針の項目を足してよい)。
 
-- オーケストレーターは、委譲先だけが使うスキルの本文と観点ファイルを読まず、契約にパスだけを書く(`Glob` か `ls` でファイル名を確かめる)。例外は、自分でその単位を作業するときと、軽量の経路(`scale: light`)の仕様のディレクトリの同定で `writing-test-specs` の ID と作る仕様の規則のセクション(`## 仕様のディレクトリの ID と置き場`・`## 画面名の決め方と作る仕様の規則`)だけを読むときである。
+- オーケストレーターは、委譲先だけが使うスキルの本文と観点ファイルを読まず、契約にパスだけを書く(`Glob` か `ls` でファイル名を確かめる)。例外は、自分でその単位を作業するときと、軽量の経路(`scale: light`)の仕様のディレクトリの同定で `writing-test-specs` の ID と作る仕様の規則のセクション(`## 仕様のディレクトリの ID と置き場`・`## 画面名の決め方と作る仕様の規則`)だけを読むときと、design で新しい画面の名前を決めるために `## 画面名の決め方と作る仕様の規則` だけを読むときである。
 - 自分で作業するときも契約の書いてよい範囲と報告を守る(書いてよい範囲は単位の作業だけに当て、前後の `codiel-state`・マージ・自分のテスト実行には当てない)。
 - プロジェクトの test コマンドと `units/` の仕様のディレクトリのテストはオーケストレーターが自分で実行し、`e2e/` の実行は仕様のディレクトリごとの単位にする。
 

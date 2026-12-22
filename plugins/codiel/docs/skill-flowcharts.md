@@ -120,7 +120,7 @@ digraph writing_test_specs {
   node [fontname="sans-serif"];
 
   read_design [label="design.md の\n影響を受ける機能単位を読む\n(軽量な run では intent と持続層、\nオーケストレーターが同定した一覧)", shape=box];
-  read_criteria [label="intent の受け入れ基準を読む", shape=box];
+  read_criteria [label="intent の受け入れ基準と\n設計の振る舞いを読む\n(軽量な run では intent の実装方針)", shape=box];
   for_each_unit [label="仕様のディレクトリ(ID)ごとに処理", shape=box];
   exists [label="<testsDir>/<ID>/\nが既存か?", shape=diamond];
   create_spec [label="spec.md を新規作成\n(frontmatter に parallel)", shape=box];
@@ -130,7 +130,7 @@ digraph writing_test_specs {
   keep_id [label="挙動不変のケース ID は維持", shape=box];
   removed [label="消える機能のケースは\n変更履歴に削除理由を記録して除去", shape=box];
   no_code [label="テストコードには触れない\n(test-code フェーズが書く)", shape=box];
-  selfcheck [label="各期待結果の根拠を\n受け入れ基準上で即答できるか?", shape=diamond];
+  selfcheck [label="各期待結果の根拠を受け入れ基準か\n設計の振る舞いで即答できるか?", shape=diamond];
   fix [label="実装詳細混入のケースを\n振る舞い記述に書き直す", shape=box];
   more_units [label="未処理の仕様のディレクトリが\n残っているか?", shape=diamond];
   done [label="作業者の報告\n(仕様のディレクトリごとの\nspec.md / cases.md のパス)\n※コミットはオーケストレーターが行う", shape=ellipse, style=filled, fillcolor="#ccffcc"];
