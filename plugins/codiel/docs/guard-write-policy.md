@@ -58,17 +58,20 @@ guard-write の確認(ask)の分岐14個と拒否(deny)の分岐2個の一覧で
 | 2 | 変更が要るときは、利用者に変えてもらう |
 | 3・4 | サブのstateを直さずに、人にstateの不具合として知らせる |
 | 11 | `.codiel/config.json` を人に直してもらう(runの間はAIが書き換えられない) |
-| 12 | テストを変えずに実装を直す。test-loopで原因がテスト側にあると確かめた `broken` と、fix-loopでテストに向く所見は、`set-test-edit` で保護を外して書き、`clear-test-edit` で戻す。intent-syncでは書かずに人に知らせる(戻すフェーズは人が決める)。pr・reviewではfix-loopの所見として直し、triage・finalizeでは人に伝えてadjustで直す。サブのマージでテスト仕様か記録されたテストが競合したときは、`phase-workflow.md` の「マージ」にある解消できないコンフリクトと同じに、取り消してサブを作り直す。ほかの場面でテストの誤りが疑われるときは、書き換えずに人に知らせる |
+| 12 | テストを変えずに実装を直す。test-loopで原因がテスト側にあると確かめた `broken` と、fix-loopでテストに向く所見は、`set-test-edit` で保護を外して書き、`clear-test-edit` で戻す。intent-syncでは書かずに人に知らせる(戻すフェーズは人が決める)。pr・reviewではfix-loopの所見として直し、triage・finalizeでは人に伝えてadjustで直す。サブのマージでテスト仕様か記録されたテストが競合したときは、`git merge --abort` で取り消し、マージ後にテストが落ちたときと同じく `sub-reset --from fix-loop` で次のサイクルの修正に戻す。修正の担当が `set-test-edit` で保護を外して親ブランチを取り込み、競合を直す。サブを作り直すと、行を加え合っただけの競合でもdesignまで戻り得るので、作り直しにはしない。ほかの場面でテストの誤りが疑われるときは、書き換えずに人に知らせる |
 | 16 | 書き方を変えて繰り返さず、hookの不具合として人に知らせる |
 
 ## #679が追随する箇所
 
-- `plugins/codiel/src/hooks/guard-write.ts` の#3〜#16
+- `plugins/codiel/src/hooks/guard-write.ts` の#3〜#16と、#2の拒否の文とコメントのうちrunの文書の確認に触れる箇所
+- `plugins/codiel/src/hooks/guard-bash.ts` の、config.jsonを守る理由にrunの文書の確認を挙げる拒否の文とコメント
+- `plugins/metatron/src/guard-docs.ts` の、codielのguard-writeが内部エラーで確認を返すと書いたコメント
 - `plugins/codiel/src/hooks/__test__/guard-write.*.test.ts` の、確認を期待するテスト
-- 設計書の、guard-writeが確認を返すという記述(§4のテストの保護、§8のhookの表、持続層への書き込み、「hookがサブの文脈で確かめること」)
+- 設計書の、guard-writeが確認を返すという記述(§1の表の「役割別書き込み制御」、§4のテストの保護、§8のhookの表、持続層への書き込み、「hookがサブの文脈で確かめること」)
 - `skills/orchestrating-runs/references/sub-contract.md` の「hookが止めたとき」の確認の一覧
 - `skills/orchestrating-runs/references/phase-workflow.md` の、hookの確認を人に聞く記述と、記録されたテストの競合の解消をhookが人に確かめるという記述
 - READMEの「hookのガードが止めるもの・止めないもの」の、guard-writeが確認を出すという記述と、Workflowモードの説明の、競合したテスト仕様をオーケストレーターが直すときの記述
+- READMEと設計書の§8の、config.jsonを守る理由にrunの文書の確認を挙げる記述
 
 ## 変えないもの
 
