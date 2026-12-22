@@ -2369,7 +2369,7 @@ function main(argv, root = process.cwd()) {
     if (!PHASES.includes(phase))
       fail(`不正なフェーズ: ${phase}`);
     if (phase === "adjust")
-      fail(`adjust は start-phase で始められません。triage の後は codiel-state adjust-start --slug ${flags.slug ?? "<slug>"} で入り、codiel-state adjust-end で出ます`);
+      fail(`adjust は start-phase で始められません。triage の後は codiel-state adjust-start --slug ${flags.slug ?? "<slug>"} で入り、codiel-state adjust-end で出ます。state の adjustEnabled が false の run では、adjust に入らず finalize へ進みます`);
     const latest = load();
     const st = latest.state;
     if (st.status !== "active")
@@ -2404,7 +2404,7 @@ function main(argv, root = process.cwd()) {
     if (!PHASES.includes(phase))
       fail(`不正なフェーズ: ${phase}`);
     if (phase === "adjust")
-      fail(`adjust は skip-phase で飛ばせません。triage の後は codiel-state adjust-start --slug ${flags.slug ?? "<slug>"} で入り、codiel-state adjust-end で出ます`);
+      fail(`adjust は skip-phase で飛ばせません。triage の後は codiel-state adjust-start --slug ${flags.slug ?? "<slug>"} で入り、codiel-state adjust-end で出ます。state の adjustEnabled が false の run では、adjust に入らず finalize へ進みます`);
     if (!SKIPPABLE.has(phase))
       fail(`${phase} はスキップできません(skip-phase は discuss・design・fix-loop のみ対応)`);
     if (!flags.reason)

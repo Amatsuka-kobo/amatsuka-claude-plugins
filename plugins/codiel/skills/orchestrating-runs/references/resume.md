@@ -28,7 +28,7 @@ run を再開するときに読む。`active`・`awaiting_human` の run はこ�
    - 待ちのフェーズが `workflow` でなく、その `verdict` が null でも `SKIPPED` でもないときだけ、`resume` の前に AskUserQuestion で聞く。質問文に、フェーズの名前と `note`、成果物のパスを示す。選択肢は「成果物を確かめて続ける」と「中止」である。「成果物を確かめて続ける」は、成果物が揃っているかを確かめてから、次の項目と同じに進む。「中止」は本文 §2.4 に従う。
    - それ以外の待ちは、`resume --slug <slug>` で戻してから手順8の再開位置で続け、その位置以降の確認(`persistent-layer.md` の手順5など)をやり直す。待ちのフェーズが `workflow` のときは、手順8のサイクルが、進みの表とサブの state から問いを聞き直す。
 8. どの `status` でも、`passed` のフェーズは飛ばし、`in_progress` のフェーズから再開する。
-   - triage が `passed` で adjust が `pending` なら、`adjust-start --slug <slug>` で adjust に入り、`references/adjust.md` に従う。
+   - triage が `passed` で adjust が `pending` なら、state の `adjustEnabled` が false のときは `references/phase-finalize.md` に従って finalize を進める。それ以外は `adjust-start --slug <slug>` で adjust に入り、`references/adjust.md` に従う。
    - workflow: `phase-workflow.md` の「サイクル」の手順1から始める。
    - 環境の失敗の実行し直し済み判定: `running`・`reviewing` 要素の `steps/*/report.md`、test-code の `steps/test-code-review/report.md`、implement の `steps/merge-test-<g>/report.md`・`steps/merge-fix-<g>/report.md`、test-loop の `steps/test-loop-project/report.md` と最新 `test-run-<n>.md`、fix-loop の最新 `test-run-<n+1>.md` に `## 実行し直し` があれば再実行しない。
    - intent-sync: `steps/intent-sync/report.md` が無ければ `syncing-intents` の手順1から始める(intent の `## 変更履歴` に未コミット行があれば手順2〜5は飛ばす)。`report.md` に `設計資料:` 行があれば更新完了とする。`設計資料:` 行が無く `domains` が空なら `syncing-intents` の手順7から、空でなければ `persistent-layer.md` の「再開」で未完了領域を取り込んでから手順7へ進む。
