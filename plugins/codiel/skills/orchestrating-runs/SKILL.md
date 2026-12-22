@@ -80,7 +80,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
    | `backlog` | `hosts.backlog` があり、`bee.authenticated` が `true` である。`vcs` が `backlog` のときは、`remoteService` も `backlog` で、`GIT_TERMINAL_PROMPT=0 git ls-remote origin` も成功する。`ticket` が `backlog` のときは、`remoteService` が `backlog` か、`ticketProject` が非 null でもある |
    | `artifacts` | `remoteService` が `artifacts` で、`vcs-artifacts.md` の「使えないとき」のどの行にも当たらない |
 
-   サービスの操作は、`<plugin-root>/references/services/ticket-<ticket>.md` と `vcs-<vcs>.md` の見出しの名前で呼ぶ。課題(Issue)と、課題の `codiel`・`story`・`subtask` ラベルの操作は `ticket` のファイル、push・PR・レビューの投稿・結末の同期と、PR の `codiel` ラベルの操作は `vcs` のファイルである。2つの値は違うことがある。見出しの下が「行わない」の操作は行わず、その結果を前提にする手順(人への質問・記録)も行わない。読む時点は、§2「手順ファイルと読む時点」に従う。
+   サービスの操作は、`<plugin-root>/references/services/ticket-<ticket>.md` と `vcs-<vcs>.md` の見出しの名前で呼ぶ。課題(Issue)と、課題の `codiel`・`story`・`subtask` ラベルの操作は `ticket` のファイル、push・PR・コメントの投稿・結末の同期と、PR の `codiel` ラベルの操作は `vcs` のファイルである。2つの値は違うことがある。見出しの下が「行わない」の操作は行わず、その結果を前提にする手順(人への質問・記録)も行わない。読む時点は、§2「手順ファイルと読む時点」に従う。
 
 4. 初期化の外形を C・D の2点で確認する。
 
@@ -199,7 +199,7 @@ intent・discuss・design・triage は手順ファイルを持たず、フェー
 | `references/resume.md` | run を再開するとき |
 | `references/advisor.md` | 手順がアドバイザーサブエージェントへの相談を指示したとき |
 | `<plugin-root>/references/services/ticket-<ticket>.md` | 課題の操作を見出しの名前で呼ぶ手順に入る前。`<ticket>` は `state.ticket`(state がまだ無い intent フェーズでは §0 手順3の値) |
-| `<plugin-root>/references/services/vcs-<vcs>.md` | push・PR・レビューの投稿・マージ・結末の同期を見出しの名前で呼ぶ手順に入る前。`<vcs>` は `state.vcs`(結末の同期では対象の run の `state.vcs`) |
+| `<plugin-root>/references/services/vcs-<vcs>.md` | push・PR・コメントの投稿・マージ・結末の同期を見出しの名前で呼ぶ手順に入る前。`<vcs>` は `state.vcs`(結末の同期では対象の run の `state.vcs`) |
 
 手順ファイルは次の4時点で読む。
 
@@ -230,7 +230,7 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
   - fix-loop で、これらの文書を指す所見を直す。
   - finalize で、領域ファイルの `## 失敗の記録` と `## 見送った所見` に記録する。
   - adjust で、人が求めた変更をする。
-- `.codiel/runs/` 配下(`state.json`・`steps/`・`waits/`・`reports/`)と、`reports/` に Write で書く投稿本文(`pr-body.md`・`review-body-<m>.md` など)はコミットしない。報告ファイル(`report.md`・`test-run-<n>.md` など)は `references/delegation-env.md` の表の置き場にオーケストレーターが書く。
+- `.codiel/runs/` 配下(`state.json`・`steps/`・`waits/`・`reports/`)と、`reports/` に Write で書く投稿本文(`pr-body.md`・`review-post-<m>.md` など)はコミットしない。報告ファイル(`report.md`・`test-run-<n>.md` など)は `references/delegation-env.md` の表の置き場にオーケストレーターが書く。
 - 確認義務: `pr` フェーズを始める前に `git status --short` を確認する。
   - run の成果物(作業者の変更、run 文書、intent、E2E レポートの `results.json` と md)が未コミットなら `pr` を開始せず、E2E レポートは自分でコミットし、他は委譲先の続きを起こしてコミットさせる(起こせないときと自分で作業した単位は自分でコミットする)。
   - それ以外(`.codiel/config.json`・`.gitignore`・`CLAUDE.md`・利用者ファイル・判別不能なファイル)は run の外のファイルとしてコミットも退避もせず、残したまま `pr` を開始する。残ったファイルは finalize の結果レポートに一覧する。

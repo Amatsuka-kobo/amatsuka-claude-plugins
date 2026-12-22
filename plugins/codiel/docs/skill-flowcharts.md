@@ -415,7 +415,7 @@ digraph reviewing_diffs {
   more [label="未確認の観点・変更点が残っているか?", shape=diamond];
   zero_findings [label="所見ゼロの観点がある場合、\n確認項目と確認方法を記録", shape=box];
   report [label="所見(または確認記録)を\nテキストで返す(ファイル書き込みなし)", shape=ellipse, style=filled, fillcolor="#ccffcc"];
-  orchestrator [label="オーケストレーターが統合し review-<n>.md 記録\n(PR か課題にも投稿。vcs が none なら投稿しない)", shape=box];
+  orchestrator [label="オーケストレーターが統合し review-<n>.md 記録\n(PR か課題にも1件のコメントで投稿。vcs が none なら投稿しない)", shape=box];
 
   read_docs -> get_diff -> scope -> check_missing;
   check_missing -> write_finding [label="未達あり"];
@@ -442,11 +442,11 @@ digraph fixing_review_findings {
   verify [label="review フェーズの所見はすべて直す。\n再レビューは critical/high を直し、\nmedium/low は直さない。\n直す所見は技術的に検証し、\n所見ごとに採否と理由を記録する\n(必要なら読み取り調査の単位にする)", shape=box];
   valid [label="採否は?", shape=diamond];
   dispatch [label="修正の単位を始める\n(fix-mode の (b): 所見+根拠+提案+対象ファイル)", shape=box];
-  rebut [label="不採用の critical/high:\nPRコメントで反論\n(修正しない)\n反論済み一覧に追記", shape=box, style=filled, fillcolor="#ffe0b3"];
+  rebut [label="不採用の critical/high:\n反論を記録\n(修正しない)\n反論済み一覧に追記", shape=box, style=filled, fillcolor="#ffe0b3"];
   defer [label="不採用の medium/low:\n「→ 採否: 不採用」の行だけを残し\ntriage へ持ち越す", shape=box, style=filled, fillcolor="#ffe0b3"];
   record_attempt [label="record-attempt fix-loop --slug <slug>\n(1 サイクルの修正がすべて返った時点で 1 回。\n上限なし。4 ラウンド以上は 2 ラウンドごとに\n「行き詰まりの打開」の新しい単位)", shape=box];
   regress [label="running-regression-tests で\n回帰全体を再実行", shape=box];
-  push [label="git push で\nPRブランチを最新化\n(再レビューの diff には影響しない)", shape=box, style=filled, fillcolor="#d9e8ff"];
+  push [label="git push で\nPRブランチを最新化し、\n対応・反論・再主張を\n1件のコメントで報告\n(再レビューの diff には影響しない)", shape=box, style=filled, fillcolor="#d9e8ff"];
   rereview [label="観点を選び直して再レビューの単位を始める\n(reviewing-diffs)\n反論済み一覧は契約に載せない\nreview-<n+1>.md 作成", shape=box];
   remaining [label="採用した所見が\nすべて直り、採否が未決の\ncritical/high が無いか?\n(反論済み一覧は除く。\n新根拠の再主張は未決に戻す)", shape=diamond];
   passgate [label="pass-gate fix-loop --slug <slug>\n(E2E レポートなどのコミットの後、\nループの最後に1回)", shape=box, style=filled, fillcolor="#ccffcc"];
@@ -462,7 +462,7 @@ digraph fixing_review_findings {
   regress -> push -> rereview -> remaining;
   remaining -> verify [label="残りあり"];
   remaining -> passgate [label="Yes"];
-  rebut -> remaining;
+  rebut -> regress;
   defer -> remaining;
   passgate -> triage;
 
@@ -554,7 +554,7 @@ digraph codiel_run {
   testloop [label="[test-loop]\n記録された全テストと test コマンドの回帰を確認\n(units/ と test コマンドは自分で、e2e/ は実行の単位)\nNG は worktree で修正\n(broken は原因がテスト側なら保護を外して直し、\nプロダクト側なら NG、決められなければ人に聞く)", shape=box];
   intentsync [label="[intent-sync]\nオーケストレーターが書く\n(受け入れ基準の変更・追記原文を\n派生文へ反映。持続層と\n設計資料 docs/intents/design/ を更新。\nbasicDesignDir の下に成果物があれば\n成果物の側を更新)", shape=box];
   pr [label="[pr]\ncodiel ラベルを確かめ(無ければ作る)、\npush して PR を作る\n(vcs が none なら state に記録するだけ)", shape=box];
-  review [label="[review]\napplication+doc/security の観点で\nレビューの単位(並列に進めてよい)\n(PR か課題にも投稿)", shape=box];
+  review [label="[review]\napplication+doc/security の観点で\nレビューの単位(並列に進めてよい)\n(PR か課題にも1件のコメントで投稿)", shape=box];
   fixloop [label="[fix-loop]\n修正・再レビューは作業の単位、回帰は\nunits/ を自分で・e2e/ は実行の単位", shape=box];
   triage [label="[triage]\nfix-loop で不採用にした medium/low を、\nfiling-followup-issues が基準で起票か見送りか決める\n(Issue 起票 / ticket が none なら intent 草案)", shape=box];
   adjust [label="[adjust]\n人と AI が run の規則に縛られずに会話し、\n修正や Issue の起票をする。\n人が終わりを告げるまで待つ\n(adjust-start で入り adjust-end で出る)", shape=box, style=filled, fillcolor="#fff2cc"];
