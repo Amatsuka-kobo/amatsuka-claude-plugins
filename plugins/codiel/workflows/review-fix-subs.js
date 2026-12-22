@@ -263,7 +263,7 @@ async function reviewFix(sub) {
       `- low の件数: ${count("low")}`,
       round === 1
         ? "- このラウンドは、所見をすべて直す。"
-        : "- このラウンドは、critical と high だけを直し、medium と low は直さず採否を記録する。"
+        : "- このラウンドの所見は、critical と high だけを直し、medium と low は直さず採否を記録する。"
     ]
     // 4 以上の偶数のラウンドは、同じ直し方が続いている。行き詰まりの打開として起動する
     if (round >= 4 && round % 2 === 0)
