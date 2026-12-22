@@ -311,7 +311,7 @@ digraph running_regression_tests {
   node [fontname="sans-serif"];
 
   mode [label="起動モードは?\n(run 経由 test-loop / 単独 /codiel:test)", shape=diamond];
-  scope [label="回帰範囲を決定\n(<testsDir>/**/spec.md の tests\n+ プロジェクトの test コマンド。\n単独実行で引数があればその配下だけで、test コマンドは対象外)", shape=box];
+  scope [label="回帰範囲を決定\n(<testsDir>/**/spec.md の tests\n+ プロジェクトの test コマンド。\n記録が0件なら test コマンドの結果で判定。\n単独実行で引数があればその配下だけで、test コマンドは対象外)", shape=box];
   split [label="e2e/ の仕様のディレクトリを\nspec.md の frontmatter parallel で並列可否に仕分ける", shape=box];
   run_tests [label="自分で実行するテスト(test コマンドと units/)は直列、\ne2e/ の実行の単位は parallel: true だけ同時実行(4 件まで)", shape=box];
   judge [label="ケースごとに判定\n(OK / NG / broken / 環境の失敗)", shape=box];
@@ -545,6 +545,7 @@ digraph codiel_run {
   discuss [label="[discuss]\nオーケストレーターが agenda.md を書き、\n進行する+ユーザー", shape=box, style=filled, fillcolor="#e6f2ff"];
   workflow [label="[workflow]\nサブ intent ごとに、design から pr フェーズまでを\nWorkflow で並列に進め、親ブランチへ入れる\n(references/phase-workflow.md)", shape=box, style=filled, fillcolor="#e6f2ff"];
   design [label="[design]\nオーケストレーターが design.md を書く\n+レビュー 1 回と指摘の反映\n(承認は待たない)", shape=box];
+  behavior [label="受け入れ基準に観測可能な\n振る舞いの変化があるか、\n既存のテストの変更が要るか?\n(オーケストレーターが判定し、\n無ければ理由を記録)", shape=diamond];
   testspec [label="[test-spec]\n仕様のディレクトリの同定は自分で行い、\nspec.md / cases.md を書く単位を始める\n(委譲したら待ちを記録し、待つ間に dev-plan を書く。\n全仕様が揃ったらゲートの前に1回だけ\nレビューして、採った指摘を直す)", shape=box];
   devplan [label="[dev-plan]\nオーケストレーターが書く\n(dev-plan.md。触るファイル・前提ステップ・\n通すテスト・環境準備・生成物)", shape=box];
   testcode [label="[test-code]\n仕様のディレクトリごとに worktree で\nテストコードを書き Red を確認\n(順にマージし、全件のマージ後に\n差分を1回だけレビューして、\n採った指摘を直す)", shape=box];
@@ -559,7 +560,7 @@ digraph codiel_run {
   adjust [label="[adjust]\n人と AI が run の規則に縛られずに会話し、\n修正や Issue の起票をする。\n人が終わりを告げるまで待つ\n(adjust-start で入り adjust-end で出る)", shape=box, style=filled, fillcolor="#fff2cc"];
   finalize [label="[finalize]\n原文の要望ごとに達成/未達/要確認/\n持ち越しを判定し status を決める", shape=box];
 
-  human [label="人の判断待ち(awaiting_human)\nmark-ask <フェーズ> の後に AskUserQuestion\n(選択肢に「中止」を入れる)", shape=box, style=filled, fillcolor="#fff2cc"];
+  human [label="人の判断待ち(awaiting_human)\n決めずに返った単位などは先にアドバイザーへ\n相談し、記録に無い問いだけを聞く\nmark-ask <フェーズ> の後に AskUserQuestion\n(選択肢に「中止」を入れる)", shape=box, style=filled, fillcolor="#fff2cc"];
   stopped [label="run 停止", shape=box, style=filled, fillcolor="#ffcccc"];
   outcome [label="run 完了\n(awaiting_outcome)\n次回起動時に結末の同期", shape=ellipse];
   intentonly [label="run 完了\n(intent-only。close --reason intent-only)", shape=ellipse];
@@ -579,11 +580,14 @@ digraph codiel_run {
   intent_init -> intentonly [label="intent-only"];
   discuss -> design [label="合意記録+complete-phase\n(標準の run)"];
   discuss -> workflow [label="合意記録+complete-phase\n(mode が workflow の run)"];
-  workflow -> workflow [label="サイクル\n(実装の Workflow → レビューと修正の Workflow\n→ 人への確認 → 親ブランチへのマージ)"];
+  workflow -> workflow [label="サイクル\n(実装の Workflow → レビューと修正の Workflow\n→ 相談と人への確認 → 親ブランチへのマージ)"];
   workflow -> testloop [label="全サブがマージ済み\npass-gate workflow\n(design から implement までは SKIPPED)"];
-  design -> testspec [label="pass-gate design"];
+  design -> behavior [label="pass-gate design"];
+  behavior -> testspec [label="あり"];
+  behavior -> devplan [label="なし\nskip-phase test-spec"];
   testspec -> devplan [label="同定の一覧を渡す"];
   devplan -> testcode [label="dev-plan と test-spec の\n両方 pass-gate"];
+  devplan -> waves [label="test-spec を飛ばした run\npass-gate dev-plan と文書のコミットの後に\nskip-phase test-code"];
   testcode -> waves [label="pass-gate test-code"];
   waves -> implement;
   implement -> testloop [label="全 wave 完了と保守性のレビュー\npass-gate implement"];
