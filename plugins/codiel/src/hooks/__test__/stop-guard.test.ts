@@ -202,16 +202,25 @@ test("stop-guard: phase が pending のフェーズなら start-phase を案内�
   expect(parsed.reason).not.toMatch(/try-/)
 })
 
-test("stop-guard: triage を通した run には adjust-start を案内する", () => {
+test("stop-guard: triage を通した run には、記録に応じて adjust-start か finalize を案内する", () => {
   const root = setupRunAtIntent()
   const p = path.join(root, ".codiel", "runs", SLUG, "state.json")
   const st = readState(p)
   st.phase = "triage"
   st.phases.triage.status = "passed"
+  for (const enabled of [true, undefined]) {
+    st.adjustEnabled = enabled
+    writeState(p, st)
+    const parsed = JSON.parse(callHook(STOP_GUARD, root).stdout)
+    expect(parsed.decision).toBe("block")
+    expect(parsed.reason).toContain("codiel-state adjust-start --slug demo")
+  }
+  st.adjustEnabled = false
   writeState(p, st)
   const parsed = JSON.parse(callHook(STOP_GUARD, root).stdout)
   expect(parsed.decision).toBe("block")
-  expect(parsed.reason).toContain("codiel-state adjust-start --slug demo")
+  expect(parsed.reason).toContain("codiel-state finalize --slug demo")
+  expect(parsed.reason).not.toContain("codiel-state adjust-start")
 })
 
 test("stop-guard: phase が pending の adjust には adjust-start を、finalize には mark-ask finalize を案内する", () => {

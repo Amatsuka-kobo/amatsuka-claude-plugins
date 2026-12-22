@@ -77,6 +77,8 @@ glab issue view <番号> --comments -F json --jq '{title, state, labels, descrip
 - 親 Issue: 上のコマンドの `-l` に `codiel` と `story` を渡す
 - サブ Issue: 親 Issue の下の task として作る。`glab work-items create --type task -t "<タイトル>" --description-file <本文のファイル> --parent <親の番号>` を実行し、続けて `glab issue update <番号> --label <名前>` で、`codiel` と `subtask` を付ける。task は `-l` を持たない
 
+triage の所見を起票する本文は、テンプレートが無ければ `../intent-writing.md` の「triage の intent 草案」の形にする。
+
 起票した所見は、`reports/review-<m>.md` の該当所見ブロックの末尾へ、次の形で記録する。
 
 ```markdown

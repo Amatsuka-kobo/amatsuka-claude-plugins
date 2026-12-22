@@ -19,7 +19,8 @@ import {
   statePath,
   tmpProject,
   UNTIL_FINALIZE,
-  UNTIL_PR
+  UNTIL_PR,
+  withAdjustEnv
 } from "./helpers/codiel-state-fixtures.js"
 
 const INTENT = "docs/intents/2026-09-27-demo.md"
@@ -183,11 +184,39 @@ test("adjust-end continue は、triage の後の adjust を通して finalize �
   )
 })
 
-test("finalize は adjust が passed でないと失敗する", () => {
-  const root = triageRun()
-  const r = run(root, ["finalize", "--slug", "demo"])
+test("adjust が有効の run の finalize は、adjust が passed でないと失敗し、init の後の環境変数の変更は効かない", () => {
+  const root = withAdjustEnv("1", triageRun)
+  const r = withAdjustEnv("0", () => run(root, ["finalize", "--slug", "demo"]))
   expect(r.code).toBe(1)
   expect(r.err).toContain("adjust")
+})
+
+test("adjustEnabled を持たない state は、有効として扱う", () => {
+  const root = triageRun()
+  const st = latestState(root, "demo")
+  delete st.adjustEnabled
+  fs.writeFileSync(statePath(root, "demo"), JSON.stringify(st))
+  expect(run(root, ["finalize", "--slug", "demo"]).code).toBe(1)
+})
+
+test("adjust が無効の run の finalize は、adjust を SKIPPED で通し、init の後の環境変数の変更は効かない", () => {
+  const root = withAdjustEnv(undefined, triageRun)
+  const r = withAdjustEnv("1", () => run(root, ["finalize", "--slug", "demo"]))
+  expect(r.code, r.err).toBe(0)
+  const st = latestState(root, "demo")
+  expect(st.phases.adjust.status).toBe("passed")
+  expect(st.phases.adjust.verdict).toBe("SKIPPED")
+  expect(st.phase).toBe("finalize")
+  expect(st.status).toBe("awaiting_outcome")
+})
+
+test("adjust が無効の run でも adjust-start は使え、adjust の間の finalize は失敗する", () => {
+  const root = withAdjustEnv(undefined, triageRun)
+  expect(start(root).code).toBe(0)
+  expect(run(root, ["finalize", "--slug", "demo"]).code).toBe(1)
+  expect(end(root, "continue").code).toBe(0)
+  expect(latestState(root, "demo").phases.adjust.verdict).toBeNull()
+  expect(run(root, ["finalize", "--slug", "demo"]).code).toBe(0)
 })
 
 test("adjust-end continue は、intent 文書の変更だけを許し、intent 文書の書きかけも許す", () => {
