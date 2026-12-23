@@ -563,7 +563,7 @@ export function registerApiTools(server: McpServer, deps: ToolDeps): void {
     "api_check",
     {
       description:
-        "Send one HTTP request and judge the response against supplied assertions.",
+        "Send exactly one HTTP request and judge the response against 1 to 50 assertions. Status is pass only when every assertion is satisfied. The request is really sent, so a POST, PUT, PATCH, or DELETE can change the target. Use api_run_goal when several requests are needed. The assertions, the request method, URL, and headers, and the response are sent to an external service for judging, so leave secrets out; query values and headers that look like credentials are masked. Returns not_configured when TYPESAFE_API_KEY is unset.",
       inputSchema: apiCheckInput
     },
     (args) => handleApiCheck(args, deps)
@@ -572,7 +572,7 @@ export function registerApiTools(server: McpServer, deps: ToolDeps): void {
     "api_run_goal",
     {
       description:
-        "Choose HTTP requests to achieve a goal, then judge the responses. Supply a base URL, goal, and either request templates or an OpenAPI spec.",
+        "Pick and send HTTP requests one at a time toward a goal, then judge whether the goal and every assertion hold. Assertions are judged against the last response only. baseUrl is always required, together with exactly one of requests (named templates) or spec (an OpenAPI document). With spec, call api_list_operations first, then supply its suggestedInputs keys and one input per security scheme name; when a required value has no candidate at all, the run ends stuck with reason missing_input. A spec run uses only GET, POST, PUT, and PATCH unless include.methods replaces that list, accepts at most 253 supported operations, and can change the target. Stops after maxSteps (default 15). The goal, the assertions, the operations, and the responses are sent to an external service for judging, so leave secrets out of them; input values are not sent directly. Returns not_configured when TYPESAFE_API_KEY is unset.",
       inputSchema: apiRunGoalInput
     },
     (args) => handleApiRunGoal(args, deps)
@@ -581,7 +581,7 @@ export function registerApiTools(server: McpServer, deps: ToolDeps): void {
     "api_list_operations",
     {
       description:
-        "List OpenAPI operations and suggested input keys before calling api_run_goal. Supply a spec path or URL and optional filters.",
+        "List the operations in an OpenAPI document, whether each is supported, and the input keys to supply (suggestedInputs); credentials are listed as scheme names under each operation's security instead. Use it before api_run_goal with spec to choose include filters and prepare inputs. It calls none of the listed operations, though a spec given as a URL is fetched, and it needs no API key. Lists only GET, POST, PUT, and PATCH unless include.methods replaces that list, and fails above 255 operations.",
       inputSchema: apiListOperationsInput
     },
     (args) => handleApiListOperations(args, deps)

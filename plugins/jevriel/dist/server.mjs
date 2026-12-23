@@ -31218,9 +31218,9 @@ function notConfiguredResponse() {
 var thresholdsSchema = object2({
   satisfied: number2().gt(0).lt(1).default(0.8),
   unsatisfied: number2().gt(0).lt(1).default(0.2)
-}).default({ satisfied: 0.8, unsatisfied: 0.2 });
-var evidenceSchema = _enum(["always", "on_failure", "none"]).default("always");
-var nameSchema = string2().optional();
+}).default({ satisfied: 0.8, unsatisfied: 0.2 }).describe("Probability cutoffs: at or above satisfied is satisfied, at or below unsatisfied is unsatisfied, anything between is uncertain. unsatisfied must be lower than satisfied.");
+var evidenceSchema = _enum(["always", "on_failure", "none"]).default("always").describe("When to keep evidence files under .jevriel/runs. Use none when secrets are typed or sent; on_failure still keeps files for runs that do not pass.");
+var nameSchema = string2().optional().describe("Name of the feature or screen under test, used to group evidence. Use ASCII letters, digits, '.', '_' and '-'; other characters are dropped. Without a name, runs are grouped by URL (by host only for the API tools).");
 function resolveProjectDir(env, cwd) {
   return env.CLAUDE_PROJECT_DIR ?? cwd();
 }
@@ -31659,15 +31659,15 @@ async function handleApiCheck(args, deps) {
 }
 function registerApiTools(server, deps) {
   server.registerTool("api_check", {
-    description: "Send one HTTP request and judge the response against supplied assertions.",
+    description: "Send exactly one HTTP request and judge the response against 1 to 50 assertions. Status is pass only when every assertion is satisfied. The request is really sent, so a POST, PUT, PATCH, or DELETE can change the target. Use api_run_goal when several requests are needed. The assertions, the request method, URL, and headers, and the response are sent to an external service for judging, so leave secrets out; query values and headers that look like credentials are masked. Returns not_configured when TYPESAFE_API_KEY is unset.",
     inputSchema: apiCheckInput
   }, (args) => handleApiCheck(args, deps));
   server.registerTool("api_run_goal", {
-    description: "Choose HTTP requests to achieve a goal, then judge the responses. Supply a base URL, goal, and either request templates or an OpenAPI spec.",
+    description: "Pick and send HTTP requests one at a time toward a goal, then judge whether the goal and every assertion hold. Assertions are judged against the last response only. baseUrl is always required, together with exactly one of requests (named templates) or spec (an OpenAPI document). With spec, call api_list_operations first, then supply its suggestedInputs keys and one input per security scheme name; when a required value has no candidate at all, the run ends stuck with reason missing_input. A spec run uses only GET, POST, PUT, and PATCH unless include.methods replaces that list, accepts at most 253 supported operations, and can change the target. Stops after maxSteps (default 15). The goal, the assertions, the operations, and the responses are sent to an external service for judging, so leave secrets out of them; input values are not sent directly. Returns not_configured when TYPESAFE_API_KEY is unset.",
     inputSchema: apiRunGoalInput
   }, (args) => handleApiRunGoal(args, deps));
   server.registerTool("api_list_operations", {
-    description: "List OpenAPI operations and suggested input keys before calling api_run_goal. Supply a spec path or URL and optional filters.",
+    description: "List the operations in an OpenAPI document, whether each is supported, and the input keys to supply (suggestedInputs); credentials are listed as scheme names under each operation's security instead. Use it before api_run_goal with spec to choose include filters and prepare inputs. It calls none of the listed operations, though a spec given as a URL is fetched, and it needs no API key. Lists only GET, POST, PUT, and PATCH unless include.methods replaces that list, and fails above 255 operations.",
     inputSchema: apiListOperationsInput
   }, (args) => handleApiListOperations(args, deps));
 }
@@ -32791,7 +32791,7 @@ async function handleBrowserCheck(args, deps) {
 }
 function registerBrowserTools(server, deps) {
   server.registerTool("browser_setup", {
-    description: "Install the pinned Playwright package and Chromium browser in the local cache.",
+    description: "Download and install the pinned Playwright package and Chromium in the local cache. Call it once when browser_check or browser_run_goal returns playwright_missing, or browser_failed with a message to run browser_setup; it is not needed before every check. Takes no input and needs network access.",
     inputSchema: browserSetupInput
   }, (_args, extra) => {
     const progressToken = extra._meta?.progressToken;
@@ -32803,11 +32803,11 @@ function registerBrowserTools(server, deps) {
     }, deps);
   });
   server.registerTool("browser_check", {
-    description: "Load a page and judge supplied assertions against its accessibility snapshot. Provide an HTTP(S) URL and one or more assertions.",
+    description: "Load one page without interacting with it and judge 1 to 50 assertions against its accessibility snapshot. Status is pass only when every assertion is satisfied. The snapshot carries text and roles, not appearance, so do not assert colors, layout, or image content. Large pages are cut to fit, and page.truncated reports it. Use browser_run_goal when clicks or typing are needed. The page URL, title, and text and the assertions are sent to an external service, so leave secrets out. Returns playwright_missing when no usable Playwright is found, browser_failed when Chromium cannot launch, and not_configured when TYPESAFE_API_KEY is unset.",
     inputSchema: browserCheckInput
   }, (args) => handleBrowserCheck(args, deps));
   server.registerTool("browser_run_goal", {
-    description: "Navigate a page toward a goal and judge the final state. Provide an HTTP(S) URL, a goal, and optional assertions and input labels.",
+    description: "Operate a page step by step toward a goal, then judge whether the goal and every assertion hold in the final state. Put values to type in inputs, keyed by a label; the values are not sent to the judging service directly but can appear in the saved trace and screenshots. The goal, the assertions, and each page's URL, title, and text are sent to that external service, so leave secrets out of them. It really clicks and submits, so the target can change. Stops after maxSteps (default 15). Use browser_check when no interaction is needed. Returns playwright_missing when no usable Playwright is found, browser_failed when Chromium cannot launch, and not_configured when TYPESAFE_API_KEY is unset.",
     inputSchema: browserRunGoalInput
   }, (args) => handleBrowserRunGoal(args, deps));
 }
@@ -33161,30 +33161,30 @@ async function handleAssessAction(args, deps) {
 }
 function registerJudgingTools(server, deps) {
   server.registerTool("jev_ask", {
-    description: "Ask Jev questions about supplied state using noul, choice, or score questions.",
+    description: "Ask Jev, an external judging model, one or more independent questions about the supplied state. A noul question returns the probability that a statement is true, a choice question returns one option with a confidence, and a score question returns a position on levels ordered from low to high. Use classify_items, rank_items, check_claims, or assess_action when one of them fits. Do not use it for counting, comparing numbers or dates, multi-step reasoning, writing text, or judging images. The state is sent to an external service, so leave secrets out. Returns not_configured when TYPESAFE_API_KEY is unset.",
     inputSchema: jevAskInput
   }, (args) => handleJevAsk(args, deps));
   server.registerTool("classify_items", {
-    description: "Classify items into supplied categories, returning results in input order.",
+    description: "Assign each item to exactly one of the 2 to 255 supplied categories, given as label-to-description pairs. Returns the category and a confidence per item in input order; an item too long to judge comes back with status too_large instead. Accepts up to 1000 items. Items and context are sent to an external service, so leave secrets out. Returns not_configured when TYPESAFE_API_KEY is unset.",
     inputSchema: classifyItemsInput
   }, (args) => handleClassifyItems(args, deps));
   server.registerTool("rank_items", {
-    description: "Score and rank items against a criterion using the supplied score levels.",
+    description: "Score each item against one criterion and return the items sorted from highest to lowest score, each with its level and a confidence. Give 2 to 10 levels ordered from low to high; reversing them reverses the ranking. Items too long to judge come last with status too_large. Accepts up to 1000 items. Items and context are sent to an external service, so leave secrets out. Returns not_configured when TYPESAFE_API_KEY is unset.",
     inputSchema: rankItemsInput
   }, (args) => handleRankItems(args, deps));
   server.registerTool("check_claims", {
-    description: "Judge supplied claims against evidence and return a result for each claim.",
+    description: "Judge whether each claim is supported by the supplied evidence, and only by that evidence. Returns a probability and a verdict per claim: satisfied, unsatisfied, or uncertain when the probability falls between the thresholds. A claim too long to judge comes back with status too_large instead. Treat uncertain as undecided: add evidence and ask again. Accepts up to 200 claims. Claims and evidence are sent to an external service, so leave secrets out. Returns not_configured when TYPESAFE_API_KEY is unset.",
     inputSchema: checkClaimsInput
   }, (args) => handleCheckClaims(args, deps));
   server.registerTool("assess_action", {
-    description: "Assess whether an action is destructive and how far its effects reach, using the action and optional context.",
+    description: "Estimate whether an action is destructive and how far its effects reach, from a scratch area up to production systems or external users. Returns a verdict for destructive and a level for impact. It only advises: it does not run, block, or approve the action, so confirm with the user first unless destructive is unsatisfied. The action and context are sent to an external service, so leave secrets out. Returns not_configured when TYPESAFE_API_KEY is unset.",
     inputSchema: assessActionInput
   }, (args) => handleAssessAction(args, deps));
 }
 
 // src/server.ts
 async function main() {
-  const server = new McpServer({ name: "jevriel", version: "0.3.2-dev" }, { capabilities: { experimental: { "codex/sandbox-state": {} } } });
+  const server = new McpServer({ name: "jevriel", version: "0.3.3-dev" }, { capabilities: { experimental: { "codex/sandbox-state": {} } } });
   const deps = createToolDeps(process.env);
   scopeProjectDir(server, (meta) => clientProjectDir({
     env: process.env,
