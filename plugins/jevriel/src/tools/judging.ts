@@ -533,7 +533,7 @@ export function registerJudgingTools(server: McpServer, deps: ToolDeps): void {
     "classify_items",
     {
       description:
-        "Assign each item to exactly one of the supplied categories, given as label-to-description pairs. Returns the category and a confidence per item in input order; an item too long to judge comes back with status too_large instead. Accepts up to 1000 items. Items and context are sent to an external service, so leave secrets out. Returns not_configured when TYPESAFE_API_KEY is unset.",
+        "Assign each item to exactly one of the 2 to 255 supplied categories, given as label-to-description pairs. Returns the category and a confidence per item in input order; an item too long to judge comes back with status too_large instead. Accepts up to 1000 items. Items and context are sent to an external service, so leave secrets out. Returns not_configured when TYPESAFE_API_KEY is unset.",
       inputSchema: classifyItemsInput
     },
     (args) => handleClassifyItems(args, deps)
@@ -551,7 +551,7 @@ export function registerJudgingTools(server: McpServer, deps: ToolDeps): void {
     "check_claims",
     {
       description:
-        "Judge whether each claim is supported by the supplied evidence, and only by that evidence. Returns a probability and a verdict per claim: satisfied, unsatisfied, or uncertain when the probability falls between the thresholds. Treat uncertain as undecided: add evidence and ask again. Accepts up to 200 claims. Claims and evidence are sent to an external service, so leave secrets out. Returns not_configured when TYPESAFE_API_KEY is unset.",
+        "Judge whether each claim is supported by the supplied evidence, and only by that evidence. Returns a probability and a verdict per claim: satisfied, unsatisfied, or uncertain when the probability falls between the thresholds. A claim too long to judge comes back with status too_large instead. Treat uncertain as undecided: add evidence and ask again. Accepts up to 200 claims. Claims and evidence are sent to an external service, so leave secrets out. Returns not_configured when TYPESAFE_API_KEY is unset.",
       inputSchema: checkClaimsInput
     },
     (args) => handleCheckClaims(args, deps)

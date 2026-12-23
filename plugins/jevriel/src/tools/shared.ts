@@ -64,20 +64,20 @@ export const thresholdsSchema = z
   })
   .default({ satisfied: 0.8, unsatisfied: 0.2 })
   .describe(
-    "Probability cutoffs: at or above satisfied is satisfied, at or below unsatisfied is unsatisfied, anything between is uncertain."
+    "Probability cutoffs: at or above satisfied is satisfied, at or below unsatisfied is unsatisfied, anything between is uncertain. unsatisfied must be lower than satisfied."
   )
 
 export const evidenceSchema = z
   .enum(["always", "on_failure", "none"])
   .default("always")
   .describe(
-    "When to keep evidence files under .jevriel/runs. Use on_failure or none when secrets are typed or sent."
+    "When to keep evidence files under .jevriel/runs. Use none when secrets are typed or sent; on_failure still keeps files for runs that do not pass."
   )
 export const nameSchema = z
   .string()
   .optional()
   .describe(
-    "Name of the feature or screen under test. Tests of the same URL share one evidence directory unless their names differ."
+    "Name of the feature or screen under test, used to group evidence. Use ASCII letters, digits, '.', '_' and '-'; other characters are dropped. Without a name, runs are grouped by URL (by host only for the API tools)."
   )
 
 export function resolveProjectDir(
