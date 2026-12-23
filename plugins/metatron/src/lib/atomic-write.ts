@@ -1,4 +1,4 @@
-// 正本(ARCHITECTURE)への書き込みを一時ファイル + rename で行う。
+// 正本と設定ファイルへの書き込みを一時ファイル + rename で行う。
 //
 // 途中で失敗しても正本は元のバイト列のまま残り、一時ファイルも残さない。
 // 例外は包まずにそのまま投げ直す。扱いは呼び出し側が決める。
@@ -48,14 +48,7 @@ function existingMode(filePath: string): number | null {
 }
 
 export function writeFileAtomic(target: string, data: string | Buffer): void {
-  replaceFileAtomic(resolveWriteTarget(target), data)
-}
-
-/**
- * dest をリンクをたどらずに置き換える。dest がリンクに差し替えられていれば、リンクそのものを置き換え、
- * その先は書き換えない。照合で読んだ実体パスへ書くときに使う。
- */
-export function replaceFileAtomic(dest: string, data: string | Buffer): void {
+  const dest = resolveWriteTarget(target)
   // 書き込み先がフォルダなら、隣(フォルダの親)に一時ファイルを作る前に止める。
   if (existingIsDirectory(dest)) {
     const err: NodeJS.ErrnoException = new Error(

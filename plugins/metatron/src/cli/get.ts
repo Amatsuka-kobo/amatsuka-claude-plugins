@@ -23,12 +23,7 @@ import {
   messageOf,
   noteWarnings
 } from "./output.js"
-import {
-  CLI_COMMAND,
-  commandLine,
-  INPUT_SCHEMAS,
-  metatronCliPath
-} from "./paths.js"
+import { CLI_COMMAND, commandLine, metatronCliPath } from "./paths.js"
 import { type ArchitectureTarget, resolveTarget } from "./target.js"
 
 export interface GetContext {
@@ -108,12 +103,9 @@ export function runGetConfig(ctx: GetContext): void {
     cli: {
       path: metatronCliPath(),
       command: CLI_COMMAND,
-      stageArchitecture: commandLine("stage-architecture --input <path>"),
-      commitArchitecture: commandLine("commit-architecture --staging-id <id>"),
       initConfig: commandLine("init-config"),
       moveArchitecture: commandLine("move-architecture --from <path>")
     },
-    inputSchemas: INPUT_SCHEMAS,
     warnings
   })
 }
@@ -155,10 +147,16 @@ export function runGetArchitecture(ctx: GetContext): void {
   }
 
   if (!file.exists) {
+    const next =
+      target.path !== config.architecturePath
+        ? ""
+        : config.migrationCandidates.length > 0
+          ? `${config.migrationCandidates.join("、")} を /metatron:update で移します。`
+          : "/metatron:init で作成します。"
     emitReadFailure(
       command,
       "not_created",
-      `${target.path} は未作成です。stage-architecture${target.path === config.architecturePath ? "" : ` --architecture ${target.relative}`} で新規作成の diff を取得できます。`,
+      `${target.path} は未作成です。${next}`,
       {
         path: target.path,
         exists: false,
