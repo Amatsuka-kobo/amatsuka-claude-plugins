@@ -18,6 +18,7 @@ export const LEAF_MAX_PER_RESPONSE = 200
 export const LEAF_MAX_ARRAY_ITEMS = 20
 export const SUMMARY_CHARS = 40
 export const INPUT_KEYS_LIMIT = 253
+export const AUTH_VALUE_PARTIAL_MIN = 8
 
 export type Candidate = {
   source: "input" | "spec" | "response" | "omit"
@@ -139,17 +140,58 @@ function matchesType(value: Leaf["value"], param: OperationParam): boolean {
   )
 }
 
+const AUTH_PREFIX = /^(?:bearer|basic)\s+/i
+
+// 認証の値が応答に返るときの形を並べる
+function authForms(value: string, basic: boolean): string[] {
+  const colon = value.indexOf(":")
+  return [
+    value,
+    value.replace(AUTH_PREFIX, ""),
+    ...(basic
+      ? [
+          Buffer.from(value, "utf8").toString("base64"),
+          colon < 0 ? "" : value.slice(colon + 1)
+        ]
+      : [])
+  ].flatMap((form) => [
+    form,
+    // クエリで送った値は、URL の中でエンコードされた形になる
+    new URLSearchParams([["", form]]).toString().slice(1)
+  ])
+}
+
+// 短い認証の値は無関係な値にも部分一致しやすいので、
+// 全体か、Bearer・Basic を外した部分が一致したときだけ当てる
+function containsAuthValue(
+  value: Leaf["value"],
+  authValues: readonly string[]
+): boolean {
+  const text = String(value)
+  const credential = text.replace(AUTH_PREFIX, "")
+  return authValues.some(
+    (auth) =>
+      auth !== "" &&
+      (text === auth ||
+        credential === auth ||
+        (auth.length >= AUTH_VALUE_PARTIAL_MIN && text.includes(auth)))
+  )
+}
+
 export function buildTargets(
   op: Operation,
   inputs: Record<string, string>,
-  recent: readonly RecentResponse[]
+  recent: readonly RecentResponse[],
+  authValues: readonly string[] = []
 ):
   | { ok: true; targets: Target[]; notes: string[] }
   | { ok: false; missing: string[] } {
   const targets: Target[] = []
   const notes: string[] = []
   const missing: string[] = []
-  const leaves = collectLeaves(recent)
+  const leaves = collectLeaves(recent).filter(
+    ({ value }) => !containsAuthValue(value, authValues)
+  )
   const keys = Object.keys(inputs)
   op.parameters.forEach((param) => {
     if (!param.supported && !param.required) {
@@ -734,7 +776,15 @@ export function specSource(args: {
         Object.fromEntries(
           Object.entries(ctx.inputs).filter(([key]) => !authKeys.has(key))
         ),
-        ctx.recent
+        ctx.recent,
+        Object.entries(ctx.inputs).flatMap(([key, value]) => {
+          if (!authKeys.has(key)) return []
+          const scheme = Object.hasOwn(schemes, key) ? schemes[key] : undefined
+          return authForms(
+            value,
+            scheme?.type === "http" && scheme.scheme === "basic"
+          )
+        })
       )
       if (!targets.ok)
         return {

@@ -29044,6 +29044,7 @@ var LEAF_MAX_PER_RESPONSE = 200;
 var LEAF_MAX_ARRAY_ITEMS = 20;
 var SUMMARY_CHARS = 40;
 var INPUT_KEYS_LIMIT = 253;
+var AUTH_VALUE_PARTIAL_MIN = 8;
 function summary(value) {
   const text = JSON.stringify(value) ?? "undefined";
   return text.length > SUMMARY_CHARS ? `${text.slice(0, SUMMARY_CHARS)}…` : text;
@@ -29117,11 +29118,31 @@ function matchesType(value, param) {
     return true;
   return param.types.some((type) => type === "string" && typeof value === "string" || type === "integer" && typeof value === "number" && Number.isInteger(value) || type === "number" && typeof value === "number" || type === "boolean" && typeof value === "boolean");
 }
-function buildTargets(op, inputs, recent) {
+var AUTH_PREFIX = /^(?:bearer|basic)\s+/i;
+function authForms(value, basic) {
+  const colon = value.indexOf(":");
+  return [
+    value,
+    value.replace(AUTH_PREFIX, ""),
+    ...basic ? [
+      Buffer.from(value, "utf8").toString("base64"),
+      colon < 0 ? "" : value.slice(colon + 1)
+    ] : []
+  ].flatMap((form) => [
+    form,
+    new URLSearchParams([["", form]]).toString().slice(1)
+  ]);
+}
+function containsAuthValue(value, authValues) {
+  const text = String(value);
+  const credential = text.replace(AUTH_PREFIX, "");
+  return authValues.some((auth) => auth !== "" && (text === auth || credential === auth || auth.length >= AUTH_VALUE_PARTIAL_MIN && text.includes(auth)));
+}
+function buildTargets(op, inputs, recent, authValues = []) {
   const targets = [];
   const notes = [];
   const missing = [];
-  const leaves = collectLeaves(recent);
+  const leaves = collectLeaves(recent).filter(({ value }) => !containsAuthValue(value, authValues));
   const keys = Object.keys(inputs);
   op.parameters.forEach((param) => {
     if (!param.supported && !param.required) {
@@ -29498,7 +29519,12 @@ function specSource(args) {
       const targets = buildTargets({
         ...op,
         parameters: op.parameters.filter((param) => !(param.in === "header" ? authHeaders.has(param.name.toLowerCase()) : param.in === "query" && Object.hasOwn(auth.query, param.name)))
-      }, Object.fromEntries(Object.entries(ctx.inputs).filter(([key]) => !authKeys.has(key))), ctx.recent);
+      }, Object.fromEntries(Object.entries(ctx.inputs).filter(([key]) => !authKeys.has(key))), ctx.recent, Object.entries(ctx.inputs).flatMap(([key, value]) => {
+        if (!authKeys.has(key))
+          return [];
+        const scheme = Object.hasOwn(schemes, key) ? schemes[key] : undefined;
+        return authForms(value, scheme?.type === "http" && scheme.scheme === "basic");
+      }));
       if (!targets.ok)
         return {
           ok: false,
