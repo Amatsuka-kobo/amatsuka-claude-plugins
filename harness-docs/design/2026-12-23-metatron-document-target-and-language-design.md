@@ -242,7 +242,7 @@ Claude CodeがAGENTS.mdを読まなくなる条件には、`.claude/CLAUDE.md`�
 - `evals/updating-architecture.json` に、管理するCLAUDE.mdを実装と突き合わせる依頼(発火する)と、CLAUDE.mdに1行加えるだけの依頼(発火しない)を加える。`capturing-architecture.json` にも、CLAUDE.mdへ初めて加える依頼を加える。
 - 日本語以外の依頼でも発火するかを確かめるため、3つの評価セットに英語の依頼を加える。発火しないときは、例を言語に依存しない書き方に直す。
 
-ルートの `.claude-plugin/marketplace.json` にあるmetatronの説明は、廃止済みの `@` メンションと、今回廃止する編集の拒否を載せている。ARCHITECTUREは、このファイルをプラグインの追加・削除のときだけ変えると定めているので、直すかは利用者が決める。
+ルートの `.claude-plugin/marketplace.json` にあるmetatronの説明は、廃止済みの `@` メンションと、今回廃止する編集の拒否を載せている。ARCHITECTUREは、このファイルをプラグインの追加・削除のときだけ変えると定めているが、利用者の承認を得たので、今回は例外として直す。編集の拒否と `@` メンションの記述はSubtask 1で、文書の選択はSubtask 3で直す。
 
 ## codielの追随
 
