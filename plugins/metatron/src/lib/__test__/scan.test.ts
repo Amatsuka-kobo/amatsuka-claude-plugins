@@ -230,6 +230,7 @@ test("S3: git の ignore に当たるファイルとディレクトリを走査�
   write(dir, "private/secret.txt", "")
   write(dir, "src/index.ts", "")
   write(dir, "src/notes.local.md", "")
+  write(dir, "AGENTS.md", "# agents\n")
   write(dir, "docs/a.md", "# a\n")
   write(dir, "docs/b.local.md", "# b\n")
   write(dir, "new/untracked.ts", "")
@@ -243,7 +244,10 @@ test("S3: git の ignore に当たるファイルとディレクトリを走査�
   // ignore に当たらない未追跡ファイルは走査に残す。
   expect(result.files).toContain("new/untracked.ts")
   expect(result.domainCandidates.map((c) => c.path)).not.toContain("private")
-  expect(result.documents.map((d) => d.path)).toEqual(["docs/a.md"])
+  expect(result.documents.map((d) => d.path)).toEqual([
+    "AGENTS.md",
+    "docs/a.md"
+  ])
 })
 
 test("S3: ignore 済みの lockfile と設定ファイルを判定に使わない", () => {

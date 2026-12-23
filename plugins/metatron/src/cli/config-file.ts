@@ -45,7 +45,7 @@ export function runInitConfig(ctx: ConfigFileContext): void {
     )
     return
   }
-  const { configPath, docRoot } = loadConfig(ctx.cwd)
+  const { configPath, docRoot, warnings } = loadConfig(ctx.cwd)
   let configCreated: boolean
   let configUpdated = false
   try {
@@ -53,6 +53,7 @@ export function runInitConfig(ctx: ConfigFileContext): void {
     if (!configCreated && document !== undefined)
       configUpdated = writeDocument(configPath, docRoot, document)
   } catch (error) {
+    noteWarnings(warnings)
     emitWriteFailure(
       command,
       error instanceof InvalidConfigError ? "invalid_config" : "write_failed",
@@ -103,9 +104,10 @@ function writeDocument(
     )
   if (source.document === document) return false
   source.document = document
+  const text = `${JSON.stringify(source, null, indentOf(raw))}\n`
   writeFileAtomic(
     configPath,
-    `${JSON.stringify(source, null, indentOf(raw))}\n`
+    raw.includes("\r\n") ? text.replaceAll("\n", "\r\n") : text
   )
   return true
 }
@@ -267,6 +269,21 @@ export function runMoveArchitecture(ctx: ConfigFileContext): void {
       command,
       "source_outside_root",
       `${fromRelative} の実体がリポジトリの中の通常のファイルではありません。中身を確かめてから手で ${config.architectureRelative} へ移してください。`,
+      { written: false }
+    )
+    return
+  }
+  // ハーネスが読む文書のリンク先を移すと、リンクが切れて指示書が読めなくなる。
+  const linked = ["CLAUDE.md", "AGENTS.md"].find(
+    (name) =>
+      realFileInside(path.join(config.docRoot, name), config.docRoot) === real
+  )
+  if (linked !== undefined) {
+    noteWarnings(config.warnings)
+    emitWriteFailure(
+      command,
+      "source_linked",
+      `${linked} が ${fromRelative} へのリンクのため、移すと ${linked} を読めなくなります。${linked} を通常のファイルに置き換えてからやり直してください。`,
       { written: false }
     )
     return

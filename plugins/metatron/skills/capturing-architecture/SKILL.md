@@ -48,12 +48,12 @@ init が書くのは、`get config` の `docRoot` にある管理する文書だ
    - 今の docRoot を対象にするときで、依頼がこのフォルダの文書を作ることだったときは、独立した docRoot にしないと作れないことを伝えて終える。それ以外は今の `docRoot` の文書を対象にして進む。
 
 - init は親の設定を書き換えない。作ったフォルダの文書を親の文書と組み合わせるには、親の docRoot で `/metatron:update` を実行し、`<フォルダ>/ARCHITECTURE.md` を名指しして `paths.architecture` への登録を頼む。
-- 親の `document` が `CLAUDE.md` か `AGENTS.md` のとき、親の `paths.architecture` は使われない。登録は案内しない。
+- 登録を案内するのは、作った文書も親の `document` も `ARCHITECTURE.md` のときだけにする。それ以外では、親の `paths.architecture` は使われない。
 - 起動したフォルダに設定ファイルを作ったときは、どの終わり方でも手順 6 で報告する。文書を書き込まずに終えたときは、設定ファイルが残っていることと上の影響を伝え、消すかを尋ねる。
 
 ## 文書の選択
 
-手順 1 の後、設定ファイル(`get config` の `configPath`)に `document` が無く、`ARCHITECTURE.md` も無いときに、管理する文書を決める。`document` があれば、尋ねずにその文書を使う。`document` の値が不正なときは、無いものとして扱う。
+手順 1 の後、設定ファイル(`get config` の `configPath`)に `document` が無く、`ARCHITECTURE.md` も無いときに、管理する文書を決める。`document` があれば、尋ねずにその文書を使う。`document` の値が不正なときは、無いものとして扱う。設定が壊れているか `version` が未知だと `get config` の `warnings` にあるときは、直してからやり直すよう伝えて終える。
 
 - 依頼が文書を名指ししていれば(「CLAUDE.md で初期化して」)、その文書に決める。
 - 名指しが無ければ「プロジェクトの技術的前提を、どの文書に書きますか」と尋ねる。選択肢は次の 3 つとし、説明には「説明に入れること」と、`config-schema.md` の表から取った本文が届くハーネスを書く。
@@ -66,16 +66,19 @@ init が書くのは、`get config` の `docRoot` にある管理する文書だ
 
 - `docRoot` の `CLAUDE.md` が `@AGENTS.md` の取り込み行だけのときは、`AGENTS.md` を推奨にする。それ以外では推奨を付けない。
 - `.claude/CLAUDE.md` があるときは、`CLAUDE.md` を選ぶと指示書が 2 つになることを説明に加える。
+- `CLAUDE.md` が無く `AGENTS.md` があるときは、`CLAUDE.md` を選ぶと Claude Code が `AGENTS.md` を読まなくなることを説明に加える。選ばれたら、新しい `CLAUDE.md` の見出しの直後に `@AGENTS.md` の行を置く案を、手順 4 で示す。
 - 選んだ文書の実体が `docRoot` の外を指すシンボリックリンクかフォルダのときは、書けないことを伝えて選び直させる。
 - 決めた文書は、手順 5 で設定に書く。それまで設定と文書を変えない。
-- 既にある `CLAUDE.md` か `AGENTS.md` には、足りないセクションだけを加え、既存の内容は変えない。
+- 既にある `CLAUDE.md` か `AGENTS.md` には、足りないセクションだけを加える。既存の内容を変えるのは、ユーザーが頼んだときだけにする。
 
-`AGENTS.md` に決まったら、`config-schema.md` の「AGENTS.md が読まれない条件」に当たるかを確かめる。当たるときは、原因のファイルと、Claude Code に届かないことを伝える。`docRoot` に `CLAUDE.md` があれば、`@AGENTS.md` の行を加える案を示し、承認を得てから手順 5 の後に Edit で書く。`CLAUDE.md` が無いときは、新しく作らず、伝えるだけにする。
+### AGENTS.md が届くかの確認
+
+管理する文書が `AGENTS.md` のときは、`document` が設定済みでも、`config-schema.md` の「AGENTS.md が読まれない条件」に当たるかを確かめる。当たるときは、原因のファイルと、Claude Code に届かないことを伝える。`docRoot` に `CLAUDE.md` があれば、`@AGENTS.md` の行を加える案を示し、承認を得てから手順 5 の後に Edit で書く。`CLAUDE.md` が無いときは、新しく作らず、伝えるだけにする。
 
 ## 手順
 
 - [ ] 1. 現状確認
-- [ ] 文書の選択(`document` が決まっていないときだけ)
+- [ ] 文書の選択(`document` が決まっていないときだけ。「AGENTS.md が届くかの確認」は `AGENTS.md` のとき毎回)
 - [ ] 2. 事実の収集(`scan`)
 - [ ] 3. ドラフトの起草
 - [ ] サブエージェントによる簡潔化
@@ -90,8 +93,8 @@ init が書くのは、`get config` の `docRoot` にある管理する文書だ
 - `document` が `CLAUDE.md` か `AGENTS.md` で、`docRoot` に `ARCHITECTURE.md` があるときは、`/metatron:update` で内容を移すよう案内して終了する。`ARCHITECTURE.md` があるのに `CLAUDE.md` か `AGENTS.md` を名指しされたときも同じにする。
 - 管理する文書があれば `get architecture` で既存セクションの見出しと本文を取得する。文書を選んだ後は、選んだ文書を Read で読む。
 - 既存の内容は「既存の内容」としてウォークスルーに載せ、残りの単位を埋める。
-- 既存の内容を勝手に上書きしない。書き換えが要ると判断したときは、手順 4 で変更案を示し、その単位単独で承認を得る。
-- 対象の単位(下記)がどれも埋まっているかは、見出しと本文の意味で判定する。すべて埋まっているときは初回生成ではない。`/metatron:update` を案内して終了する。
+- 既存の内容を勝手に上書きしない。`ARCHITECTURE.md` で書き換えが要ると判断したときと、ユーザーが書き換えを頼んだときは、手順 4 で変更案を示し、その単位単独で承認を得る。
+- 対象の単位(下記)がどれも埋まっているかは、見出しと本文の意味で判定する。すべて埋まっているときは初回生成ではない。「文書の選択」で文書を決めていたら `init-config --document <名前>` を実行して設定に残し、`/metatron:update` を案内して終了する。
 - 正本(`architecture.exists`)が無く、`get config` の `migrationCandidates` が空でないときは、候補の文書を正本へ移すか、新しく起こすかをユーザーに選ばせる。
   - 移すときは `/metatron:update` を案内して終了する。
   - 新しく起こすときは「文書の選択」へ進む。候補の文書はそのまま残る。
@@ -172,7 +175,7 @@ init が書くのは、`get config` の `docRoot` にある管理する文書だ
 - 未記入のまま残した単位があれば一覧で報告する。
 - 設定ファイルを作ったとき(手順 5 の `configCreated` か、「起動したフォルダ」での Write)は、そのパスと、文書を書き込めたならコミットに含めることを報告する。
 - 本文が次のセッションからどう届くかを報告する。`ARCHITECTURE.md` は hook が注入し、`CLAUDE.md` と `AGENTS.md` はハーネスが読む。
-- 起動したフォルダを独立した docRoot にしたときは、親の docRoot で `/metatron:update` を実行し、`<フォルダ>/ARCHITECTURE.md` を名指しすると、親の `paths.architecture` に加えられることを報告する。
+- 起動したフォルダを独立した docRoot にし、「起動したフォルダ」の登録を案内する条件に当たるときは、親の docRoot で `/metatron:update` を実行し、`<フォルダ>/ARCHITECTURE.md` を名指しすると、親の `paths.architecture` に加えられることを報告する。
 - 旧 rules の `.claude/rules/metatron/` が残っているときは、`/metatron:update` で移行することを案内する。
 - 「更新した(未コミット)。コミットするか」の確認を 1 行添える。
 - 呼び出し元のフローがコミットまでを担っているとき(ハーネスの run の一部として起動されたとき)は、この確認を添えない。

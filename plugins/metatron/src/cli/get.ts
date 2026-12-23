@@ -162,7 +162,10 @@ export function runGetArchitecture(ctx: GetContext): void {
         ? ""
         : movable.length > 0
           ? `${movable.join("、")} を /metatron:update で移します。`
-          : "/metatron:init で作成します。"
+          : config.document !== ARCHITECTURE_PATH &&
+              fs.existsSync(path.join(config.docRoot, ARCHITECTURE_PATH))
+            ? `残っている ${ARCHITECTURE_PATH} を /metatron:update で移します。`
+            : "/metatron:init で作成します。"
     emitReadFailure(
       command,
       "not_created",

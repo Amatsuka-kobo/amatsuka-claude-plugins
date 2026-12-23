@@ -736,6 +736,14 @@ for (const name of ["CLAUDE.md", "AGENTS.md"]) {
     expect(content).not.toContain(DIRECT_EDIT)
   })
 
+  test(`I36: 選んだ ${name} が無く ARCHITECTURE.md が残っていれば、update を案内する`, () => {
+    const content = mustInject(
+      project({ "metatron.config.json": config, "ARCHITECTURE.md": ARCH })
+    )
+    expect(content).toContain("ARCHITECTURE.md を `/metatron:update` で")
+    expect(content).not.toContain("/metatron:init")
+  })
+
   test(`I34: ${name} を選んで旧 rules が残っていれば、その文書への移行を案内する`, () => {
     const content = mustInject(
       project({

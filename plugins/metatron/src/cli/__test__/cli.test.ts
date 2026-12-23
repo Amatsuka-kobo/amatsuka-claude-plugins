@@ -673,6 +673,59 @@ test("DC3: CLAUDE.md が同じリポジトリの AGENTS.md へのリンクでも
   })
 })
 
+test("DC4: CLAUDE.md か AGENTS.md のリンク先の文書は、移すとリンクが切れるので移さない", () => {
+  for (const name of ["CLAUDE.md", "AGENTS.md"]) {
+    const root = mkTmp()
+    fs.mkdirSync(path.join(root, ".git"))
+    writeFile(root, "docs/ARCHITECTURE.md", "# x\n")
+    fs.symlinkSync("docs/ARCHITECTURE.md", path.join(root, name))
+    const r = runCli(
+      ["move-architecture", "--from", "docs/ARCHITECTURE.md"],
+      root
+    )
+    expect(r.status, name).toBe(1)
+    expect(r.json, name).toMatchObject({
+      error: "source_linked",
+      written: false
+    })
+    expect(fs.readFileSync(path.join(root, name), "utf8"), name).toBe("# x\n")
+  }
+})
+
+test("DC5: 選んだ文書が無く ARCHITECTURE.md が残っていれば、update を案内する", () => {
+  const root = mkTmp()
+  writeFile(
+    root,
+    "metatron.config.json",
+    '{"version":1,"document":"CLAUDE.md"}'
+  )
+  const message = (): string =>
+    (runCli(["get", "architecture"], root).json as { message: string }).message
+  expect(message()).toContain("/metatron:init")
+  writeFile(root, "ARCHITECTURE.md", "# x\n")
+  expect(message()).toContain("/metatron:update")
+  expect(message()).not.toContain("/metatron:init")
+})
+
+test("DC6: CLAUDE.md を選んだときの --architecture の拒否は、paths.architecture を案内しない", () => {
+  const root = mkTmp()
+  writeFile(root, "CLAUDE.md", "# x\n")
+  const message = (): string =>
+    (
+      runCli(["check", "--architecture", "a/ARCHITECTURE.md"], root).json as {
+        message: string
+      }
+    ).message
+  writeFile(root, "metatron.config.json", '{"version":1}')
+  expect(message()).toContain("paths.architecture に挙げる")
+  writeFile(
+    root,
+    "metatron.config.json",
+    '{"version":1,"document":"CLAUDE.md"}'
+  )
+  expect(message()).not.toContain("paths.architecture に挙げる")
+})
+
 const configPathOf = (root: string): string =>
   path.join(root, "metatron.config.json")
 
@@ -708,6 +761,17 @@ test("IC4: init-config --document は、ほかのキーと字下げを保って 
   })
   expect(fs.readFileSync(configPathOf(root), "utf8")).toBe(
     `${body},\n\t"document": "AGENTS.md"\n}\n`
+  )
+})
+
+test("IC9: init-config --document は、CRLF の設定を CRLF のまま書く", () => {
+  const root = mkTmp()
+  writeFile(root, "metatron.config.json", '{\r\n  "version": 1\r\n}\r\n')
+  expect(runCli(["init-config", "--document", "CLAUDE.md"], root).status).toBe(
+    0
+  )
+  expect(fs.readFileSync(configPathOf(root), "utf8")).toBe(
+    '{\r\n  "version": 1,\r\n  "document": "CLAUDE.md"\r\n}\r\n'
   )
 })
 

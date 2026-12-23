@@ -59,6 +59,8 @@ Claude Code は、`docRoot` か、その上のどれかのディレクトリに 
 
 - 利用者個人の `~/.claude/CLAUDE.md` は数えない。
 - `docRoot` の `CLAUDE.md` が `@AGENTS.md` で取り込んでいれば読む。
+- `docRoot` の `CLAUDE.md` が `AGENTS.md` と同じ実体(一方がもう一方へのリンク)なら、内容は届く。条件に当たらないものとして扱い、`@AGENTS.md` の行を加えない。
+- 利用者が Claude Code の「Project instructions」の設定を変えていると、この条件も変わる。
 - 2.1.277 より前の Claude Code は、取り込みが無ければ読まない。
 
 ## 壊れた設定の扱い
@@ -112,7 +114,7 @@ Claude Code は、`docRoot` か、その上のどれかのディレクトリに 
 `document` が `ARCHITECTURE.md` で、次のどちらかに当たる文書があれば、`/metatron:update` で正本へ移すよう促す警告を `warnings` へ 1 件積む。当たる文書が複数あっても 1 件にまとめる。
 
 - `docs/ARCHITECTURE.md` のファイルがあり、`paths.architecture` に挙げていない。未設定・無効な値・壊れた設定はどれも「挙げていない」に当たる。`docs/ARCHITECTURE.md` が正本か挙げた文書と同じ実体(それらを指すリンクなど)のときは当たらない。
-- 正本のファイルが無く、`paths.architecture` に挙げた文書のファイルがある。ファイル名が `CLAUDE.md` か `AGENTS.md` の要素は、大文字と小文字によらず当たらない。
+- 正本のファイルが無く、`paths.architecture` に挙げた文書のファイルがある。ファイル名が `CLAUDE.md`・`AGENTS.md`・`CLAUDE.local.md` の要素は、大文字と小文字によらず当たらない。
 
 ## 既定パス
 

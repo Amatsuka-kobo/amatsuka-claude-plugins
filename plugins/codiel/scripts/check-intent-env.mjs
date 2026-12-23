@@ -258,7 +258,7 @@ function renamedFolders(docRoot, raw) {
     const name = path.basename(absolute);
     if (name === ARCHITECTURE_PATH)
       continue;
-    if (["claude.md", "agents.md"].includes(name.toLowerCase()))
+    if (["claude.md", "agents.md", "claude.local.md"].includes(name.toLowerCase()))
       continue;
     if (!result.includes(absolute))
       result.push(absolute);

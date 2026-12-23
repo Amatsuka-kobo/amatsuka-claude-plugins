@@ -976,7 +976,7 @@ function renamedFolders(docRoot, raw) {
     const name = path3.basename(absolute);
     if (name === ARCHITECTURE_PATH)
       continue;
-    if (["claude.md", "agents.md"].includes(name.toLowerCase()))
+    if (["claude.md", "agents.md", "claude.local.md"].includes(name.toLowerCase()))
       continue;
     if (!result.includes(absolute))
       result.push(absolute);
@@ -1850,7 +1850,7 @@ function scanDocuments(root, boundary, limits, truncation, ignored, warnings) {
     if (!dirent.isFile() || ignored.has(dirent.name))
       continue;
     const lower = dirent.name.toLowerCase();
-    if (lower === "readme.md" || lower === "claude.md")
+    if (["readme.md", "claude.md", "agents.md"].includes(lower))
       targets.push(dirent.name);
   }
   const docsDir = path4.join(root, "docs");
@@ -2407,9 +2407,10 @@ function resolveTarget(config, flags) {
       }
     };
   }
+  const hint = config.document === ARCHITECTURE_PATH ? "(フォルダの文書は metatron.config.json の paths.architecture に挙げる)" : `(document が ${config.document} のときは、フォルダの文書を対象にできません)`;
   return {
     ok: false,
-    message: `${raw} は metatron の対象の文書ではありません。受け付ける文書: ${accepted}(フォルダの文書は metatron.config.json の paths.architecture に挙げる)`
+    message: `${raw} は metatron の対象の文書ではありません。受け付ける文書: ${accepted}${hint}`
   };
 }
 
@@ -2633,7 +2634,7 @@ function runInitConfig(ctx) {
     emitWriteFailure(command, "invalid_option", `--document には ${DOCUMENT_NAMES.join("・")} のどれかを渡してください(受領: ${JSON.stringify(document)})。`, { written: false }, EXIT_USAGE);
     return;
   }
-  const { configPath, docRoot } = loadConfig(ctx.cwd);
+  const { configPath, docRoot, warnings } = loadConfig(ctx.cwd);
   let configCreated;
   let configUpdated = false;
   try {
@@ -2641,6 +2642,7 @@ function runInitConfig(ctx) {
     if (!configCreated && document !== undefined)
       configUpdated = writeDocument(configPath, docRoot, document);
   } catch (error) {
+    noteWarnings(warnings);
     emitWriteFailure(command, error instanceof InvalidConfigError ? "invalid_config" : "write_failed", messageOf(error), { written: false });
     return;
   }
@@ -2675,8 +2677,12 @@ function writeDocument(configPath, docRoot, document) {
   if (source.document === document)
     return false;
   source.document = document;
-  writeFileAtomic(configPath, `${JSON.stringify(source, null, indentOf(raw))}
-`);
+  const text = `${JSON.stringify(source, null, indentOf(raw))}
+`;
+  writeFileAtomic(configPath, raw.includes(`\r
+`) ? text.replaceAll(`
+`, `\r
+`) : text);
   return true;
 }
 function createConfigIfMissing(configPath, document) {
@@ -2783,6 +2789,12 @@ function runMoveArchitecture(ctx) {
   if (real === null) {
     noteWarnings(config.warnings);
     emitWriteFailure(command, "source_outside_root", `${fromRelative} の実体がリポジトリの中の通常のファイルではありません。中身を確かめてから手で ${config.architectureRelative} へ移してください。`, { written: false });
+    return;
+  }
+  const linked = ["CLAUDE.md", "AGENTS.md"].find((name) => realFileInside(path7.join(config.docRoot, name), config.docRoot) === real);
+  if (linked !== undefined) {
+    noteWarnings(config.warnings);
+    emitWriteFailure(command, "source_linked", `${linked} が ${fromRelative} へのリンクのため、移すと ${linked} を読めなくなります。${linked} を通常のファイルに置き換えてからやり直してください。`, { written: false });
     return;
   }
   let nextConfig = null;
@@ -2961,7 +2973,7 @@ function runGetArchitecture(ctx) {
   }
   if (!file.exists) {
     const movable = config.migrationCandidates.filter((p) => path9.extname(p).toLowerCase() === ".md");
-    const next = target.path !== config.architecturePath ? "" : movable.length > 0 ? `${movable.join("、")} を /metatron:update で移します。` : "/metatron:init で作成します。";
+    const next = target.path !== config.architecturePath ? "" : movable.length > 0 ? `${movable.join("、")} を /metatron:update で移します。` : config.document !== ARCHITECTURE_PATH && fs8.existsSync(path9.join(config.docRoot, ARCHITECTURE_PATH)) ? `残っている ${ARCHITECTURE_PATH} を /metatron:update で移します。` : "/metatron:init で作成します。";
     emitReadFailure(command, "not_created", file.warnings.length > 0 ? `${target.path} を読めません。権限などを確かめてください。` : `${target.path} は未作成です。${next}`, {
       path: target.path,
       exists: false,

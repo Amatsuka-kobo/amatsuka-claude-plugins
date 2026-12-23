@@ -598,7 +598,7 @@ function sameFile(a: string, b: string): boolean {
 }
 
 // paths.architecture のうち、ファイル名が ARCHITECTURE.md でないために外した要素の絶対パス。
-// CLAUDE.md と AGENTS.md は移す候補にしない。
+// CLAUDE.md・AGENTS.md・CLAUDE.local.md は移す候補にしない。
 // 警告は resolveFolderArchitectures が積むので、ここでは積まない。metatron と同じ規則である。
 function renamedFolders(docRoot: string, raw: unknown): string[] {
   if (raw === undefined) return []
@@ -609,7 +609,10 @@ function renamedFolders(docRoot: string, raw: unknown): string[] {
     if (absolute === null) continue
     const name = path.basename(absolute)
     if (name === ARCHITECTURE_PATH) continue
-    if (["claude.md", "agents.md"].includes(name.toLowerCase())) continue
+    if (
+      ["claude.md", "agents.md", "claude.local.md"].includes(name.toLowerCase())
+    )
+      continue
     if (!result.includes(absolute)) result.push(absolute)
   }
   return result

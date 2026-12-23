@@ -1,6 +1,6 @@
 # 管理する文書の書式
 
-管理する文書は、`get config` の `document` が示す文書と、`paths.architecture` に挙げたフォルダの文書である。この文書の「ARCHITECTURE」は、書き分けていない限り、どの管理する文書も指す。
+この文書の規定は、管理する文書(`get config` の `document` が示す文書)と、`paths.architecture` に挙げたフォルダの文書に当てる。「ARCHITECTURE」は、書き分けていない限り、そのどれも指す。
 
 ## セクション構成
 

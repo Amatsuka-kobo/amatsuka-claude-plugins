@@ -279,7 +279,7 @@ function resolveFolderArchitectures(
 
 // paths.architecture のうち、ファイル名が ARCHITECTURE.md でないために外した要素の絶対パス。
 // 0.6 までは独自の名前のファイルを正本にできたので、ルートに正本が無いときは移す候補にする。
-// ハーネスが読む CLAUDE.md と AGENTS.md は、移すと指示書が消えるので候補にしない。
+// ハーネスが読む CLAUDE.md・AGENTS.md・CLAUDE.local.md は、移すと指示書が消えるので候補にしない。
 // 警告は resolveFolderArchitectures が積むので、ここでは積まない。
 function renamedFolders(docRoot: string, raw: unknown): string[] {
   if (raw === undefined) return []
@@ -290,7 +290,10 @@ function renamedFolders(docRoot: string, raw: unknown): string[] {
     if (absolute === null) continue
     const name = path.basename(absolute)
     if (name === ARCHITECTURE_PATH) continue
-    if (["claude.md", "agents.md"].includes(name.toLowerCase())) continue
+    if (
+      ["claude.md", "agents.md", "claude.local.md"].includes(name.toLowerCase())
+    )
+      continue
     if (!result.includes(absolute)) result.push(absolute)
   }
   return result

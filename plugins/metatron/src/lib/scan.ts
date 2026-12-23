@@ -1152,7 +1152,7 @@ function scanDocuments(
 ): DocumentFact[] {
   const targets: string[] = []
 
-  // ルート直下の README / CLAUDE(大文字小文字を問わない)。
+  // ルート直下の README / CLAUDE / AGENTS(大文字小文字を問わない)。
   let rootEntries: fs.Dirent[] = []
   try {
     rootEntries = fs.readdirSync(root, { withFileTypes: true })
@@ -1163,7 +1163,7 @@ function scanDocuments(
   for (const dirent of rootEntries) {
     if (!dirent.isFile() || ignored.has(dirent.name)) continue
     const lower = dirent.name.toLowerCase()
-    if (lower === "readme.md" || lower === "claude.md")
+    if (["readme.md", "claude.md", "agents.md"].includes(lower))
       targets.push(dirent.name)
   }
 

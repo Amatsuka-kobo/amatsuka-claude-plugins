@@ -499,15 +499,16 @@ test("C24: ARCHITECTURE.md でない文書を選んでも、空の paths.archite
   }
 })
 
-test("C25: paths.architecture の CLAUDE.md と AGENTS.md は、大文字と小文字によらず移す候補にしない", () => {
+test("C25: paths.architecture の CLAUDE.md・AGENTS.md・CLAUDE.local.md は、大文字と小文字によらず移す候補にしない", () => {
   const dir = mkTmp()
   writeConfig(dir, {
     version: 1,
-    paths: { architecture: ["CLAUDE.md", "sub/agents.md"] }
+    paths: { architecture: ["CLAUDE.md", "sub/agents.md", "CLAUDE.local.md"] }
   })
   mkSub(dir, "sub")
   fs.writeFileSync(path.join(dir, "CLAUDE.md"), "# x\n")
   fs.writeFileSync(path.join(dir, "sub/agents.md"), "# x\n")
+  fs.writeFileSync(path.join(dir, "CLAUDE.local.md"), "# x\n")
   expect(loadConfig(dir).migrationCandidates).toStrictEqual([])
 })
 

@@ -48,9 +48,9 @@ metatron-run metatron.mjs <subcommand> [options]
 `--document` に管理する文書の名前(`ARCHITECTURE.md`・`CLAUDE.md`・`AGENTS.md`)を渡す。省いてもよい。
 
 - `metatron.config.json` が無いときは `{ "version": 1 }` で作り、`--document` の値があれば加える。
-- 設定があるときは、`--document` の値だけを書き、ほかのキーと字下げを保つ。`--document` を省くか、既に同じ値なら書き換えない。
+- 設定があるときは、`--document` の値だけを書き、ほかのキー・字下げ・改行コードを保つ。1 行に書いた配列やオブジェクトは、複数行に整形される。`--document` を省くか、既に同じ値なら書き換えない。
 - 3 つの名前のほかの値は `invalid_option` で拒否される。
-- 設定が JSON として読めない、トップレベルがオブジェクトでない、`version` が未知、実体が docRoot の中の通常のファイルでないときは `invalid_config` で拒否される。設定を直してからやり直す。
+- `--document` を付けたとき、設定が JSON として読めない、トップレベルがオブジェクトでない、`version` が未知、実体が docRoot の中の通常のファイルでないときは `invalid_config` で拒否される。設定を直してからやり直す。
 - codiel はこのファイルの有無で metatron の利用を判定する。
 
 ### move-architecture
@@ -59,6 +59,7 @@ metatron-run metatron.mjs <subcommand> [options]
 
 - 移せるのは `get config` の `migrationCandidates` に載った文書だけである。それ以外は `not_a_candidate` で拒否される。
 - 候補でも、移す元の拡張子が `.md` でないときは `not_markdown` で拒否される。
+- `docRoot` の `CLAUDE.md` か `AGENTS.md` が移す元へのリンクのときは `source_linked` で拒否される。リンクを通常のファイルに置き換えてからやり直す。
 - 正本の `ARCHITECTURE.md` が既にあるときは `architecture_exists` で拒否される。中身を突き合わせて 1 つにまとめてから、移す元を消す。
 - 移す元の中身を正本へ写してから、元を消す。元が symlink のときはリンク先の中身を写す。リンク先が docRoot の中の通常のファイルでないときは `source_outside_root` で拒否される。
 - 移した文書を `paths.architecture` に挙げていたときは、そこから外す。外した後に空になった `paths.architecture` と `paths` は消す。字下げは元の設定ファイルに合わせる。未知の `version` の設定は書き換えない。

@@ -196,7 +196,10 @@ function buildSessionStart(
         ? `正本の ${config.architectureRelative} を読めない。権限などを確かめる。**\`/metatron:init\` で作り直さない。**`
         : config.migrationCandidates.length > 0
           ? `正本の ${config.architectureRelative} がまだ無い。**新しく作らず、${config.migrationCandidates.join("・")} を \`/metatron:update\` で移す。**`
-          : `このプロジェクトにはまだ ${injectsBody ? "ARCHITECTURE" : config.document} が無い。**\`/metatron:init\` で作成する。**`,
+          : !injectsBody &&
+              fs.existsSync(path.join(config.docRoot, ARCHITECTURE_PATH))
+            ? `管理する文書の ${config.document} がまだ無い。**新しく作らず、残っている ${ARCHITECTURE_PATH} を \`/metatron:update\` で移す。**`
+            : `このプロジェクトにはまだ ${injectsBody ? "ARCHITECTURE" : config.document} が無い。**\`/metatron:init\` で作成する。**`,
       ...cliLines(cli)
     )
   } else if (!injectsBody) {

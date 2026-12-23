@@ -197,7 +197,7 @@ ARCHITECTURE を書いた後に、次をすべて満たすことを確かめる�
 
 `paths.architecture` は、`document` が `ARCHITECTURE.md` のときだけ、`docRoot` からの**相対パス**として解決する。
 
-正本へ移すよう促す警告も、`document` が `ARCHITECTURE.md` のときだけ返す。`paths.architecture` に書かれたファイル名が `CLAUDE.md` か `AGENTS.md` の要素は、大文字と小文字によらず移す候補にしない。
+正本へ移すよう促す警告も、`document` が `ARCHITECTURE.md` のときだけ返す。`paths.architecture` に書かれたファイル名が `CLAUDE.md`・`AGENTS.md`・`CLAUDE.local.md` の要素は、大文字と小文字によらず移す候補にしない。
 
 ### 規則 3: 拒否
 
@@ -727,7 +727,7 @@ node <metatron-plugin-root>/scripts/metatron.mjs <subcommand> [options]
 | `get domains` | 読 |
 | `scan` | 読 |
 | `diff-architecture` | 読 |
-| `init-config` | 書 |
+| `init-config [--document <名前>]` | 書 |
 | `move-architecture --from <path>` | 書 |
 | `check` | 検査 |
 
