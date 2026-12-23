@@ -49,7 +49,7 @@ test-spec フェーズで、対象一覧にある仕様のディレクトリご�
 
 ## spec.md の書式
 
-frontmatter に置けるキーは `parallel`(真偽値)と `tests`(repoRoot 相対のテストコードパスの列)である。`tests` は test-code が書く欄であり、本フェーズでは書かず既存値だけを保つ。`parallel: true` の仕様は他のテストと同時に実行され得る(`parallel` が無ければ直列として扱う)。以下は形の例であり、`<>` と例示の値は実際の内容に置き換える。
+frontmatter に置けるキーは `parallel`(真偽値)と `tests`(repoRoot 相対のテストコードパスの列)である。`tests` は test-code が書く欄であり、本フェーズでは書かず既存値だけを保つ。`parallel: true` の仕様は他のテストと同時に実行され得る(`parallel` が無ければ直列として扱う)。`spec.md` と `cases.md` の見出しと列名は、`ja` 以外の出力の言語では、`../../references/output-language.md` に従って文言だけを訳す。以下は形の例であり、`<>` と例示の値は実際の内容に置き換える。
 
 ```markdown
 ---

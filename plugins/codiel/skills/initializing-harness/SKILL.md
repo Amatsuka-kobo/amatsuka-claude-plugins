@@ -145,7 +145,7 @@ bash <plugin-root>/scripts/install-harness.sh
 
 ## 6. コミット確認と完了報告
 
-今回実際に変更・作成したファイルと、削除したファイルのうち git が追跡していたもの(`.codiel/config.json`・`.gitignore`・`CLAUDE.md`・`.claude/rules/codiel.md`・`raguel.config.yaml`)があれば、コミットしてよいかを AskUserQuestion で聞く。承認されたら対象パスだけを指定して `git add -- <パス>` と `git commit -m "codiel(init): ハーネスを初期化する" -- <パス>` を実行し、断られたら未コミットのまま利用者に任せる。
+今回実際に変更・作成したファイルと、削除したファイルのうち git が追跡していたもの(`.codiel/config.json`・`.gitignore`・`CLAUDE.md`・`.claude/rules/codiel.md`・`raguel.config.yaml`)があれば、コミットしてよいかを AskUserQuestion で聞く。承認されたら対象パスだけを指定して `git add -- <パス>` と `git commit -m "codiel(init): ハーネスを初期化する" -- <パス>` を実行し(件名の言語は `../../references/output-language.md` に従う)、断られたら未コミットのまま利用者に任せる。
 
 最後に次を報告して終了する。
 
