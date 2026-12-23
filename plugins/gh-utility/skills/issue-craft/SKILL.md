@@ -29,7 +29,7 @@ description: ユーザーが GitHub Issue の起票・作成・下書きを依�
 
 ブレインストーミングに入る前に、AskUserQuestion で次を確認する:
 
-- **Issue Template**: JSON の `templates` 一覧(`name`・`about` を添える)から選択、または「テンプレートを使わない」。`blankIssuesEnabled: false` のときは「使わない」を選択肢に出さない。テンプレートが 1 つ以上あるときは、必ずこの確認を経てから手順 4 へ進む
+- **Issue Template**: JSON の `templates` 一覧(`name`・`about` を添える)から選択、または「テンプレートを使わない」。`blankIssuesEnabled: false` のときは「使わない」を選択肢に出さない。選択肢が 5 件以上になるときは、依頼の内容に近い 4 件を出し、残りの名前を質問文に書いて「その他」で答えてもらう。テンプレートが 1 つ以上あるときは、必ずこの確認を経てから手順 4 へ進む
 - **Issue 本文の言語**: README・既存 Issue からリポジトリの言語を推定し、推奨案として提示して確認する(例: 英語圏 OSS なら英語を推奨)
 
 ### 4. ブレインストーミング
