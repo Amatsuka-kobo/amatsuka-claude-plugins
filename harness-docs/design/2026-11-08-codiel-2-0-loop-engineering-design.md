@@ -486,7 +486,7 @@ Epic のセッションは、次のサイクルを、全ストーリーが終わ
 - ストーリーの Workflow の戻り値の形。`phase-workflow.md` の「戻り値の扱い」が受ける戻り値(結果を返した役割を含む)に当たるものが 2.0 に無い。役割には「ストーリーの担当」を含め、ストーリーの担当が null(`failed`)のときもどの役割かが残る形にする。4.6 の「断ったか失敗した役割の指定を置き換える」は、これに依る。
 - ストーリーの後工程(4.4)の進め方。現行の intent-sync と finalize はアドバイザーへ相談するが、Workflow の中のエージェントは Agent を起動できず、`report`・`findings` などで始まる名前の `.md` を Write で書けない(`docs/DESIGN.md` の 13 章)。`sub-contract.md` には、intent-sync・triage・finalize の読み替えも無い。また、現行の 2 つの手順は、受け入れ基準の変更と、原文と派生文の食い違いを、人より先にアドバイザーへ相談する。4.8 はどちらもユーザーの意図を変える判断(D2)として検知するので、Loop では相談せずに `#質問` に載せる。
 - ストーリーの adjust フェーズ(D7)。adjust は人と話す場で、`finalize` は、adjust が passed か、state の `adjustEnabled` が false であることを求める。`adjustEnabled` は、`init` が環境変数 `AMATSUKA_CODIEL_ENABLE_ADJUST_PHASE` から決める。
-- adjust の途中で止めた run の影響。その run か、state を読めない run が 1 つでもあると、プロジェクト全体で `init`・`reopen`・push・PR の作成が断られるので、動いている Epic もすべて止まる(`init` と `reopen` は `stoppedAdjustProblem`、push と PR の作成は guard-bash が呼ぶ `stoppedAdjustRuns`)。
+- adjust の途中で止めた run の影響。その run が 1 つでもあると、プロジェクト全体で `init`・`reopen`・push・PR の作成が断られ、動いている Epic もすべて止まる。state を読めない run があるときも同じである(`init` と `reopen` は `stoppedAdjustProblem`、push と PR の作成は guard-bash が呼ぶ `stoppedAdjustRuns`)。
 - 対応中のストーリーへのサブの追加(D5・4.5)。`sub-add` は、`workflow` フェーズが pending の間だけ使えるので、今のままでは対応中のストーリーに足せない。
 - サービスごとの差(D1・D17)。GitLab は通常の Issue を Issue の子にできず、Backlog は設定によって孫の課題を作れないので、Epic・ストーリー・サブの 3 階層をつなげないことがある。hook のラベルの検査は `gh` のコマンドだけに当たる。
 - 結末の同期で課題を閉じる範囲。`outcome-sync.md` は、run とそのサブの課題だけを閉じる。
