@@ -40,8 +40,9 @@ interface GitInvocation {
 // 最初の非オプショントークン(=サブコマンド)を特定する方式に置き換える。
 // `&&` は単独の `&`(バックグラウンド実行・複数コマンド区切り)を含むため、
 // 先に `&&` を、続けて単独 `&` を試すことで `cmd1 & cmd2` のような区切りも分割できるようにする。
-// リダイレクトの一部の `&` と `|`(`2>&1`・`&>`・`>|`)では分割しない(#327)。
-const SEGMENT_SPLIT_RE = /;|&&|(?<![<>])&(?!>)|\|\||(?<!>)\||\n/
+// リダイレクトの `&` と `|`(`2>&1`・`>|`)でも分割する。リダイレクトは字句解析(parseCommands)が
+// 読み分け、この粗い分割は、字句解析が読まないクォートと本文の中を拾うために残す(#327)。
+const SEGMENT_SPLIT_RE = /;|&&|&|\|\||\||\n/
 
 // 語がリダイレクトなら、行き先を含めた語の数を返す(行き先が続けば 1、次の語なら 2)。違えば 0
 const REDIRECT_RE = /^(\d*|&)[<>]/
@@ -49,6 +50,25 @@ const REDIRECT_OPERATOR_RE = /^(\d*|&)[<>]+[&|]?$/
 function redirectWidth(tok: string): number {
   if (!REDIRECT_RE.test(tok)) return 0
   return REDIRECT_OPERATOR_RE.test(tok) ? 2 : 1
+}
+
+// from から続くリダイレクトを読み飛ばした位置
+function skipRedirects(tokens: string[], from: number): number {
+  let idx = from
+  while (idx < tokens.length && redirectWidth(tokens[idx]) > 0)
+    idx += redirectWidth(tokens[idx])
+  return idx
+}
+
+// リダイレクトの演算子と行き先を除いた語
+function withoutRedirects(tokens: string[]): string[] {
+  const out: string[] = []
+  let idx = skipRedirects(tokens, 0)
+  while (idx < tokens.length) {
+    out.push(tokens[idx])
+    idx = skipRedirects(tokens, idx + 1)
+  }
+  return out
 }
 
 // 行末の `\` と改行(行の継続)を取り除き、1 行へ戻す。SEGMENT_SPLIT_RE は改行でも
@@ -114,19 +134,16 @@ function findGitInvocations(commands: string[][]): GitInvocation[] {
   for (const tokens of commands) {
     let gitIdx = tokens.findIndex((tok) => isGitToken(tok))
     while (gitIdx !== -1) {
-      let idx = gitIdx + 1
+      let idx = skipRedirects(tokens, gitIdx + 1)
       while (idx < tokens.length) {
         const tok = tokens[idx]
-        const redirect = redirectWidth(tok)
-        if (redirect > 0) {
-          idx += redirect
-          continue
-        }
         if (!tok.startsWith("-")) break
         const isValueOpt =
           VALUE_TAKING_OPTS.includes(tok) ||
           VALUE_TAKING_OPTS.some((o) => tok.startsWith(`${o}=`))
-        idx += isValueOpt && !tok.includes("=") ? 2 : 1
+        idx = skipRedirects(tokens, idx + 1)
+        if (isValueOpt && !tok.includes("="))
+          idx = skipRedirects(tokens, idx + 1)
       }
       const subcommand = tokens[idx]
       if (subcommand !== undefined) {
@@ -264,14 +281,14 @@ const GH_VALUE_OPTS = ["-R", "--repo"]
 
 // tokens の from から、オプションとリダイレクトを読み飛ばした最初の語の位置を返す。
 // gh は、`=` の無い長いオプションと 1 文字の短いオプションの次の語を、どのオプションでも値として読む
-// (`gh pr -t view create` は pr create。結合した `-dt` と `-Ro/r` の次の語は値としない)
+// (`gh pr -t view create` は pr create。結合した `-dt` と `-Ro/r` の次の語は値としない)。
+// `--help` の次の語は値でないが、gh はヘルプを出すだけなので分けない
 function ghWordIndex(tokens: string[], from: number): number {
-  let idx = from
-  while (idx < tokens.length) {
-    const redirect = redirectWidth(tokens[idx])
-    if (redirect > 0) idx += redirect
-    else if (!tokens[idx].startsWith("-")) break
-    else idx += /^(-[^-=]|--[^=]+)$/.test(tokens[idx]) ? 2 : 1
+  let idx = skipRedirects(tokens, from)
+  while (idx < tokens.length && tokens[idx].startsWith("-")) {
+    const takesValue = /^(-[^-=]|--[^=]+)$/.test(tokens[idx])
+    idx = skipRedirects(tokens, idx + 1)
+    if (takesValue) idx = skipRedirects(tokens, idx + 1)
   }
   return idx
 }
@@ -400,6 +417,12 @@ function parseCommands(text: string): string[][] | undefined {
     let out = ""
     while (i < text.length) {
       const c = text[i]
+      // 語の途中のリダイレクト(`main&>log`・`main>log`)の手前で語を終える。fd の番号と演算子は続けて読む
+      if (
+        (c === "<" || c === ">" || (c === "&" && text[i + 1] === ">")) &&
+        !/^(\d*|&)[<>]*[&|]?$/.test(out)
+      )
+        break
       // `2>&1`・`>&2`・`&>f` の & と `>|f` の | はリダイレクトの一部で、コマンドの区切りでない(#488・#327)。
       // 直前の `<`・`>` は元の文字列で見る。クォートの中の `>` の直後はクォートなので当たらず(`">"&`)、
       // `\` で逃がした `>` の後ろは区切りのまま読む
@@ -1107,7 +1130,7 @@ function stateJsonProblem(cmd: string, cwd: string): string | undefined {
     let targetDir: string | undefined
     let noTargetDir = false
     let parents = false
-    const rest = words.slice(at + 1)
+    const rest = withoutRedirects(words.slice(at + 1))
     for (let k = 0; k < rest.length; k++) {
       const a = rest[k]
       if (name === "dd") {
@@ -1330,7 +1353,7 @@ function writesCodielConfig(
     if (at === -1) continue
     const name = path.basename(words[at])
     const args: string[] = []
-    for (const a of words.slice(at + 1)) {
+    for (const a of withoutRedirects(words.slice(at + 1))) {
       if (name === "dd") {
         if (a.startsWith("of=")) args.push(a.slice(3))
       } else if (a.startsWith("--target-directory="))

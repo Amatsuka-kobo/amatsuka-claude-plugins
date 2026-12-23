@@ -658,13 +658,48 @@ test("git とサブコマンドの間のリダイレクトを読み飛ばして 
   }
 })
 
-test("閉じていないクォートが残っても、リダイレクトの後ろの force と保護ブランチを読む", () => {
-  const root = newProject()
-  for (const redirect of ["2>&1", "&>log", ">|log"])
-    for (const arg of ["--force", "main"]) {
-      const command = `git push origin x ${redirect} ${arg}; echo it's`
-      expect(decision(root, command), command).toBe("deny")
-    }
+test("引数に空白なしで付けたリダイレクトがあっても、force と保護ブランチを読む", () => {
+  const roots = [newProject(), setupRunAtPr()]
+  for (const root of roots)
+    for (const args of ["origin main", "origin HEAD:main", "origin x --force"])
+      for (const redirect of ["&>/dev/null", "&>>log", ">log", ">|log"])
+        for (const command of [
+          `git push ${args}${redirect}`,
+          `if git push ${args}${redirect}; then echo ok; fi`,
+          `bash -c "git push ${args}${redirect}"`
+        ])
+          expect(decision(root, command), command).toBe("deny")
+})
+
+test("リダイレクトを連ねた形と、オプションと値の間に挟んだ形でも push と PR の作成を読む", () => {
+  const none = newProject()
+  for (const command of [
+    "git 2>&1> /dev/null push origin main",
+    "git -C 2>/dev/null . push origin main",
+    "echo \\>|git push origin main",
+    "echo \\>&git push origin main"
+  ])
+    expect(decision(none, command), command).toBe("deny")
+  const atIntent = setupRun()
+  for (const command of [
+    "gh pr -t 2>/dev/null view create --title x",
+    "gh pr -R 2>/dev/null o/r create --title x",
+    "gh pr create>log --title x",
+    // 字句解析できない行
+    "gh pr 2>/dev/null create --title x; echo it's",
+    "echo \\>|git push origin x; echo it's"
+  ])
+    expect(decision(atIntent, command), command).toBe("deny")
+})
+
+test("文章の中の git push の後ろのリダイレクトと、コメントの語を push の引数と読まない", () => {
+  const root = setupRunAtPr()
+  for (const command of [
+    'git commit --allow-empty -m "docs: git push origin x 2>&1 then main"',
+    "git push origin codiel/demo 2>&1 # main には出さない",
+    "git commit -F - <<'EOF'\ngit push origin x 2>&1 --force\nEOF"
+  ])
+    expect(decision(root, command), command).toBe(undefined)
 })
 
 test("リダイレクトとコマンドの区切りを取り違えず、通常の push は pr フェーズで通す", () => {

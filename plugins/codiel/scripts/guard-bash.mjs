@@ -434,13 +434,28 @@ function withoutInertBodies(cmd) {
 }
 
 // src/hooks/guard-bash.ts
-var SEGMENT_SPLIT_RE = /;|&&|(?<![<>])&(?!>)|\|\||(?<!>)\||\n/;
+var SEGMENT_SPLIT_RE = /;|&&|&|\|\||\||\n/;
 var REDIRECT_RE = /^(\d*|&)[<>]/;
 var REDIRECT_OPERATOR_RE = /^(\d*|&)[<>]+[&|]?$/;
 function redirectWidth(tok) {
   if (!REDIRECT_RE.test(tok))
     return 0;
   return REDIRECT_OPERATOR_RE.test(tok) ? 2 : 1;
+}
+function skipRedirects(tokens, from) {
+  let idx = from;
+  while (idx < tokens.length && redirectWidth(tokens[idx]) > 0)
+    idx += redirectWidth(tokens[idx]);
+  return idx;
+}
+function withoutRedirects(tokens) {
+  const out = [];
+  let idx = skipRedirects(tokens, 0);
+  while (idx < tokens.length) {
+    out.push(tokens[idx]);
+    idx = skipRedirects(tokens, idx + 1);
+  }
+  return out;
 }
 function joinContinuedLines(cmd) {
   return cmd.replace(/(?<!\\)((?:\\\\)*)\\\n/g, "$1");
@@ -470,18 +485,15 @@ function findGitInvocations(commands) {
   for (const tokens of commands) {
     let gitIdx = tokens.findIndex((tok) => isGitToken(tok));
     while (gitIdx !== -1) {
-      let idx = gitIdx + 1;
+      let idx = skipRedirects(tokens, gitIdx + 1);
       while (idx < tokens.length) {
         const tok = tokens[idx];
-        const redirect = redirectWidth(tok);
-        if (redirect > 0) {
-          idx += redirect;
-          continue;
-        }
         if (!tok.startsWith("-"))
           break;
         const isValueOpt = VALUE_TAKING_OPTS.includes(tok) || VALUE_TAKING_OPTS.some((o) => tok.startsWith(`${o}=`));
-        idx += isValueOpt && !tok.includes("=") ? 2 : 1;
+        idx = skipRedirects(tokens, idx + 1);
+        if (isValueOpt && !tok.includes("="))
+          idx = skipRedirects(tokens, idx + 1);
       }
       const subcommand = tokens[idx];
       if (subcommand !== undefined) {
@@ -540,15 +552,12 @@ function hasFlag(tokens, names) {
 }
 var GH_VALUE_OPTS = ["-R", "--repo"];
 function ghWordIndex(tokens, from) {
-  let idx = from;
-  while (idx < tokens.length) {
-    const redirect = redirectWidth(tokens[idx]);
-    if (redirect > 0)
-      idx += redirect;
-    else if (!tokens[idx].startsWith("-"))
-      break;
-    else
-      idx += /^(-[^-=]|--[^=]+)$/.test(tokens[idx]) ? 2 : 1;
+  let idx = skipRedirects(tokens, from);
+  while (idx < tokens.length && tokens[idx].startsWith("-")) {
+    const takesValue = /^(-[^-=]|--[^=]+)$/.test(tokens[idx]);
+    idx = skipRedirects(tokens, idx + 1);
+    if (takesValue)
+      idx = skipRedirects(tokens, idx + 1);
   }
   return idx;
 }
@@ -613,6 +622,8 @@ function parseCommands(text) {
     let out = "";
     while (i < text.length) {
       const c = text[i];
+      if ((c === "<" || c === ">" || c === "&" && text[i + 1] === ">") && !/^(\d*|&)[<>]*[&|]?$/.test(out))
+        break;
       const escaped = text[i - 2] === "\\";
       const after = escaped ? "" : text[i - 1] ?? "";
       if (c === "&" && (/[<>]/.test(after) || text[i + 1] === ">") || c === "|" && after === ">") {
@@ -1107,7 +1118,7 @@ function stateJsonProblem(cmd, cwd) {
     let targetDir;
     let noTargetDir = false;
     let parents = false;
-    const rest = words.slice(at + 1);
+    const rest = withoutRedirects(words.slice(at + 1));
     for (let k = 0;k < rest.length; k++) {
       const a = rest[k];
       if (name === "dd") {
@@ -1227,7 +1238,7 @@ function writesCodielConfig(cmd, cwd, root) {
       continue;
     const name = path3.basename(words[at]);
     const args = [];
-    for (const a of words.slice(at + 1)) {
+    for (const a of withoutRedirects(words.slice(at + 1))) {
       if (name === "dd") {
         if (a.startsWith("of="))
           args.push(a.slice(3));

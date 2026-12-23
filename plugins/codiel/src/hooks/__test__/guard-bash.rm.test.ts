@@ -31,6 +31,12 @@ afterAll(() => {
   for (const dir of created) fs.rmSync(dir, { recursive: true, force: true })
 })
 
+test("rm の後ろの >| と行き先を、消す対象と読まない", () => {
+  const root = newProject()
+  expect(verdict(root, "rm -rf build >| /tmp")).toBe(undefined)
+  expect(verdict(root, "rm -rf ~ >| log")).toBe("deny")
+})
+
 test("取り消しにくい場所でなければ、作業ツリーの中でも外でも通す", () => {
   const root = newProject()
   fs.mkdirSync(path.join(root, "build"))
