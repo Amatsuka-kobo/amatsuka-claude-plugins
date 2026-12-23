@@ -241,7 +241,7 @@ function resolveFolderArchitectures(
       : "paths.architecture"
     const absolute = resolveConfiguredPath(docRoot, item, label, warnings)
     if (absolute === null) return
-    // フォルダごとの文書は ARCHITECTURE.md に限る。他のファイルを挙げると直接編集を拒否してしまう。
+    // フォルダごとの文書は ARCHITECTURE.md に限る。他のファイルを挙げると、その本文を注入してしまう。
     if (path.basename(absolute) !== ARCHITECTURE_PATH) {
       warnings.push(
         `${label} のファイル名が ${ARCHITECTURE_PATH} でない(${String(item)})ため、この要素を無視します。`

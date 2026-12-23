@@ -84,7 +84,7 @@
     "should_trigger": true
   },
   {
-    "query": "モノレポの web パッケージ用に置いた ARCHITECTURE(paths.architecture に登録済み)を直そうとしたら直接編集を拒否されました。禁止事項に `web/legacy/` の扱いを足したいです。",
+    "query": "モノレポの web パッケージ用に置いた ARCHITECTURE(paths.architecture に登録済み)を直したいです。禁止事項に `web/legacy/` の扱いを足したいです。",
     "should_trigger": true
   }
 ]
