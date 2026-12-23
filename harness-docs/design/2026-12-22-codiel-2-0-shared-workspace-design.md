@@ -539,7 +539,6 @@ WS4 では、マージの競合、マージの後のテストの失敗、二重�
 
 ## 18. 実装計画で詰める事項
 
-- Loop の設計書を今のコードに合わせる作業。同書の 4 章・7 章は 1.3 より前のコードを前提にしていて、廃止した `guard-github-mcp.ts` と、旧形式として読み飛ばされる `try-<n>/` の置き場(`src/codiel-state.ts:575`)と、古い行番号が残る。今のコードの挙動とも合わない。`ghPostPhaseProblem` は Issue の作成を判定せず(`src/hooks/lib.ts:93-103`)、`guard-write.ts` は `ask` を返さず、github・local のモードは `ticket` と `vcs` の設定に替わった(`docs/DESIGN.md:46`)。この設計書の 5.2 は同書の 4.1 に頼るので、計画を書く前に直す。
 - ビューアーの置き場。ARCHITECTURE は常駐プロセスを `dist/` に置くと定めるが、pitcrew と guidepost のビューアーは `scripts/` にある。
 - Loop の hook が `ask` を `deny` に変える処理(Loop の設計書の 4.8)と、未読の差し込みの順序。
 - 止めた run を `reopen` で戻すときの、`archive/` からの戻し方。
