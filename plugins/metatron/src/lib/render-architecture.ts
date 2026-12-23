@@ -27,11 +27,10 @@ function trimEnd(text: string): string {
   return text.replace(/\s+$/, "")
 }
 
-// 文の途中で切らない。句点があればそこまで、無ければ行全体を採る。
+// 文の途中で切らない。句点か、空白が続くピリオドまでを採り、どちらも無ければ行全体を採る。
 function firstSentence(text: string): string {
-  const at = text.indexOf("。")
-  if (at >= 0) return text.slice(0, at + 1)
-  return text
+  const at = text.search(/。|\.\s/)
+  return at >= 0 ? text.slice(0, at + 1) : text
 }
 
 // 表の区切り行。パイプを含み、罫線の文字(ハイフン・コロン・パイプ・空白)だけからなる。
@@ -107,13 +106,23 @@ function renderArchitecture(
 ): string {
   const head = `## 技術的前提(${relative})`
   const readAll = `全文は ${absolutePath} を Read する`
-  if (mode === "none") return `${head}\n\n${readAll}。`
+  // 最初の `##` より前の本文(前置き)。タイトル行(`# ...`)だけは見出しと重なるので除く。
+  const preamble = trimEnd(
+    toLf(doc.preamble).replace(/^\s*#\s[^\n]*(\n|$)/, "")
+  ).trim()
+  // 縮めたときは前置きを載せないので、あることだけを示す。
+  const notice =
+    preamble === "" ? [] : ["最初の ## 見出しより前にも本文がある。", ""]
+  if (mode === "none") {
+    return trimEnd([head, "", `${readAll}。`, "", ...notice].join("\n"))
+  }
   if (mode === "headings") {
     return [
       head,
       "",
       `${readAll}(以下はセクションの一覧)。`,
       "",
+      ...notice,
       ...doc.sections.map((s) => `- ${s.heading}`)
     ].join("\n")
   }
@@ -123,6 +132,7 @@ function renderArchitecture(
       "",
       `${readAll}(以下はセクションの一覧と各セクションの要約 1 行)。`,
       "",
+      ...notice,
       ...doc.sections.map((s) => {
         const summary = summarizeSection(s)
         return summary === null
@@ -131,10 +141,6 @@ function renderArchitecture(
       })
     ].join("\n")
   }
-  // 最初の `##` より前の本文(前置き)も載せる。タイトル行(`# ...`)だけは見出しと重なるので除く。
-  const preamble = trimEnd(
-    toLf(doc.preamble).replace(/^\s*#\s[^\n]*(\n|$)/, "")
-  ).trim()
   const parts = [
     preamble,
     ...doc.sections.map((s) => trimEnd(toLf(s.raw)))

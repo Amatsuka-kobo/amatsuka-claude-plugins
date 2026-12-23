@@ -411,6 +411,29 @@ function runWithEvent(
   return out.trim() === "" ? null : (JSON.parse(out) as HookOutput)
 }
 
+test("I20b: 縮めた注入は、英語の要約をピリオドで切り、最初の ## より前の本文があることを示す", () => {
+  const notice = "最初の ## 見出しより前にも本文がある。"
+  const long = "Short line.\n".repeat(900)
+  const root = project({
+    "ARCHITECTURE.md": `# Guide\n\nRead this first.\n\n## Overview\n\nThis is an API. It serves clients.\n\n## Runtime\n\nUses v1.2 only.\n\n## Details\n\n${long}`
+  })
+  const content = mustInject(root)
+  expect(content.length).toBeLessThanOrEqual(PLATFORM_MAX_CHARS)
+  expect(content).toContain(notice)
+  expect(content).toContain("- Overview: This is an API.\n")
+  expect(content).toContain("- Runtime: Uses v1.2 only.\n")
+
+  // 見出しの一覧だけになるときと、## の無い長い文書でも示す。
+  const headingsOnly = `Read this first.\n\n${largeArchitecture(400, 10)}`
+  for (const body of [headingsOnly, `# Guide\n\n${long}`]) {
+    const root = project({ "ARCHITECTURE.md": body })
+    expect(mustInject(root)).toContain(notice)
+  }
+  // 前置きがタイトルだけなら示さない。
+  const titleOnly = project({ "ARCHITECTURE.md": largeArchitecture(10, 2_000) })
+  expect(mustInject(titleOnly)).not.toContain(notice)
+})
+
 test("I22: 最初の ## より前の本文も注入し、# だけで書いた文書でも本文が届く", () => {
   const root = project({
     "ARCHITECTURE.md":

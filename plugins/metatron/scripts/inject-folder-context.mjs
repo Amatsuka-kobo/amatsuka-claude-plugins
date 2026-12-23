@@ -429,7 +429,6 @@ var ECMASCRIPT_EXTENSIONS = new Set([
 var SKIPPED_DIRECTORIES = new Set(["node_modules", ".git"]);
 
 // src/lib/architecture.ts
-var ARCHITECTURE_TITLE = "# ARCHITECTURE";
 var UNCLOSED_FENCE_WARNING = "閉じていないコードフェンスがあります。未閉フェンス以降を 1 セクションとして扱いました。";
 function splitLines(text) {
   if (text === "")
@@ -518,41 +517,20 @@ function parseArchitecture(text) {
     });
   }
   const preambleEnd = starts.length > 0 ? starts[0] : lines.length;
-  const warnings = [];
-  let strayLines = 0;
-  for (let i = 0;i < preambleEnd; i++) {
-    const t = lines[i].text;
-    if (t.trim() === "")
-      continue;
-    if (/^ {0,3}# /.test(t))
-      continue;
-    strayLines++;
-  }
-  if (strayLines > 0) {
-    warnings.push(`${ARCHITECTURE_TITLE} と最初の ## 見出しの間に本文が ${strayLines} 行あります。` + "冒頭の概要は `## システム概要` に移してください。");
-  }
-  const counts = new Map;
-  for (const h of headings)
-    counts.set(h, (counts.get(h) ?? 0) + 1);
-  for (const [h, n] of counts) {
-    if (n > 1) {
-      warnings.push(`## ${h} が ${n} 個あります。最初のものだけを対象にします。`);
-    }
-  }
   return {
     text,
     eol,
     preamble: joinRaw(lines, 0, preambleEnd),
     sections,
     error: scan.unclosed ? "unclosed_fence" : null,
-    warnings
+    warnings: []
   };
 }
 function parseArchitectureForRead(text) {
   const doc = parseArchitecture(text);
   if (doc.error === null)
     return doc;
-  return { ...doc, warnings: [...doc.warnings, UNCLOSED_FENCE_WARNING] };
+  return { ...doc, warnings: [UNCLOSED_FENCE_WARNING] };
 }
 function readArchitectureFile(filePath, root) {
   const warnings = [];
@@ -831,10 +809,8 @@ function trimEnd(text) {
   return text.replace(/\s+$/, "");
 }
 function firstSentence(text) {
-  const at = text.indexOf("。");
-  if (at >= 0)
-    return text.slice(0, at + 1);
-  return text;
+  const at = text.search(/。|\.\s/);
+  return at >= 0 ? text.slice(0, at + 1) : text;
 }
 function isTableDelimiter(line) {
   return line.includes("|") && /^[-\s|:]+$/.test(line);
@@ -892,16 +868,19 @@ var ARCH_MODES = ["full", "outline", "headings", "none"];
 function renderArchitecture(relative, absolutePath, doc, mode) {
   const head = `## 技術的前提(${relative})`;
   const readAll = `全文は ${absolutePath} を Read する`;
-  if (mode === "none")
-    return `${head}
-
-${readAll}。`;
+  const preamble = trimEnd(toLf(doc.preamble).replace(/^\s*#\s[^\n]*(\n|$)/, "")).trim();
+  const notice = preamble === "" ? [] : ["最初の ## 見出しより前にも本文がある。", ""];
+  if (mode === "none") {
+    return trimEnd([head, "", `${readAll}。`, "", ...notice].join(`
+`));
+  }
   if (mode === "headings") {
     return [
       head,
       "",
       `${readAll}(以下はセクションの一覧)。`,
       "",
+      ...notice,
       ...doc.sections.map((s) => `- ${s.heading}`)
     ].join(`
 `);
@@ -912,6 +891,7 @@ ${readAll}。`;
       "",
       `${readAll}(以下はセクションの一覧と各セクションの要約 1 行)。`,
       "",
+      ...notice,
       ...doc.sections.map((s) => {
         const summary = summarizeSection(s);
         return summary === null ? `- ${s.heading}` : `- ${s.heading}: ${summary}`;
@@ -919,7 +899,6 @@ ${readAll}。`;
     ].join(`
 `);
   }
-  const preamble = trimEnd(toLf(doc.preamble).replace(/^\s*#\s[^\n]*(\n|$)/, "")).trim();
   const parts = [
     preamble,
     ...doc.sections.map((s) => trimEnd(toLf(s.raw)))

@@ -318,23 +318,45 @@ test("S14: get config は gotchas と features を返さず、案内は残るサ
   expect(json).not.toHaveProperty("inputSchemas")
 })
 
-test("S15: 残った ## ADR 一覧 は diff-architecture が legacy_section を出す", () => {
+test("S15: 英語の見出しと書式外の内容がある文書を、警告も候補も無く原文のまま返す", () => {
   const root = project()
-  const archPath = path.join(root, "ARCHITECTURE.md")
-  const original = fs.readFileSync(archPath, "utf8")
-  fs.writeFileSync(
-    archPath,
-    `${original.replace(/\n+$/, "")}\n\n## ADR 一覧\n\n### ADR-001: 古い判断\n`
-  )
+  const source = [
+    "---",
+    "owner: docs",
+    "---",
+    "# Guide",
+    "",
+    "Read this first.",
+    "",
+    "@docs/setup.md",
+    "",
+    "## System Overview",
+    "",
+    "A small API.",
+    "",
+    "## Contributing",
+    "",
+    "Open an issue.",
+    "",
+    "## Contributing",
+    "",
+    "Second one.",
+    ""
+  ].join("\n")
+  writeFile(root, "ARCHITECTURE.md", source)
 
-  const diff = runCli(["diff-architecture"], root)
-  const findings = (diff.json as Record<string, unknown>).findings as {
-    kind: string
-    section: string
-  }[]
-  expect(findings).toContainEqual(
-    expect.objectContaining({ kind: "legacy_section", section: "ADR 一覧" })
-  )
+  const diff = runCli(["diff-architecture"], root).json as Record<
+    string,
+    unknown
+  >
+  expect(diff.findings).toEqual([])
+  expect(diff.warnings).toEqual([])
+  const got = runCli(["get", "architecture"], root).json as Record<
+    string,
+    unknown
+  >
+  expect(got.warnings).toEqual([])
+  expect(got.text).toBe(source)
 })
 
 test("S16: get architecture は行数を返し、200 行を超えたときだけ警告する", () => {
@@ -383,30 +405,6 @@ test("S10: get config は rules を返さず、stage-rules / commit-rules / get 
   }
   const get = runCli(["get", "rules"], root)
   expect((get.json as Record<string, unknown>).error).toBe("unknown_target")
-})
-
-test("S11: 禁止事項・テスト方針が無い ARCHITECTURE で diff-architecture が section_missing を出し、規約は出さない", () => {
-  const root = project()
-  writeFile(
-    root,
-    "ARCHITECTURE.md",
-    "# ARCHITECTURE\n\n## システム概要\n\n概要。\n\n## コマンド定義\n\n| 種別 | コマンド |\n| --- | --- |\n| test | `pnpm test` |\n"
-  )
-
-  const r = runCli(["diff-architecture"], root)
-  expect(r.status).toBe(0)
-  const findings = (r.json as Record<string, unknown>).findings as {
-    kind: string
-    section?: string
-  }[]
-  const missing = findings
-    .filter((f) => f.kind === "section_missing")
-    .map((f) => f.section)
-  expect(missing).toContain("禁止事項")
-  expect(missing).toContain("変更時の追随")
-  expect(missing).toContain("テスト方針")
-  expect(missing).not.toContain("規約")
-  expect(missing).not.toContain("保護パス")
 })
 
 test("IC1: init-config は metatron.config.json が無ければ最小の設定を作り、あれば書き換えない", () => {

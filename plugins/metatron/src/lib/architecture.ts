@@ -20,26 +20,6 @@ import {
 } from "./checks.js"
 import { pathInside, readRealFile, realFileInside } from "./inside-root.js"
 
-/** 契約 §4-1。ファイルタイトルの行。 */
-const ARCHITECTURE_TITLE = "# ARCHITECTURE"
-
-/**
- * 契約 §4-1 の 8 セクション。見出し名と順序を固定する。
- *
- * 規約は ARCHITECTURE で扱わない(境界は references/document-boundary.md)。
- * 乖離の検出は `scan.ts` の複製を使う。
- */
-export const ARCHITECTURE_HEADINGS = [
-  "システム概要",
-  "技術スタック",
-  "ディレクトリ構成",
-  "ドメインマップ",
-  "コマンド定義",
-  "テスト方針",
-  "禁止事項",
-  "変更時の追随"
-] as const
-
 /** ARCHITECTURE の行数の目安。超えたら(201 行以上で)警告する。 */
 export const ARCHITECTURE_LINE_LIMIT = 200
 
@@ -205,7 +185,7 @@ export interface ArchitectureDocument {
   sections: ArchitectureSection[]
   /** 契約 §4-2 規則 5。未閉フェンスなら `"unclosed_fence"`。 */
   error: ArchitectureError | null
-  /** 拒否しない指摘(前置きの本文・同名見出しの重複)。 */
+  /** 読み取り用の `parseArchitectureForRead` だけが、未閉フェンスの警告を載せる。 */
   warnings: string[]
 }
 
@@ -250,34 +230,6 @@ export function parseArchitecture(text: string): ArchitectureDocument {
   }
 
   const preambleEnd = starts.length > 0 ? starts[0] : lines.length
-  const warnings: string[] = []
-
-  // 契約 §4-1: `# ARCHITECTURE` と最初の `##` の間に本文を置かない。
-  // あっても拒否せず警告する。
-  let strayLines = 0
-  for (let i = 0; i < preambleEnd; i++) {
-    const t = lines[i].text
-    if (t.trim() === "") continue
-    if (/^ {0,3}# /.test(t)) continue
-    strayLines++
-  }
-  if (strayLines > 0) {
-    warnings.push(
-      `${ARCHITECTURE_TITLE} と最初の ## 見出しの間に本文が ${strayLines} 行あります。` +
-        "冒頭の概要は `## システム概要` に移してください。"
-    )
-  }
-
-  // 契約 §4-2: 同名の見出しが複数あるときは最初のものを採り、重複を警告する。
-  const counts = new Map<string, number>()
-  for (const h of headings) counts.set(h, (counts.get(h) ?? 0) + 1)
-  for (const [h, n] of counts) {
-    if (n > 1) {
-      warnings.push(
-        `## ${h} が ${n} 個あります。最初のものだけを対象にします。`
-      )
-    }
-  }
 
   return {
     text,
@@ -285,7 +237,7 @@ export function parseArchitecture(text: string): ArchitectureDocument {
     preamble: joinRaw(lines, 0, preambleEnd),
     sections,
     error: scan.unclosed ? "unclosed_fence" : null,
-    warnings
+    warnings: []
   }
 }
 
@@ -296,7 +248,7 @@ export function parseArchitecture(text: string): ArchitectureDocument {
 export function parseArchitectureForRead(text: string): ArchitectureDocument {
   const doc = parseArchitecture(text)
   if (doc.error === null) return doc
-  return { ...doc, warnings: [...doc.warnings, UNCLOSED_FENCE_WARNING] }
+  return { ...doc, warnings: [UNCLOSED_FENCE_WARNING] }
 }
 
 /** 同名の見出しが複数あるときは最初のものを返す(契約 §4-2)。 */
