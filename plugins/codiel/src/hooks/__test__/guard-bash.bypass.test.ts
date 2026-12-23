@@ -237,7 +237,12 @@ test("cd・-C で指したディレクトリの alias の push と、同じコ�
 test("クォートの中の > の後ろの & は区切りとして読み、後ろの git の alias の push を拒む", () => {
   const root = setupRun()
   git(root, "config", "alias.p", "push")
-  for (const command of ['echo ">"&git p origin x', "echo '>'&git p origin x"])
+  for (const command of [
+    'echo ">"&git p origin x',
+    "echo '>'&git p origin x",
+    'echo ">"|git p origin x',
+    "echo \\>|git p origin x"
+  ])
     expect(decision(root, command), command).toBe("deny")
 })
 
@@ -603,5 +608,122 @@ test("heredoc の受け手の直後に空白が無い形と、-c の束の中の
     "bash -O extglob -c 'git push origin codiel/demo'",
     "function f { git-push origin codiel/demo; }; f"
   ])
+    expect(decision(root, command), command).toBe("deny")
+})
+
+// --- リダイレクトと、gh の操作の語の前のオプション(#327) ---
+
+test("リダイレクトの後ろに書いた force と保護ブランチを、push の引数として読む", () => {
+  const roots = [newProject(), setupRunAtPr()]
+  for (const root of roots)
+    for (const redirect of [
+      "2>&1",
+      ">&2",
+      "&>/dev/null",
+      "&>>log",
+      ">|log",
+      ">| log",
+      "2>|log"
+    ])
+      for (const arg of ["--force", "main", "+HEAD:x"]) {
+        const command = `git push origin codiel/demo ${redirect} ${arg}`
+        const r = hook(root, command, ghEnv())
+        expect(r?.permissionDecision, command).toBe("deny")
+        expect(r?.permissionDecisionReason).toContain("禁止コマンド")
+      }
+})
+
+test("git とサブコマンドの間のリダイレクトを読み飛ばして push を見分ける", () => {
+  const none = newProject()
+  const atIntent = setupRun()
+  const atPr = setupRunAtPr()
+  for (const redirect of [
+    "2>/dev/null",
+    "2> /dev/null",
+    "2>&1",
+    "&>/dev/null",
+    ">|log",
+    ">| log",
+    "2>/dev/null -C .",
+    "-C . 2>/dev/null"
+  ]) {
+    for (const root of [none, atPr])
+      for (const args of ["+HEAD:refs/heads/main", "main", "--force x"]) {
+        const command = `git ${redirect} push origin ${args}`
+        expect(decision(root, command), command).toBe("deny")
+      }
+    const command = `git ${redirect} push origin codiel/demo`
+    expect(decision(atIntent, command), command).toBe("deny")
+    expect(decision(atPr, command), command).toBe(undefined)
+  }
+})
+
+test("閉じていないクォートが残っても、リダイレクトの後ろの force と保護ブランチを読む", () => {
+  const root = newProject()
+  for (const redirect of ["2>&1", "&>log", ">|log"])
+    for (const arg of ["--force", "main"]) {
+      const command = `git push origin x ${redirect} ${arg}; echo it's`
+      expect(decision(root, command), command).toBe("deny")
+    }
+})
+
+test("リダイレクトとコマンドの区切りを取り違えず、通常の push は pr フェーズで通す", () => {
+  const root = setupRunAtPr()
+  for (const command of [
+    "git push -u origin codiel/demo 2>&1 | tail -5",
+    "git push origin codiel/demo >/dev/null 2>&1",
+    "git push origin codiel/demo >|log; git log main",
+    "git push origin codiel/demo & echo main",
+    "git push origin codiel/demo 2>&1 && git log main",
+    "git push origin codiel/demo | grep main"
+  ])
+    expect(decision(root, command), command).toBe(undefined)
+})
+
+// gh は操作の語を探すとき、`=` の無い長いオプションと 1 文字の短いオプションの次の語を、値として読む
+// (gh 2.101.0 で `gh pr -t view create --help` が pr create のヘルプを出すことを確かめた)
+test("gh の操作の語の前のオプションとリダイレクトを、gh と同じに読み飛ばす", () => {
+  const atIntent = setupRun()
+  const atPr = setupRunAtPr()
+  const heads = [
+    "gh pr -t view create",
+    "gh pr --title view create",
+    "gh pr -t view new",
+    "gh pr -t=view create",
+    "gh -t view pr create",
+    "gh 2>&1 pr create",
+    "gh pr 2>/dev/null create",
+    "gh pr 2> /dev/null create",
+    "gh pr >|log create"
+  ]
+  for (const head of heads) {
+    const ok = `${head} --label codiel --body "${MARKER}"`
+    expect(decision(atIntent, ok), ok).toBe("deny")
+    expect(decision(atPr, ok), ok).toBe(undefined)
+    for (const bad of [
+      `${head} --body "${MARKER}"`,
+      `${head} --label codiel --body x`
+    ])
+      expect(decision(atPr, bad), bad).toBe("deny")
+  }
+  const issue = "gh issue -t view create --body x"
+  expect(decision(atPr, issue), issue).toBe("deny")
+  for (const command of [
+    "gh pr --help",
+    "gh --version",
+    "gh pr view -t create 1",
+    "gh pr -dt view create",
+    "gh pr -t create view 1",
+    "gh pr list 2>&1 | grep create"
+  ])
+    expect(decision(atIntent, command), command).toBe(undefined)
+})
+
+test("止めた adjust の run がある間も、操作の語の前にオプションを書いた PR の作成を拒む", () => {
+  const root = setupRunAtTriage()
+  cli(root, ["complete-phase", "triage", "--slug", SLUG])
+  cli(root, ["adjust-start", "--slug", SLUG])
+  cli(root, ["stop", "--slug", SLUG, "--reason", "user"])
+  for (const command of ["gh pr -t view create", "gh pr 2>&1 new --title t"])
     expect(decision(root, command), command).toBe("deny")
 })
