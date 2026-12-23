@@ -277,6 +277,11 @@ import path2 from "node:path";
 var CONFIG_FILENAME = "metatron.config.json";
 var SUPPORTED_VERSION = 1;
 var ARCHITECTURE_PATH = "ARCHITECTURE.md";
+var DOCUMENT_NAMES = [
+  ARCHITECTURE_PATH,
+  "CLAUDE.md",
+  "AGENTS.md"
+];
 var LEGACY_ARCHITECTURE_PATH = "docs/ARCHITECTURE.md";
 function isPlainObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -377,6 +382,17 @@ function resolveConfiguredPath(docRoot, raw, label, warnings) {
   }
   return absolute;
 }
+function isDocumentName(value) {
+  return DOCUMENT_NAMES.includes(value);
+}
+function resolveDocument(raw, warnings) {
+  if (raw === undefined)
+    return ARCHITECTURE_PATH;
+  if (isDocumentName(raw))
+    return raw;
+  warnings.push(`document の値(${JSON.stringify(raw)})は ${DOCUMENT_NAMES.join("・")} のどれでもないため、${ARCHITECTURE_PATH} を使います。`);
+  return ARCHITECTURE_PATH;
+}
 function resolveFolderArchitectures(docRoot, raw, warnings) {
   if (raw === undefined)
     return [];
@@ -407,7 +423,10 @@ function renamedFolders(docRoot, raw) {
     const absolute = resolveConfiguredPath(docRoot, item, "", []);
     if (absolute === null)
       continue;
-    if (path2.basename(absolute) === ARCHITECTURE_PATH)
+    const name = path2.basename(absolute);
+    if (name === ARCHITECTURE_PATH)
+      continue;
+    if (["claude.md", "agents.md", "claude.local.md"].includes(name.toLowerCase()))
       continue;
     if (!result.includes(absolute))
       result.push(absolute);
@@ -463,15 +482,15 @@ function resolveExcludeAgentTypes(source, warnings) {
   }
   return [...new Set(raw.map((v) => v.trim()))];
 }
-function buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes = [], renamed = []) {
-  const root = path2.resolve(docRoot, ARCHITECTURE_PATH);
-  const migrationCandidates = migrationWarning(docRoot, folders, warnings, renamed);
+function buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes = [], renamed = [], document = ARCHITECTURE_PATH) {
+  const migrationCandidates = document === ARCHITECTURE_PATH ? migrationWarning(docRoot, folders, warnings, renamed) : [];
   return {
     docRoot,
     configPath,
     configExists,
-    architecturePath: root,
-    architectureRelative: ARCHITECTURE_PATH,
+    document,
+    architecturePath: path2.resolve(docRoot, document),
+    architectureRelative: document,
     folderArchitecturePaths: folders,
     migrationCandidates,
     excludeAgentTypes,
@@ -537,9 +556,17 @@ function loadConfigInner(startDir) {
   if (pathsRaw !== undefined && paths === undefined) {
     warnings.push("paths がオブジェクトでないため、文書パスに既定値を使用します。");
   }
-  const folders = resolveFolderArchitectures(docRoot, paths?.architecture, warnings);
+  const document = resolveDocument(source?.document, warnings);
+  let foldersRaw = paths?.architecture;
+  if (document !== ARCHITECTURE_PATH) {
+    const empty = foldersRaw === undefined || foldersRaw === "" || Array.isArray(foldersRaw) && foldersRaw.length === 0;
+    if (!empty)
+      warnings.push(`document が ${document} のため、paths.architecture を無視します。`);
+    foldersRaw = undefined;
+  }
+  const folders = resolveFolderArchitectures(docRoot, foldersRaw, warnings);
   const excludeAgentTypes = resolveExcludeAgentTypes(source, warnings);
-  return buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes, renamedFolders(docRoot, paths?.architecture));
+  return buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes, renamedFolders(docRoot, foldersRaw), document);
 }
 function loadConfig(startDir) {
   try {
@@ -797,7 +824,7 @@ function migrationLines(config, hasArchitecture) {
   const lines = [];
   const rulesDir = legacyRulesDir(config);
   if (LEGACY_RULES_FILES.some((name) => fs4.existsSync(path3.join(config.docRoot, rulesDir, name)))) {
-    lines.push(`廃止した rules(${rulesDir}/)が残っている。/metatron:update で ARCHITECTURE と CLAUDE.md へ移行する。`);
+    lines.push(`廃止した rules(${rulesDir}/)が残っている。/metatron:update で ${config.document === ARCHITECTURE_PATH ? "ARCHITECTURE と CLAUDE.md" : config.document} へ移行する。`);
   }
   if (!hasArchitecture)
     return { lines, screen: lines };
@@ -827,9 +854,12 @@ function buildSessionStart(config, env) {
   const cli = metatronCliPath(env);
   const arch = readArchitecture(config);
   const hasArchitecture = arch.doc !== null;
+  const injectsBody = config.document === ARCHITECTURE_PATH;
   const lines = ["# metatron: 案内", ""];
   if (!hasArchitecture) {
-    lines.push(arch.unreadable ? `正本の ${config.architectureRelative} を読めない。権限などを確かめる。**\`/metatron:init\` で作り直さない。**` : config.migrationCandidates.length > 0 ? `正本の ${config.architectureRelative} がまだ無い。**新しく作らず、${config.migrationCandidates.join("・")} を \`/metatron:update\` で移す。**` : "このプロジェクトにはまだ ARCHITECTURE が無い。**`/metatron:init` で作成する。**", ...cliLines(cli));
+    lines.push(arch.unreadable ? `正本の ${config.architectureRelative} を読めない。権限などを確かめる。**\`/metatron:init\` で作り直さない。**` : config.migrationCandidates.length > 0 ? `正本の ${config.architectureRelative} がまだ無い。**新しく作らず、${config.migrationCandidates.join("・")} を \`/metatron:update\` で移す。**` : !injectsBody && realFileInside(path3.join(config.docRoot, ARCHITECTURE_PATH), config.docRoot) !== null ? `管理する文書の ${config.document} がまだ無い。**新しく作らず、残っている ${ARCHITECTURE_PATH} を \`/metatron:update\` で移す。**` : `このプロジェクトにはまだ ${injectsBody ? "ARCHITECTURE" : config.document} が無い。**\`/metatron:init\` で作成する。**`, ...cliLines(cli));
+  } else if (!injectsBody) {
+    lines.push(`metatron が管理する文書は ${config.document} である。この文書は、自由に直接編集してよい。`, "構成や決まりを実装と突き合わせて直すよう利用者が頼んだときは、Skill ツールで metatron:updating-architecture を起動する。", ...cliLines(cli));
   } else {
     lines.push(`${config.architectureRelative} は metatron の管理下にあり、本文(上限を超えるときは短くしたもの)をこの案内の後に載せる。`, ...cliLines(cli), ...updateLines(config.folderArchitecturePaths.length > 0), "サブエージェントには SubagentStart hook が同じ本文を注入する。委譲の依頼文には、文書の原文も要約も書き写さない。");
   }
@@ -842,7 +872,7 @@ function buildSessionStart(config, env) {
   const guide = lines.join(`
 `);
   return {
-    content: arch.doc === null ? capToBudget(`${guide}
+    content: arch.doc === null || !injectsBody ? capToBudget(`${guide}
 `) : fitToBudget(guide, config.architectureRelative, config.architecturePath, arch.doc),
     ...migration.screen.length === 0 ? {} : { systemMessage: `metatron: ${migration.screen.join(" ")}` }
   };
@@ -885,6 +915,8 @@ function claimSession(env, sessionId) {
   }
 }
 function buildSubagentStart(config, input, env) {
+  if (config.document !== ARCHITECTURE_PATH)
+    return null;
   const agentType = input.agent_type;
   if (typeof agentType === "string" && config.excludeAgentTypes.includes(agentType))
     return null;

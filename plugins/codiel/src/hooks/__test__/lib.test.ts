@@ -1147,3 +1147,18 @@ test("subForPath: 外したサブの worktree はサブとして選ばず、外�
   expect(subForPath(state, root, inA)).toBeNull()
   expect(subForPath(state, root, inB)?.slug).toBe("sub-b")
 })
+
+test("document で選んだ CLAUDE.md がリポジトリの外を指すとき、理由にその名前を書く", () => {
+  const outside = path.join(mkTmp("codiel-outside-"), "x.md")
+  fs.writeFileSync(outside, "# x\n")
+  const root = mkTmp("codiel-document-")
+  fs.writeFileSync(
+    path.join(root, "metatron.config.json"),
+    '{"version":1,"document":"CLAUDE.md"}'
+  )
+  fs.symlinkSync(outside, path.join(root, "CLAUDE.md"))
+  const result = readDomainsResult(root)
+  expect(result.unreadable).toBe("outside_root")
+  expect(result.warnings).toHaveLength(1)
+  expect(result.warnings[0]).toStartWith("CLAUDE.md の実体が")
+})

@@ -58,7 +58,7 @@
     {
       "name": "metatron",
       "source": "./plugins/metatron",
-      "description": "プロジェクトの技術的前提(ARCHITECTURE)を記録・更新し、hook で毎セッション AI に読ませる。書式の誤りとドメインマップの乖離を CLI で検査する"
+      "description": "プロジェクトの技術的前提を、ARCHITECTURE.md・CLAUDE.md・AGENTS.md から選んだ文書に記録・更新する。ARCHITECTURE.md を選ぶと hook で毎セッション AI に読ませる"
     },
     {
       "name": "jevriel",

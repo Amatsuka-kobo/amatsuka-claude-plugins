@@ -1,21 +1,24 @@
 ---
 name: capturing-architecture
-description: アーキテクチャ文書(ARCHITECTURE)がまだ無いプロジェクトで初版を作るとき、ドメインマップだけの最小構成にセクションを足して通常の構成へ育てるときに必ず使用する。「アーキ文書を作って」「初期化したい」「全体像の文書が無い」「この構成をドキュメントに起こして」のような依頼が該当する。禁止事項・変更時の追随・テスト方針も併せて作る。既にある文書と実装の乖離を直す依頼は別のスキルが担当する。
+description: アーキテクチャ文書(ARCHITECTURE)がまだ無いプロジェクトで初版を作るとき、CLAUDE.md か AGENTS.md に構成や禁止事項などの技術的前提を初めてまとめて加えるとき、ドメインマップだけの最小構成を通常の構成へ育てるときに必ず使用する。「アーキ文書を作って」「初期化したい」「全体像の文書が無い」「この構成をドキュメントに起こして」のような依頼が該当する。既にある記述と実装の乖離を直す依頼は別のスキルが担当する。
 ---
 
-# ARCHITECTURE の初回生成
+# 管理する文書の初回生成
 
 ## 目的
+
+技術的前提を、管理する文書に初めて書く。管理する文書は、`docRoot` 直下の `ARCHITECTURE.md`・`CLAUDE.md`・`AGENTS.md` のうち、設定の `document` が選ぶ 1 つである。
 
 インタビューで内容を聞き出してから書く方式は取らない。解析でたたき台を作り、提示したものを承認させる。
 
 ## 共通規律
 
 - CLI の呼び出しは `../../references/cli-usage.md` に従う。
-- ARCHITECTURE のセクション構成と書式は `../../references/architecture-format.md` に従う。
+- セクション構成と書式は `../../references/architecture-format.md` に従う。
 - 文書の言語と、書式に無い内容の扱いは、同じ文書の「文書の言語」と「書式に無い内容」に従う。
 - ドラフトの文体は `../../references/writing-discipline.md` に従う。
-- ARCHITECTURE と CLAUDE.md のどちらに書くかは `../../references/document-boundary.md` に従う。
+- 成果物の決まりと作業の進め方の区別は `../../references/document-boundary.md` に従う。
+- 文書の選択と、本文が届く範囲は `../../references/config-schema.md` の「管理する文書(document)」に従う。
 - ユーザーに尋ねるときは、`../../references/asking-the-user.md` に従う。
 
 ## CLI の呼び出し
@@ -23,11 +26,11 @@ description: アーキテクチャ文書(ARCHITECTURE)がまだ無いプロジ�
 - 実行するコマンド行は `metatron-run metatron.mjs <サブコマンド>` の形にする。
 - `metatron-run` が見つからないときは、`../../references/cli-usage.md` の呼び方に従う。
 - 絶対パスは、SessionStart の hook が出す案内文に現れたものを使う。現れていないときはユーザーに絶対パスを尋ねる。インストール先を推測して組み立てない。
-- ARCHITECTURE の本文は hook が毎セッション注入する。CLAUDE.md に `@ARCHITECTURE.md` を書かない。
+- `ARCHITECTURE.md` の本文は hook が毎セッション注入する。CLAUDE.md に `@ARCHITECTURE.md` を書かない。
 
 ## 起動したフォルダ
 
-init が作るのは、`get config` の `docRoot` の `ARCHITECTURE.md` だけである。`paths.architecture` に挙げるフォルダの文書は、そのフォルダで起動した init で作る。
+init が書くのは、`get config` の `docRoot` にある管理する文書だけである。`paths.architecture` に挙げるフォルダの文書は、そのフォルダで起動した init で作る。
 
 - 依頼が起動したフォルダ以外のフォルダ専用の文書を求めているとき(ルートで起動して「`packages/mobile/` 専用の ARCHITECTURE を作って」)は、そのフォルダで Claude Code を起動して init するよう案内して終える。
 
@@ -45,11 +48,37 @@ init が作るのは、`get config` の `docRoot` の `ARCHITECTURE.md` だけ�
    - 今の docRoot を対象にするときで、依頼がこのフォルダの文書を作ることだったときは、独立した docRoot にしないと作れないことを伝えて終える。それ以外は今の `docRoot` の文書を対象にして進む。
 
 - init は親の設定を書き換えない。作ったフォルダの文書を親の文書と組み合わせるには、親の docRoot で `/metatron:update` を実行し、`<フォルダ>/ARCHITECTURE.md` を名指しして `paths.architecture` への登録を頼む。
-- 起動したフォルダに設定ファイルを作ったときは、どの終わり方でも手順 6 で報告する。ARCHITECTURE を書き込まずに終えたときは、設定ファイルが残っていることと上の影響を伝え、消すかを尋ねる。
+- 登録を案内するのは、作った文書も親の `document` も `ARCHITECTURE.md` のときだけにする。それ以外では、親の `paths.architecture` は使われない。
+- 起動したフォルダに設定ファイルを作ったときは、どの終わり方でも手順 6 で報告する。文書を書き込まずに終えたときは、設定ファイルが残っていることと上の影響を伝え、消すかを尋ねる。
+
+## 文書の選択
+
+手順 1 の後、設定ファイル(`get config` の `configPath`)に `document` が無く、`ARCHITECTURE.md` も無いときに、管理する文書を決める。`document` があれば、尋ねずにその文書を使う。`document` の値が不正なときは、無いものとして扱う。設定が壊れているか `version` が未知だと `get config` の `warnings` にあるときは、直してからやり直すよう伝えて終える。
+
+- 依頼が文書を名指ししていれば(「CLAUDE.md で初期化して」)、その文書に決める。
+- 名指しが無ければ「プロジェクトの技術的前提を、どの文書に書きますか」と尋ねる。選択肢は次の 3 つとし、説明には「説明に入れること」と、`config-schema.md` の表から取った本文が届くハーネスを書く。
+
+| 選択肢 | 説明に入れること |
+| --- | --- |
+| `ARCHITECTURE.md` | metatron を入れていない人の AI には自動で届かない。更新はスキルで行う。ドメインマップも書くので、codiel がドメインごとに担当範囲を分けられる |
+| `CLAUDE.md` | metatron を入れていない人にも効き、自由に編集できる。ドメインマップは望んだときだけ書く。書かないと、codiel が新しい run のたびに、担当範囲を持たない実行でよいかを尋ねる |
+| `AGENTS.md` | `CLAUDE.md` と同じ |
+
+- `docRoot` の `CLAUDE.md` が `@AGENTS.md` の取り込み行だけのときは、`AGENTS.md` を推奨にする。それ以外では推奨を付けない。
+- `.claude/CLAUDE.md` があるときは、`CLAUDE.md` を選ぶと指示書が 2 つになることを説明に加える。
+- `CLAUDE.md` が無く `AGENTS.md` があるときは、`CLAUDE.md` を選ぶと Claude Code が `AGENTS.md` を読まなくなることを説明に加える。選ばれたら、新しい `CLAUDE.md` の見出しの直後に `@AGENTS.md` の行を置く案を、手順 4 で示す。
+- 選んだ文書の実体が `docRoot` の外を指すシンボリックリンクかフォルダのときは、書けないことを伝えて選び直させる。
+- 決めた文書は、手順 5 で設定に書く。それまで設定と文書を変えない。
+- 既にある `CLAUDE.md` か `AGENTS.md` には、足りないセクションだけを加える。既存の内容を変えるのは、ユーザーが頼んだときだけにする。
+
+### AGENTS.md が届くかの確認
+
+管理する文書が `AGENTS.md` のときは、`document` が設定済みでも、`config-schema.md` の「AGENTS.md が読まれない条件」に当たるかを確かめる。当たるときは、原因のファイルと、Claude Code に届かないことを伝える。`docRoot` に `CLAUDE.md` があれば、`@AGENTS.md` の行を加える案を示し、承認を得てから手順 5 の後に Edit で書く。`CLAUDE.md` が無いときは、新しく作らず、伝えるだけにする。
 
 ## 手順
 
 - [ ] 1. 現状確認
+- [ ] 文書の選択(`document` が決まっていないときだけ。「AGENTS.md が届くかの確認」は `AGENTS.md` のとき毎回)
 - [ ] 2. 事実の収集(`scan`)
 - [ ] 3. ドラフトの起草
 - [ ] サブエージェントによる簡潔化
@@ -59,15 +88,16 @@ init が作るのは、`get config` の `docRoot` の `ARCHITECTURE.md` だけ�
 
 ## 1. 現状確認
 
-- `get config` で ARCHITECTURE の解決先パスと存在の有無を確認し、「起動したフォルダ」に従って docRoot を決める。
+- `get config` で管理する文書(`document`)と、そのパスと存在の有無を確認し、「起動したフォルダ」に従って docRoot を決める。
 - `architecture.outside` か、対象の `folderArchitectures[].outside` が true なら、未作成として扱わずに終える。その文書が外を指すシンボリックリンクかフォルダになっていることをユーザーへ伝える。
-- ARCHITECTURE があれば `get architecture` で既存セクションの見出しと本文を取得する。
+- `document` が `CLAUDE.md` か `AGENTS.md` で、`docRoot` に `ARCHITECTURE.md` があるときは、`/metatron:update` で内容を移すよう案内して終了する。`ARCHITECTURE.md` があるのに `CLAUDE.md` か `AGENTS.md` を名指しされたときも同じにする。
+- 管理する文書があれば `get architecture` で既存セクションの見出しと本文を取得する。文書を選んだ後は、選んだ文書を Read で読む。
 - 既存の内容は「既存の内容」としてウォークスルーに載せ、残りの単位を埋める。
-- 既存の内容を勝手に上書きしない。書き換えが要ると判断したときは、手順 4 で変更案を示し、その単位単独で承認を得る。
-- 対象の 8 単位(下記)がどれも埋まっているかは、見出しと本文の意味で判定する。すべて埋まっているときは初回生成ではない。`/metatron:update` を案内して終了する。
+- 既存の内容を勝手に上書きしない。`ARCHITECTURE.md` で書き換えが要ると判断したときと、ユーザーが書き換えを頼んだときは、手順 4 で変更案を示し、その単位単独で承認を得る。
+- 対象の単位(下記)がどれも埋まっているかは、見出しと本文の意味で判定する。すべて埋まっているときは初回生成ではない。「文書の選択」で文書を決めていたら `init-config --document <名前>` を実行して設定に残し、`/metatron:update` を案内して終了する。
 - 正本(`architecture.exists`)が無く、`get config` の `migrationCandidates` が空でないときは、候補の文書を正本へ移すか、新しく起こすかをユーザーに選ばせる。
   - 移すときは `/metatron:update` を案内して終了する。
-  - 新しく起こすときは手順 2 へ進む。候補の文書はそのまま残る。
+  - 新しく起こすときは「文書の選択」へ進む。候補の文書はそのまま残る。
 
 ## 2. 事実の収集
 
@@ -80,25 +110,26 @@ init が作るのは、`get config` の `docRoot` の `ARCHITECTURE.md` だけ�
 
 起草の前に、`architecture-format.md` の「文書の言語」に従って言語を決める。
 
-対象は次の 8 単位とする。
+対象は次の 8 単位とする。管理する文書が `CLAUDE.md` か `AGENTS.md` のときは、`## ドメインマップ` をユーザーが望んだときだけ対象にし、`metatron:checks` の定義も望まれたときだけ添える。
 
 | ドラフト単位 | ドラフトの主な材料 |
 | --- | --- |
-| ARCHITECTURE `## システム概要` | `documents` と `tree` と `dependencies`。散文 1 段落と、必要な場合は Mermaid 図 |
-| ARCHITECTURE `## 技術スタック` | `languages` / `dependencies`。言語・ランタイム・フレームワーク・データ層の技術だけを載せる |
-| ARCHITECTURE `## ディレクトリ構成` | `tree` / `fileCount` / `domainCandidates` |
-| ARCHITECTURE `## ドメインマップ` | `domainCandidates` |
-| ARCHITECTURE `## コマンド定義` | `commands` / `scripts`。定義の名前から読めない使い分け・前提・引数の付け方だけを載せる |
-| ARCHITECTURE `## テスト方針` | `../../docs/ARCHITECTURE.example.md` の記入例と既存の文書 |
-| ARCHITECTURE `## 禁止事項` | `../../docs/ARCHITECTURE.example.md` の記入例と既存の設定ファイル |
-| ARCHITECTURE `## 変更時の追随` | `../../docs/ARCHITECTURE.example.md` の記入例と既存の設定ファイル |
+| `## システム概要` | `documents` と `tree` と `dependencies`。散文 1 段落と、必要な場合は Mermaid 図 |
+| `## 技術スタック` | `languages` / `dependencies`。言語・ランタイム・フレームワーク・データ層の技術だけを載せる |
+| `## ディレクトリ構成` | `tree` / `fileCount` / `domainCandidates` |
+| `## ドメインマップ` | `domainCandidates` |
+| `## コマンド定義` | `commands` / `scripts`。定義の名前から読めない使い分け・前提・引数の付け方だけを載せる |
+| `## テスト方針` | `../../docs/ARCHITECTURE.example.md` の記入例と既存の文書 |
+| `## 禁止事項` | `../../docs/ARCHITECTURE.example.md` の記入例と既存の設定ファイル |
+| `## 変更時の追随` | `../../docs/ARCHITECTURE.example.md` の記入例と既存の設定ファイル |
 
 - `## 禁止事項`・`## 変更時の追随`・`## テスト方針` を `scan` の事実から起草しない。`../../docs/ARCHITECTURE.example.md` の該当セクションの記入例を型にして既定のドラフトを作り、指摘を受けて直す。
 - docRoot に旧 rules の `.claude/rules/metatron/` が残っているときは、その `protected-paths.md` の触らないパスを `## 禁止事項`、変更に慎重を要するパスを `## 変更時の追随`、`testing-policy.md` の本文を `## テスト方針` の材料にする。
 - 旧ファイルの移行と削除はこのスキルで行わず、手順 6 で `/metatron:update` を案内する。
-- `document-boundary.md` で CLAUDE.md に当たる内容は起草しない。材料の中に見つけたときは、CLAUDE.md へ移す案として手順 6 で示す。既に ARCHITECTURE に書かれている記述は、この案に入れない。CLAUDE.md は、手順 6 で頼まれて承認を得たとき以外は書き換えない。
+- `document-boundary.md` で作業の進め方に当たる内容は起草しない。
+- 管理する文書が `ARCHITECTURE.md` のとき、材料の中に作業の進め方を見つけたら、CLAUDE.md へ移す案として手順 6 で示す。既に ARCHITECTURE に書かれている記述は、この案に入れない。CLAUDE.md は、手順 6 で頼まれて承認を得たとき以外は書き換えない。
 - `## システム概要` に Mermaid 図を置くかどうかを含めてウォークスルーで問う。置く場合は解析結果から起草し、粒度も問う。
-- ARCHITECTURE の各セクションの起草は `../../references/architecture-format.md` の該当節の要件と、同じ文書の「小見出し」の規定を満たす形で行う。
+- 各セクションの起草は `../../references/architecture-format.md` の該当節の要件と、同じ文書の「小見出し」の規定を満たす形で行う。
 - 草案の項目が入れ子を含めて 7 を超えるときだけ記入例の分け方に倣い、小見出しはプロジェクトの対象で名付ける。
 - `../../references/writing-discipline.md` の「削れる内容」の 4 種類は起草しない。
 - 情報が足りずドラフトを書けない単位は推測で埋めない。その単位だけ質問形式に切り替える。
@@ -128,22 +159,23 @@ init が作るのは、`get config` の `docRoot` の `ARCHITECTURE.md` だけ�
 
 生成対象のすべての単位の承認か否認を得てから始める。すべての単位が否認されたときは、この手順を飛ばす。
 
-- 最初に `init-config` を実行する。`metatron.config.json` が無いときだけ `{ "version": 1 }` で作られる。codiel はこのファイルの有無で metatron の利用を判定する。
+- 最初に `init-config` を実行する。「文書の選択」で文書を決めたときは `--document <名前>` を付ける。codiel はこのファイルの有無で metatron の利用を判定する。
 - 返った `configCreated` を手順 6 の報告に使う。
-- `write_failed` で終わったときは `message` を示し、文書の書き込みへ進む。手順 6 で、設定ファイルが無いと codiel が metatron の利用を判定できないことと、後から `/metatron:update` で作れることを報告する。
+- `--document` を付けて失敗したときは、文書を書かずに `message` を示して終える。設定が無いまま書くと、別の文書が管理の対象になる。
+- `--document` を付けずに `write_failed` で終わったときは `message` を示し、文書の書き込みへ進む。手順 6 で、設定ファイルが無いと codiel が metatron の利用を判定できないことと、後から `/metatron:update` で作れることを報告する。
 - 続けて、承認された文面だけを `../../references/cli-usage.md` の「文書への書き込み」に従って書き、確かめる。
-- 新しく作る文書は `# ARCHITECTURE` で始め、セクションを `../../references/architecture-format.md` の順に並べる。既にある文書に加えるセクションは、同じ文書の「書式に無い内容」が定める位置に置く。
+- 新しく作る `ARCHITECTURE.md` は `# ARCHITECTURE` で、`CLAUDE.md` と `AGENTS.md` はプロジェクト名の `#` 見出しで始め、セクションを `../../references/architecture-format.md` の順に並べる。既にある文書に加えるセクションは、同じ文書の「書式に無い内容」が定める位置に置く。
 - 生成対象から外した単位と否認された単位は書かない。
 
 ## 6. 完了報告
 
 - CLAUDE.md へ移す案があれば、その文面を示す。CLAUDE.md への追記は、ユーザーに頼まれたときだけ、追記する位置を示して承認を得てから Edit で行う。
 - 書き込んだファイルのパスと、承認された単位の一覧を報告する。
-- `get architecture` の `lineCount` が `lineLimit` を超えていたら、行数と目安を報告する。
+- `document` が `ARCHITECTURE.md` で、`get architecture` の `lineCount` が `lineLimit` を超えていたら、行数と目安を報告する。
 - 未記入のまま残した単位があれば一覧で報告する。
-- 設定ファイルを作ったとき(手順 5 の `configCreated` か、「起動したフォルダ」での Write)は、そのパスと、ARCHITECTURE を書き込めたならコミットに含めることを報告する。
-- ARCHITECTURE の本文は次のセッションから hook が注入することを報告する。
-- 起動したフォルダを独立した docRoot にしたときは、親の docRoot で `/metatron:update` を実行し、`<フォルダ>/ARCHITECTURE.md` を名指しすると、親の `paths.architecture` に加えられることを報告する。
+- 設定ファイルを作ったとき(手順 5 の `configCreated` か、「起動したフォルダ」での Write)は、そのパスと、文書を書き込めたならコミットに含めることを報告する。
+- 本文が次のセッションからどう届くかを報告する。`ARCHITECTURE.md` は hook が注入し、`CLAUDE.md` と `AGENTS.md` はハーネスが読む。
+- 起動したフォルダを独立した docRoot にし、「起動したフォルダ」の登録を案内する条件に当たるときは、親の docRoot で `/metatron:update` を実行し、`<フォルダ>/ARCHITECTURE.md` を名指しすると、親の `paths.architecture` に加えられることを報告する。
 - 旧 rules の `.claude/rules/metatron/` が残っているときは、`/metatron:update` で移行することを案内する。
 - 「更新した(未コミット)。コミットするか」の確認を 1 行添える。
 - 呼び出し元のフローがコミットまでを担っているとき(ハーネスの run の一部として起動されたとき)は、この確認を添えない。

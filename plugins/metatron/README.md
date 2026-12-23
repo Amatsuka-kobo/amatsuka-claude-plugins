@@ -1,6 +1,6 @@
 # Metatron 📜
 
-プロジェクトの技術的前提(ルートの `ARCHITECTURE.md`)を管理するプラグインです。文書の本文は SessionStart と SubagentStart の hook が毎セッション注入し、サブエージェントにも届きます。`CLAUDE.md` に metatron 用の行は要りません。
+プロジェクトの技術的前提を管理するプラグインです。書く文書は、ルートの `ARCHITECTURE.md`・`CLAUDE.md`・`AGENTS.md` から選べます。既定は `ARCHITECTURE.md` で、本文は SessionStart と SubagentStart の hook が毎セッション注入し、サブエージェントにも届きます。`CLAUDE.md` に metatron 用の行は要りません。
 
 名前は天の書記天使 Metatron に由来します。神の記録を司り、人の行いを書き留める役です。プロジェクトの前提を書き留め続けるという、このプラグインの役割そのものを表しています。
 
@@ -9,6 +9,31 @@
 - **記録**: 文書はスキルの手順の中で、承認を得た差分だけを通常の編集ツールで書きます。書いた後に、書式の誤りを CLI で確かめます。
 - **更新**: `/metatron:init` と `/metatron:update` が、コードベース解析から起こしたドラフトをセクション単位で確認しながら文書を育てます。
 - **読み込みと案内**: SessionStart hook が、CLI の起動コマンドと更新時のスキルの起動の案内に続けて、ARCHITECTURE の本文を注入します。SubagentStart hook はサブエージェントに本文を注入します。
+
+## 管理する文書の選び方
+
+`/metatron:init` が、どの文書に書くかを尋ねます。後から替えるときは `/metatron:update` で「CLAUDE.md に切り替えて」のように頼みます。設定は `metatron.config.json` の `document` に入ります。
+
+| 文書 | 向くプロジェクト | 本文の届け方 | 編集 |
+| --- | --- | --- | --- |
+| `ARCHITECTURE.md`(既定) | チームで決まりを共有し、metatron を全員が入れる | hook が注入する | スキルの手順で更新する |
+| `CLAUDE.md` | 誰でも編集できる公開の OSS で、Claude Code の利用者が多い | ハーネスが読む | 自由に編集する |
+| `AGENTS.md` | 同じ公開の OSS で、複数のハーネスの利用者がいる | ハーネスが読む | 自由に編集する |
+
+`CLAUDE.md` か `AGENTS.md` を選ぶと、metatron は本文を注入せず、普段の編集をスキルへ誘導しません。`/metatron:update` は、頼まれたときに実装との乖離を直すために使います。
+
+本文が届く範囲は、ハーネスと文書の組み合わせで変わります。
+
+| ハーネス | `ARCHITECTURE.md` | `CLAUDE.md` | `AGENTS.md` |
+| --- | --- | --- | --- |
+| Claude Code | metatron を入れた人に届く | 届く。組み込みの Explore と Plan には届かない | `CLAUDE.md` が無いか、`CLAUDE.md` が `@AGENTS.md` で取り込むときに届く。組み込みの Explore と Plan には届かない |
+| Codex CLI | metatron を入れた人に届く | 既定では届かない | 届く |
+| Grok Build | metatron を入れた人に届く | 届く | 届く |
+
+- Claude Code は、`.claude/CLAUDE.md` か `CLAUDE.local.md` があるときと、上のディレクトリにこれらのファイルがあるときも、`AGENTS.md` を読みません。個人用の `~/.claude/CLAUDE.md` は数えません。取り込みの無い `AGENTS.md` を読むのは 2.1.277 以降です。
+- `CLAUDE.md` と `AGENTS.md` には、ドメインマップと検査の定義を既定では書きません。ドメインマップが無いと、Codiel は新しい run のたびに、担当範囲を持たない実行でよいかを尋ねます。必要なら init か update で頼んでください。
+- `document` は、metatron 0.9.0 と Codiel 1.5.3 から使えます。古い metatron は `document` を無視して `ARCHITECTURE.md` を探し、古い Codiel はドメインマップが無いものとして扱います。チームで使うときは、両方を更新してください。
+- `CLAUDE.md` か `AGENTS.md` から `ARCHITECTURE.md` へ戻す手順はありません。
 
 ## 動作要件
 
@@ -27,25 +52,27 @@ Claude Code 本体は実行環境を同梱しないため、未導入の場合�
 
 ### `/metatron:init`
 
-対象プロジェクトの ARCHITECTURE をルートの `ARCHITECTURE.md` に初回生成します。文書を書く前に、`metatron.config.json` が無ければ作ります。まず CLI の `scan` がコードベースの事実(パッケージマネージャ・依存・スクリプト・ディレクトリ構造など)を集め、その事実からセクションごとのドラフトを起草します。ドラフトは「こう読み取ったが合っているか」という形で小見出しごとに示し、書き込みの承認を得ます。承認は小見出しごとに 1 回です。書いた後に、承認した文面のほかに変わった行が無いことと、書式の誤りが無いことを確かめます。否認された小見出しは、外すか直してから書き込みます。コーディング規約・ブランチ運用・完了条件は ARCHITECTURE で扱わず、`CLAUDE.md` に書きます。init はこれらを起草しません。
+対象プロジェクトの技術的前提を、選んだ文書に初めて書きます。`CLAUDE.md` か `AGENTS.md` が既にあるときは、足りないセクションだけを加え、既存の内容は変えません。文書を書く前に、`metatron.config.json` が無ければ作ります。まず CLI の `scan` がコードベースの事実(パッケージマネージャ・依存・スクリプト・ディレクトリ構造など)を集め、その事実からセクションごとのドラフトを起草します。ドラフトは「こう読み取ったが合っているか」という形で小見出しごとに示し、書き込みの承認を得ます。承認は小見出しごとに 1 回です。書いた後に、承認した文面のほかに変わった行が無いことと、書式の誤りが無いことを確かめます。否認された小見出しは、外すか直してから書き込みます。コーディング規約・ブランチ運用・完了条件は、init では起草しません。`ARCHITECTURE.md` を選んだプロジェクトでは `CLAUDE.md` に書きます。
 
-フォルダの文書を作るときは、そのフォルダで Claude Code を起動して実行します。起動したフォルダに `metatron.config.json` が無ければ、init はそのフォルダを独立した docRoot にするかを尋ねます。独立させると、設定ファイルを置いてそのフォルダの `ARCHITECTURE.md` を作ります。そのフォルダで起動したセッションには、親の文書は注入されません。親の `paths.architecture` への登録は、親で `/metatron:update` を実行し、`<フォルダ>/ARCHITECTURE.md` を名指しして頼みます。
+フォルダの文書を作るときは、そのフォルダで Claude Code を起動して実行します。起動したフォルダに `metatron.config.json` が無ければ、init はそのフォルダを独立した docRoot にするかを尋ねます。独立させると、設定ファイルを置いて、選んだ文書をそのフォルダに作ります。そのフォルダで起動したセッションには、親の文書は注入されません。親もフォルダも `ARCHITECTURE.md` を選んでいるときは、親の `paths.architecture` に登録できます。登録は、親で `/metatron:update` を実行し、`<フォルダ>/ARCHITECTURE.md` を名指しして頼みます。
 
 ### `/metatron:update`
 
-現在のコードベースと ARCHITECTURE の乖離を検出し、更新します。`paths.architecture` にフォルダの文書があるときは、ルートとフォルダの文書のどれを直すかを選ばせ、選んだ文書のフォルダを基準に検出します。CLI が決定的に検出するのは、ドメインマップの穴と死んだ glob です。無いセクションは、AI が見出しと本文を読んで判定し、加えるかを尋ねます。書かれたパスがどこを基準にした相対パスかは決められないため、ディレクトリの消失は CLI が断定しません。ルートから実在を確かめられなかったパスを並べて返し、AI がどこを指すかを読んで確かめます。技術スタックとコマンド定義は、要約として書くセクションです。CLI はこの 2 つを照合せず、定義のありか(マニフェスト・タスクランナー・コンテナ定義のパス)だけを返します。書かれた技術やコマンドが今も残っているかは、AI がそれらのファイルを読んで確かめます。候補を一覧提示し、選ばれた分だけ、草案を小見出しごとに示して承認を得てから書き込みます。書いた後の確認は `/metatron:init` と同じです。
+現在のコードベースと管理する文書の乖離を検出し、更新します。`paths.architecture` にフォルダの文書があるときは、ルートとフォルダの文書のどれを直すかを選ばせ、選んだ文書のフォルダを基準に検出します。CLI が決定的に検出するのは、ドメインマップの穴と死んだ glob です。無いセクションは、AI が見出しと本文を読んで判定し、加えるかを尋ねます。書かれたパスがどこを基準にした相対パスかは決められないため、ディレクトリの消失は CLI が断定しません。ルートから実在を確かめられなかったパスを並べて返し、AI がどこを指すかを読んで確かめます。技術スタックとコマンド定義は、要約として書くセクションです。CLI はこの 2 つを照合せず、定義のありか(マニフェスト・タスクランナー・コンテナ定義のパス)だけを返します。書かれた技術やコマンドが今も残っているかは、AI がそれらのファイルを読んで確かめます。候補を一覧提示し、選ばれた分だけ、草案を小見出しごとに示して承認を得てから書き込みます。書いた後の確認は `/metatron:init` と同じです。
+
+`ARCHITECTURE.md` から `CLAUDE.md` か `AGENTS.md` への切り替えも、このコマンドで行います。全文を移し先に加え、設定を書き換え、欠けた内容が無いことを確かめてから `ARCHITECTURE.md` を消します。`paths.architecture` に挙げたフォルダの文書は、1 つずつ移すか残すかを選びます。
 
 旧バージョンの rules(`.claude/rules/metatron/`)が残っているプロジェクトでは、1 件の「旧 rules の移行」として移します。保護パスとテスト方針は ARCHITECTURE へ、規約は `CLAUDE.md` へ移し、旧ファイルを消します。どの手順も承認を得てから行います。
 
 ### `/metatron:audit`
 
-既存の ARCHITECTURE を、書式と執筆規律の現行の規定に照らして監査します。metatron の更新で書式や規律が変わったときに、既存の文書を追随させるためのコマンドです。合わない箇所を当たった規定と一緒に一覧提示し、選ばれた分だけ書き直します。規定に合わせる候補は書き方だけを直し、書かれた事実は変えません。削れる内容(下記)の候補は、根拠を示したうえで消すか書き直します。
+管理する文書を、書式と執筆規律の現行の規定に照らして監査します。metatron の更新で書式や規律が変わったときに、既存の文書を追随させるためのコマンドです。合わない箇所を当たった規定と一緒に一覧提示し、選ばれた分だけ書き直します。規定に合わせる候補は書き方だけを直し、書かれた事実は変えません。削れる内容(下記)の候補は、根拠を示したうえで消すか書き直します。
 
 `/metatron:audit` と `/metatron:update` は、ARCHITECTURE から削れる内容も洗い出します。対象は、同じ決まりの重複(ARCHITECTURE の中と、プロジェクトの `CLAUDE.md` との間)、設定ファイルの写し、ドメインマップの glob の言い換え、古くなった記述の 4 種類です。消す案を選ばれた分だけ、承認を得てから消します。`CLAUDE.md` と重複するときは ARCHITECTURE から消し、`CLAUDE.md` の行は消しません。
 
 3 つのコマンドは、起草した草案を示す前にサブエージェントで簡潔にします。サブエージェントは文面を書き直さず、削る行と縮める行を当たった基準と一緒に一覧で返します。目標は、対象の行(コードフェンスの中・空行・見出し・表の区切りを除く)の 3 割を削ることです。採るかどうかは AI が 1 件ずつ決め、更新しないと選ばれた行は削りません。
 
-ARCHITECTURE は毎セッション読み込まれるため、行数の目安を 200 行にしています。`get architecture` は行数(`lineCount`)と目安(`lineLimit`)を返し、超えたときは警告を出します。
+`ARCHITECTURE.md` は毎セッション注入されるため、行数の目安を 200 行にしています。`get architecture` は行数(`lineCount`)と目安(`lineLimit`)を返し、超えたときは警告を出します。
 
 ## 指示の置き場の判定
 
@@ -53,7 +80,7 @@ ARCHITECTURE は毎セッション読み込まれるため、行数の目安を 
 
 - 置き場は CLAUDE.md・`paths` 付きの rules・スキル・memory・ユーザー単位の `~/.claude/CLAUDE.md`・ARCHITECTURE と、書かない、の中から決めます。チーム全員が使う参照先は CLAUDE.md、期限のように古くなる事実は memory に置きます。判定表は `references/instruction-placement.md` にあります。
 - 例外なく守らせる決まりには、hook・permissions の deny・検査による強制の案も添えます。
-- 案はユーザーの承認を得てから進めます。ARCHITECTURE に当たる内容だけを `/metatron:update` の手順で書き込み、それ以外の書き込みはセッションに任せます。
+- 案はユーザーの承認を得てから進めます。`ARCHITECTURE.md` を選んだプロジェクトでは、ARCHITECTURE に当たる内容だけを `/metatron:update` の手順で書き込み、それ以外の書き込みはセッションに任せます。
 - 承認された置き場が memory 以外の内容は、memory に重ねて保存しません。既に memory にあれば、消す案を示します。置き場を名指しした依頼は、その置き場に従います。
 
 ## ARCHITECTURE のセクション構成
@@ -96,7 +123,7 @@ metatron-run metatron.mjs <サブコマンド> [オプション]
 | `get domains` | 読 | ドメインマップの構造化取得(パースの成否と理由も返す) |
 | `scan` | 読 | コードベース解析の事実を返す(書き込みなし) |
 | `diff-architecture` | 読 | 現行 ARCHITECTURE との乖離候補と、技術スタック・コマンドの定義のありかを返す。見出しの文言と、無いセクションは調べない |
-| `init-config` | 書 | `metatron.config.json` が無ければ `{ "version": 1 }` で作る |
+| `init-config [--document <名前>]` | 書 | `metatron.config.json` が無ければ作る。`--document` で管理する文書を設定する |
 | `move-architecture --from <path>` | 書 | 移動を促す警告の候補(`get config` の `migrationCandidates`)を正本の `ARCHITECTURE.md` へ移し、`paths.architecture` に挙げていればそこから外す |
 | `check` | 検査 | `## 禁止事項` の `metatron:checks` の定義を LLM なしで実行し、違反を返す。違反があれば exit 1 |
 
@@ -166,13 +193,16 @@ CLI の出力は常に JSON です。読み取り系は「読めなかった」�
 ```json
 {
   "version": 1,
+  "document": "ARCHITECTURE.md",
   "paths": {
     "architecture": ["packages/app/ARCHITECTURE.md"]
   }
 }
 ```
 
-ARCHITECTURE の正本は、設定によらず常にルートの `ARCHITECTURE.md` です。`paths.architecture` には、ルートとは別にフォルダごとに置く `ARCHITECTURE.md` を、パスの文字列か配列で挙げます。ファイル名が `ARCHITECTURE.md` でないものは無視します。本文は、そのフォルダのファイルを扱うときに注入します(下の「フォルダごとの文書」)。フォルダの文書は、そのフォルダで起動した `/metatron:init` で作り、親の `/metatron:update` で直します。update は、ルートとフォルダの文書のどちらを直すかを選び、CLI に `--architecture <パス>` を渡します。旧バージョンの `paths.rulesDir`・`paths.gotchas`・`injection.enabled`・`injection.maxChars` は無視されます。
+`document` には、管理する文書を `ARCHITECTURE.md`・`CLAUDE.md`・`AGENTS.md` から選んで書きます。省くと `ARCHITECTURE.md` になり、ほかの値は警告を出して `ARCHITECTURE.md` として扱います。`CLAUDE.md` か `AGENTS.md` のときは `paths.architecture` を無視します。
+
+`paths.architecture` には、ルートとは別にフォルダごとに置く `ARCHITECTURE.md` を、パスの文字列か配列で挙げます。ファイル名が `ARCHITECTURE.md` でないものは無視します。本文は、そのフォルダのファイルを扱うときに注入します(下の「フォルダごとの文書」)。フォルダの文書は、そのフォルダで起動した `/metatron:init` で作り、親の `/metatron:update` で直します。update は、ルートとフォルダの文書のどちらを直すかを選び、CLI に `--architecture <パス>` を渡します。旧バージョンの `paths.rulesDir`・`paths.gotchas`・`injection.enabled`・`injection.maxChars` は無視されます。
 
 `injection.excludeAgentTypes` に `agent_type` を挙げると、そのサブエージェントには本文を注入しません(例: `["chat-history:chat-recorder"]`)。毎ターン起動される記録用のエージェントのように、技術的前提が要らないものを外すのに使います。
 
@@ -261,7 +291,7 @@ Claude Code のほか、Codex CLI と Grok Build に対応しています。Anti
 
 | 働き | Claude Code | Codex CLI 0.174.0 | Grok Build 1.0.106 |
 | --- | --- | --- | --- |
-| セッションの最初に案内と ARCHITECTURE の本文を注入する | 届く | 届く | 最初のツールの呼び出しの後に届く |
+| セッションの最初に案内と `ARCHITECTURE.md` の本文を注入する | 届く | 届く | 最初のツールの呼び出しの後に届く |
 | サブエージェントに本文を注入する | 届く | 届く | サブエージェントの最初のツールの呼び出しの後に届く |
 | フォルダのファイルを扱う前に、そのフォルダの文書を注入する | 届く | 届く | 届く |
 

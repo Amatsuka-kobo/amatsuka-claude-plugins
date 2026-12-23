@@ -1,6 +1,6 @@
 {
   "name": "metatron",
-  "description": "プロジェクトの技術的前提(ARCHITECTURE)を記録・更新し、hook で毎セッション注入する",
+  "description": "プロジェクトの技術的前提を、ARCHITECTURE.md・CLAUDE.md・AGENTS.md から選んだ文書に記録・更新する。ARCHITECTURE.md を選ぶと hook で毎セッション AI に読ませる",
   "version": "0.9.0-dev",
   "hooks": "./hooks/grok-hooks.json"
 }

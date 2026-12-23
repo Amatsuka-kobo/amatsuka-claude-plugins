@@ -1,4 +1,6 @@
-# ARCHITECTURE の書式
+# 管理する文書の書式
+
+この文書の規定は、管理する文書(`get config` の `document` が示す文書)と、`paths.architecture` に挙げたフォルダの文書に当てる。「ARCHITECTURE」は、書き分けていない限り、そのどれも指す。
 
 ## セクション構成
 
@@ -20,6 +22,7 @@ metatron が書くセクションは、次の 8 つの役割とその順序に�
 - 自分が起草する内容は 8 つの役割のどれかの本文に入れ、ほかの見出しを自分から作らない。
 - 同じ見出しを 2 つ作らない。2 つあるファイルでは、CLI と hook は最初のものを採る。
 - 新しく `ARCHITECTURE.md` を作るときは `# ARCHITECTURE` のタイトルで始め、冒頭の概要は `## システム概要` に書く。
+- `document` が `CLAUDE.md` か `AGENTS.md` のときは、`## ドメインマップ` と `metatron:checks` の定義を、ユーザーが望んだときだけ書く。どちらも機械が読むためのもので、AI が毎回読む文書を長くする。
 - 書いた後に、閉じていないコードフェンスと、読めない `metatron:domains`・`metatron:checks` のブロックが無いことを確かめる。確かめ方は `cli-usage.md` の「文書への書き込み」に従う。
 - ARCHITECTURE と CLAUDE.md のどちらに書くかは `document-boundary.md` に従う。
 - 同じ決まりを 2 つのセクションに書かない。どのセクションに書くかは、各セクションの規定に従う。

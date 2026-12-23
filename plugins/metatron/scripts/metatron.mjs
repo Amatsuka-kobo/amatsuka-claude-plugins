@@ -827,6 +827,11 @@ import path3 from "node:path";
 var CONFIG_FILENAME = "metatron.config.json";
 var SUPPORTED_VERSION = 1;
 var ARCHITECTURE_PATH = "ARCHITECTURE.md";
+var DOCUMENT_NAMES = [
+  ARCHITECTURE_PATH,
+  "CLAUDE.md",
+  "AGENTS.md"
+];
 var LEGACY_ARCHITECTURE_PATH = "docs/ARCHITECTURE.md";
 function isPlainObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -927,6 +932,17 @@ function resolveConfiguredPath(docRoot, raw, label, warnings) {
   }
   return absolute;
 }
+function isDocumentName(value) {
+  return DOCUMENT_NAMES.includes(value);
+}
+function resolveDocument(raw, warnings) {
+  if (raw === undefined)
+    return ARCHITECTURE_PATH;
+  if (isDocumentName(raw))
+    return raw;
+  warnings.push(`document の値(${JSON.stringify(raw)})は ${DOCUMENT_NAMES.join("・")} のどれでもないため、${ARCHITECTURE_PATH} を使います。`);
+  return ARCHITECTURE_PATH;
+}
 function resolveFolderArchitectures(docRoot, raw, warnings) {
   if (raw === undefined)
     return [];
@@ -957,7 +973,10 @@ function renamedFolders(docRoot, raw) {
     const absolute = resolveConfiguredPath(docRoot, item, "", []);
     if (absolute === null)
       continue;
-    if (path3.basename(absolute) === ARCHITECTURE_PATH)
+    const name = path3.basename(absolute);
+    if (name === ARCHITECTURE_PATH)
+      continue;
+    if (["claude.md", "agents.md", "claude.local.md"].includes(name.toLowerCase()))
       continue;
     if (!result.includes(absolute))
       result.push(absolute);
@@ -1013,15 +1032,15 @@ function resolveExcludeAgentTypes(source, warnings) {
   }
   return [...new Set(raw.map((v) => v.trim()))];
 }
-function buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes = [], renamed = []) {
-  const root = path3.resolve(docRoot, ARCHITECTURE_PATH);
-  const migrationCandidates = migrationWarning(docRoot, folders, warnings, renamed);
+function buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes = [], renamed = [], document = ARCHITECTURE_PATH) {
+  const migrationCandidates = document === ARCHITECTURE_PATH ? migrationWarning(docRoot, folders, warnings, renamed) : [];
   return {
     docRoot,
     configPath,
     configExists,
-    architecturePath: root,
-    architectureRelative: ARCHITECTURE_PATH,
+    document,
+    architecturePath: path3.resolve(docRoot, document),
+    architectureRelative: document,
     folderArchitecturePaths: folders,
     migrationCandidates,
     excludeAgentTypes,
@@ -1087,9 +1106,17 @@ function loadConfigInner(startDir) {
   if (pathsRaw !== undefined && paths === undefined) {
     warnings.push("paths がオブジェクトでないため、文書パスに既定値を使用します。");
   }
-  const folders = resolveFolderArchitectures(docRoot, paths?.architecture, warnings);
+  const document = resolveDocument(source?.document, warnings);
+  let foldersRaw = paths?.architecture;
+  if (document !== ARCHITECTURE_PATH) {
+    const empty = foldersRaw === undefined || foldersRaw === "" || Array.isArray(foldersRaw) && foldersRaw.length === 0;
+    if (!empty)
+      warnings.push(`document が ${document} のため、paths.architecture を無視します。`);
+    foldersRaw = undefined;
+  }
+  const folders = resolveFolderArchitectures(docRoot, foldersRaw, warnings);
   const excludeAgentTypes = resolveExcludeAgentTypes(source, warnings);
-  return buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes, renamedFolders(docRoot, paths?.architecture));
+  return buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes, renamedFolders(docRoot, foldersRaw), document);
 }
 function loadConfig(startDir) {
   try {
@@ -1823,7 +1850,7 @@ function scanDocuments(root, boundary, limits, truncation, ignored, warnings) {
     if (!dirent.isFile() || ignored.has(dirent.name))
       continue;
     const lower = dirent.name.toLowerCase();
-    if (lower === "readme.md" || lower === "claude.md")
+    if (["readme.md", "claude.md", "agents.md"].includes(lower))
       targets.push(dirent.name);
   }
   const docsDir = path4.join(root, "docs");
@@ -2380,9 +2407,10 @@ function resolveTarget(config, flags) {
       }
     };
   }
+  const hint = config.document === ARCHITECTURE_PATH ? "(フォルダの文書は metatron.config.json の paths.architecture に挙げる)" : `(document が ${config.document} のときは、フォルダの文書を対象にできません)`;
   return {
     ok: false,
-    message: `${raw} は metatron の対象の文書ではありません。受け付ける文書: ${accepted}(フォルダの文書は metatron.config.json の paths.architecture に挙げる)`
+    message: `${raw} は metatron の対象の文書ではありません。受け付ける文書: ${accepted}${hint}`
   };
 }
 
@@ -2601,26 +2629,63 @@ function writeFileAtomic(target, data) {
 // src/cli/config-file.ts
 function runInitConfig(ctx) {
   const command = "init-config";
-  const config = loadConfig(ctx.cwd);
-  noteWarnings(config.warnings);
-  let configCreated;
-  try {
-    configCreated = createConfigIfMissing(config.configPath);
-  } catch (error) {
-    emitWriteFailure(command, "write_failed", messageOf(error), {
-      written: false
-    });
+  const document = stringFlag(ctx.flags, "document");
+  if (document !== undefined && !isDocumentName(document)) {
+    emitWriteFailure(command, "invalid_option", `--document には ${DOCUMENT_NAMES.join("・")} のどれかを渡してください(受領: ${JSON.stringify(document)})。`, { written: false }, EXIT_USAGE);
     return;
   }
+  const { configPath, docRoot, warnings } = loadConfig(ctx.cwd);
+  let configCreated;
+  let configUpdated = false;
+  try {
+    configCreated = createConfigIfMissing(configPath, document);
+    if (!configCreated && document !== undefined)
+      configUpdated = writeDocument(configPath, docRoot, document);
+  } catch (error) {
+    noteWarnings(warnings);
+    emitWriteFailure(command, error instanceof InvalidConfigError ? "invalid_config" : "write_failed", messageOf(error), { written: false });
+    return;
+  }
+  const after = loadConfig(ctx.cwd);
+  noteWarnings(after.warnings);
   emitResult(command, {
     ok: true,
-    written: configCreated,
-    configPath: config.configPath,
+    written: configCreated || configUpdated,
+    configPath,
     configCreated,
-    warnings: config.warnings
+    document: after.document,
+    warnings: after.warnings
   });
 }
-function createConfigIfMissing(configPath) {
+
+class InvalidConfigError extends Error {
+}
+function writeDocument(configPath, docRoot, document) {
+  let raw;
+  let parsed;
+  try {
+    raw = readConfigText(configPath, docRoot);
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new InvalidConfigError(`${configPath} を JSON として読めないか、実体がそのフォルダの中の通常のファイルでないため、書き換えません。中身を直してからやり直してください。`);
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
+    throw new InvalidConfigError(`${configPath} のトップレベルがオブジェクトでないため、書き換えません。中身を直してからやり直してください。`);
+  const source = parsed;
+  if (source.version !== undefined && source.version !== SUPPORTED_VERSION)
+    throw new InvalidConfigError(`${configPath} の version(${JSON.stringify(source.version)})が未知のため、書き換えません。metatron を更新するか、version を ${SUPPORTED_VERSION} に直してからやり直してください。`);
+  if (source.document === document)
+    return false;
+  source.document = document;
+  const text = `${JSON.stringify(source, null, indentOf(raw))}
+`;
+  writeFileAtomic(configPath, raw.includes(`\r
+`) ? text.replaceAll(`
+`, `\r
+`) : text);
+  return true;
+}
+function createConfigIfMissing(configPath, document) {
   let fd;
   try {
     fd = fs7.openSync(configPath, "wx");
@@ -2632,9 +2697,8 @@ function createConfigIfMissing(configPath) {
     throw new Error(`${configPath} に読めないもの(切れた symlink など)があるため、設定ファイルを作れません。`);
   }
   try {
-    fs7.writeFileSync(fd, `{
-  "version": 1
-}
+    const body = { version: SUPPORTED_VERSION, document };
+    fs7.writeFileSync(fd, `${JSON.stringify(body, null, 2)}
 `);
   } catch (error) {
     try {
@@ -2727,6 +2791,12 @@ function runMoveArchitecture(ctx) {
     emitWriteFailure(command, "source_outside_root", `${fromRelative} の実体がリポジトリの中の通常のファイルではありません。中身を確かめてから手で ${config.architectureRelative} へ移してください。`, { written: false });
     return;
   }
+  const linked = ["CLAUDE.md", "AGENTS.md"].find((name) => realFileInside(path7.join(config.docRoot, name), config.docRoot) === real);
+  if (linked !== undefined) {
+    noteWarnings(config.warnings);
+    emitWriteFailure(command, "source_linked", `${linked} が ${fromRelative} へのリンクのため、移すと ${linked} を読めなくなります。${linked} を通常のファイルに置き換えてからやり直してください。`, { written: false });
+    return;
+  }
   let nextConfig = null;
   try {
     if (fs7.existsSync(config.configPath)) {
@@ -2808,7 +2878,7 @@ var USAGE_LINES = [
   "  diff-architecture [--architecture <path>]",
   "",
   "書き込み(拒否・失敗は非 0):",
-  "  init-config",
+  "  init-config [--document <名前>]",
   "  move-architecture --from <path>",
   "",
   "検査(違反 1、定義や走査の問題 2、内部エラー 3):",
@@ -2855,6 +2925,7 @@ function runGetConfig(ctx) {
     docRoot: config.docRoot,
     configPath: config.configPath,
     configExists: config.configExists,
+    document: config.document,
     architecture: {
       path: config.architecturePath,
       relative: config.architectureRelative,
@@ -2902,7 +2973,7 @@ function runGetArchitecture(ctx) {
   }
   if (!file.exists) {
     const movable = config.migrationCandidates.filter((p) => path9.extname(p).toLowerCase() === ".md");
-    const next = target.path !== config.architecturePath ? "" : movable.length > 0 ? `${movable.join("、")} を /metatron:update で移します。` : "/metatron:init で作成します。";
+    const next = target.path !== config.architecturePath ? "" : movable.length > 0 ? `${movable.join("、")} を /metatron:update で移します。` : config.document !== ARCHITECTURE_PATH && realFileInside(path9.join(config.docRoot, ARCHITECTURE_PATH), config.docRoot) !== null ? `残っている ${ARCHITECTURE_PATH} を /metatron:update で移します。` : "/metatron:init で作成します。";
     emitReadFailure(command, "not_created", file.warnings.length > 0 ? `${target.path} を読めません。権限などを確かめてください。` : `${target.path} は未作成です。${next}`, {
       path: target.path,
       exists: false,
@@ -2937,7 +3008,7 @@ function runGetArchitecture(ctx) {
     return;
   }
   const lineCount = countArchitectureLines(file.text);
-  const lineWarning = lineLimitWarning(lineCount);
+  const lineWarning = config.document === ARCHITECTURE_PATH ? lineLimitWarning(lineCount) : null;
   if (lineWarning !== null) {
     warnings.push(lineWarning);
     noteWarnings([lineWarning]);

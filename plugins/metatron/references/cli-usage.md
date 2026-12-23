@@ -10,21 +10,21 @@ metatron-run metatron.mjs <subcommand> [options]
 
 | サブコマンド | 種別 | 返すもの |
 | --- | --- | --- |
-| `get config` | 読 | `docRoot`・文書の絶対パス・既定値を適用した理由・正本へ移す候補(`migrationCandidates`)・挙げたフォルダの文書と存在の有無(`folderArchitectures`)・CLI の絶対パス(`cli.path`)と起動コマンド(`cli.command`) |
-| `get architecture [--section <見出し>]` | 読 | 全文と見出し一覧と行数(`lineCount`・`lineLimit`)、または指定セクションの本文。全文の行数が `lineLimit` を超えると `warnings` に 1 行が加わる |
+| `get config` | 読 | `docRoot`・管理する文書の名前(`document`)と絶対パス(`architecture`)・既定値を適用した理由・正本へ移す候補(`migrationCandidates`)・挙げたフォルダの文書と存在の有無(`folderArchitectures`)・CLI の絶対パス(`cli.path`)と起動コマンド(`cli.command`) |
+| `get architecture [--section <見出し>]` | 読 | 全文と見出し一覧と行数(`lineCount`・`lineLimit`)、または指定セクションの本文。`document` が `ARCHITECTURE.md` のとき、全文の行数が `lineLimit` を超えると `warnings` に 1 行が加わる |
 | `get domains` | 読 | `metatron:domains` を構造化したもの。読めないときは理由 |
 | `scan` | 読 | コードベース解析の事実 |
-| `diff-architecture` | 読 | `scan` と現行 ARCHITECTURE の乖離候補(`findings`)と、技術スタックとコマンドの定義が置かれうるファイルの一覧(`sources`)。見出しが書式のどの役割に当たるかと、無いセクションは判定しない |
-| `init-config` | 書 | `metatron.config.json` が無ければ `{ "version": 1 }` で作る。作ったか(`configCreated`)を返す |
+| `diff-architecture` | 読 | `scan` と管理する文書の乖離候補(`findings`)と、技術スタックとコマンドの定義が置かれうるファイルの一覧(`sources`)。見出しが書式のどの役割に当たるかと、無いセクションは判定しない |
+| `init-config [--document <名前>]` | 書 | `metatron.config.json` が無ければ作り、`--document` があれば管理する文書を設定する。作ったか(`configCreated`)、書いたか(`written`)、管理する文書(`document`)を返す |
 | `move-architecture --from <path>` | 書 | 承認後に移す候補の文書を正本の `ARCHITECTURE.md` へ移す。`paths.architecture` に挙げていた文書なら、そこから外したか(`configUpdated`)も返す |
-| `check` | 検査 | ARCHITECTURE の `metatron:checks` の定義を実行し、違反(`violations`)を返す。終了コードで結果を返す |
+| `check` | 検査 | 管理する文書の `metatron:checks` の定義を実行し、違反(`violations`)を返す。終了コードで結果を返す |
 
 ## 対象の文書
 
 `get architecture`・`get domains`・`scan`・`diff-architecture`・`check` は、`--architecture <path>` で対象の文書を選ぶ。
 
-- `<path>` には docRoot からの相対パスを渡す。受け付けるのは、ルートの `ARCHITECTURE.md` と、`get config` の `folderArchitectures` に載った文書だけである。
-- 省くとルートの `ARCHITECTURE.md` を対象にする。
+- `<path>` には docRoot からの相対パスを渡す。受け付けるのは、管理する文書(`get config` の `architecture.relative`)と、`get config` の `folderArchitectures` に載った文書だけである。
+- 省くと管理する文書を対象にする。
 - 受け付けない文書は `unknown_architecture` で拒否される。読み取り系は exit 0、`check` は exit 2 で終わる。
 - 文書かそのフォルダの実体が docRoot の中に無いとき、または文書が通常のファイルでないときは、`outside_root` で拒否され、本文は返らない。読み取り系は exit 0、`check` は exit 2 で終わる。
 - `outside_root` で拒否された文書は、Read などで直接読まず、外を指すシンボリックリンクかフォルダになっていることをユーザーへ伝える。
@@ -45,9 +45,12 @@ metatron-run metatron.mjs <subcommand> [options]
 
 ### init-config
 
-オプションを取らない。
+`--document` に管理する文書の名前(`ARCHITECTURE.md`・`CLAUDE.md`・`AGENTS.md`)を渡す。省いてもよい。
 
-- `metatron.config.json` が無いときだけ `{ "version": 1 }` で作る。既存の設定は上書きしない。
+- `metatron.config.json` が無いときは `{ "version": 1 }` で作り、`--document` の値があれば加える。
+- 設定があるときは、`--document` の値だけを書き、ほかのキー・字下げ・改行コードを保つ。1 行に書いた配列やオブジェクトは、複数行に整形される。`--document` を省くか、既に同じ値なら書き換えない。
+- 3 つの名前のほかの値は `invalid_option` で拒否される。
+- `--document` を付けたとき、設定が JSON として読めない、トップレベルがオブジェクトでない、`version` が未知、実体が docRoot の中の通常のファイルでないときは `invalid_config` で拒否される。設定を直してからやり直す。
 - codiel はこのファイルの有無で metatron の利用を判定する。
 
 ### move-architecture
@@ -56,6 +59,7 @@ metatron-run metatron.mjs <subcommand> [options]
 
 - 移せるのは `get config` の `migrationCandidates` に載った文書だけである。それ以外は `not_a_candidate` で拒否される。
 - 候補でも、移す元の拡張子が `.md` でないときは `not_markdown` で拒否される。
+- `docRoot` の `CLAUDE.md` か `AGENTS.md` が移す元へのリンクのときは `source_linked` で拒否される。リンクを通常のファイルに置き換えてからやり直す。
 - 正本の `ARCHITECTURE.md` が既にあるときは `architecture_exists` で拒否される。中身を突き合わせて 1 つにまとめてから、移す元を消す。
 - 移す元の中身を正本へ写してから、元を消す。元が symlink のときはリンク先の中身を写す。リンク先が docRoot の中の通常のファイルでないときは `source_outside_root` で拒否される。
 - 移した文書を `paths.architecture` に挙げていたときは、そこから外す。外した後に空になった `paths.architecture` と `paths` は消す。字下げは元の設定ファイルに合わせる。未知の `version` の設定は書き換えない。
@@ -66,7 +70,7 @@ metatron-run metatron.mjs <subcommand> [options]
 
 ## 文書への書き込み
 
-ARCHITECTURE の書き込みは、`updating-architecture` か `capturing-architecture` のスキルの手順の中で、通常の編集ツールを使って行う。スキルの外で更新が要るときは、Skill ツールで `updating-architecture` を起動してから書く。
+`updating-architecture` と `capturing-architecture` のスキルは、管理する文書とフォルダの文書を、次の手順で通常の編集ツールを使って書く。`ARCHITECTURE.md` の更新がスキルの外で要るときは、Skill ツールで `updating-architecture` を起動してから書く。
 
 ユーザーの承認は、書く前に草案の小見出しごとに得る。承認された単位が 1 つも無いときは、文書に触れず、スキルの次の手順へ進む。
 

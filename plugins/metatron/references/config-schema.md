@@ -16,6 +16,7 @@
 ```json
 {
   "version": 1,
+  "document": "ARCHITECTURE.md",
   "paths": {
     "architecture": ["packages/app/ARCHITECTURE.md"]
   },
@@ -28,14 +29,39 @@
 | キー | 型 | 既定値 | 意味 |
 | --- | --- | --- | --- |
 | `version` | number | `1` | スキーマバージョン |
+| `document` | string | `ARCHITECTURE.md` | 管理する文書。`ARCHITECTURE.md`・`CLAUDE.md`・`AGENTS.md` のどれか |
 | `paths.architecture` | string または string の配列 | 無し | ルートとは別にフォルダごとに置く ARCHITECTURE のパス |
 | `injection.excludeAgentTypes` | string の配列 | `[]` | SubagentStart で本文を注入しないサブエージェントの `agent_type` |
-
-ARCHITECTURE の正本は、設定によらず常に `docRoot` 直下の `ARCHITECTURE.md` である。
 
 `injection.excludeAgentTypes` が空でない文字列の配列でなければ、理由を `warnings` へ積んで空の一覧として扱う。各要素は前後の空白を除き、SubagentStart の入力の `agent_type` と大文字小文字を区別して完全一致で照合する。プラグインのエージェントは `<プラグイン名>:<エージェント名>` の形で書く。
 
 未知キーは無視する。`$schema` が書かれていても未知キーとして無視する。廃止したキーの `paths.gotchas`・`injection.enabled`・`injection.maxChars` も未知キーと同じく、警告を出さずに無視する。この規則により、`paths` にキーを足しても、そのキーを知らない他プラグインの config 実装は追随を要さない。
+
+## 管理する文書(document)
+
+管理する文書(正本)は、`docRoot` 直下にある `document` の名前のファイルである。
+
+- 名前は大文字と小文字を区別する。3 つの名前のほかの値は、理由を `warnings` へ積んで `ARCHITECTURE.md` として扱う。
+- `CLAUDE.md` か `AGENTS.md` のとき、`paths.architecture` は無視し、移動を促す警告も出さない。`paths.architecture` が空(未設定・空文字列・空の配列)でなければ、無視したことを `warnings` へ 1 件積む。
+- 行数の目安の警告は、`ARCHITECTURE.md` のときだけ出す。
+
+本文が届く範囲は、選んだ文書で変わる。`ARCHITECTURE.md` の本文は metatron の hook が注入し、ほかの 2 つは各ハーネスが自分で読む。
+
+| ハーネス | `ARCHITECTURE.md` | `CLAUDE.md` | `AGENTS.md` |
+| --- | --- | --- | --- |
+| Claude Code | metatron を入れた人に届く。サブエージェントにも届く | 届く。組み込みの Explore と Plan には届かない | 下の条件に当たらなければ届く。組み込みの Explore と Plan には届かない |
+| Codex CLI | metatron を入れた人に届く | 既定では届かない | 届く |
+| Grok Build | metatron を入れた人に届く | 届く | 届く |
+
+### AGENTS.md が読まれない条件
+
+Claude Code は、`docRoot` か、その上のどれかのディレクトリに `CLAUDE.md`・`.claude/CLAUDE.md`・`CLAUDE.local.md` のどれかがあると、`AGENTS.md` を読まない。
+
+- 利用者個人の `~/.claude/CLAUDE.md` は数えない。
+- `docRoot` の `CLAUDE.md` が `@AGENTS.md` で取り込んでいれば読む。
+- `docRoot` の `CLAUDE.md` が `AGENTS.md` と同じ実体(一方がもう一方へのリンク)なら、内容は届く。条件に当たらないものとして扱い、`@AGENTS.md` の行を加えない。
+- 利用者が Claude Code の「Project instructions」の設定を変えていると、この条件も変わる。
+- 2.1.277 より前の Claude Code は、取り込みが無ければ読まない。
 
 ## 壊れた設定の扱い
 
@@ -81,21 +107,21 @@ ARCHITECTURE の正本は、設定によらず常に `docRoot` 直下の `ARCHIT
 - 空文字列と文字列でない値は拒否する。
 - ファイル名が `ARCHITECTURE.md` でない要素は拒否する。
 - 拒否した要素だけを捨て、理由を `warnings` へ積む。他の要素は捨てない。
-- 正本(`docRoot` 直下の `ARCHITECTURE.md`)と同じパスの要素と、重複した要素は捨てる。警告は積まない。
+- `docRoot` 直下の `ARCHITECTURE.md` と同じパスの要素と、重複した要素は捨てる。警告は積まない。
 
 ## 移動を促す警告
 
-次のどちらかに当たる文書があれば、`/metatron:update` で正本へ移すよう促す警告を `warnings` へ 1 件積む。当たる文書が複数あっても 1 件にまとめる。
+`document` が `ARCHITECTURE.md` で、次のどちらかに当たる文書があれば、`/metatron:update` で正本へ移すよう促す警告を `warnings` へ 1 件積む。当たる文書が複数あっても 1 件にまとめる。
 
 - `docs/ARCHITECTURE.md` のファイルがあり、`paths.architecture` に挙げていない。未設定・無効な値・壊れた設定はどれも「挙げていない」に当たる。`docs/ARCHITECTURE.md` が正本か挙げた文書と同じ実体(それらを指すリンクなど)のときは当たらない。
-- 正本のファイルが無く、`paths.architecture` に挙げた文書のファイルがある。
+- 正本のファイルが無く、`paths.architecture` に挙げた文書のファイルがある。ファイル名が `CLAUDE.md`・`AGENTS.md`・`CLAUDE.local.md` の要素は、大文字と小文字によらず当たらない。
 
 ## 既定パス
 
 | 文書 | 既定パス | 基準 |
 | --- | --- | --- |
-| ARCHITECTURE(正本) | `ARCHITECTURE.md` | `docRoot`。変更できない |
+| 管理する文書(正本) | `ARCHITECTURE.md` | `docRoot`。`document` で名前を選ぶ |
 | intent 文書 | `docs/intents/YYYY-MM-DD-<slug>.md` | `repoRoot`(git ルート)。設定を持たない |
 | 持続層 | `docs/intents/domains/<領域>.md` | `repoRoot`(git ルート)。設定を持たない。置き場の正本は codiel `references/intent-format.md` |
 
-`docRoot` は設定ファイルの位置で変わる。ARCHITECTURE の絶対パスを参照するときは `get config` の出力から取る。
+`docRoot` は設定ファイルの位置で変わる。管理する文書の絶対パスを参照するときは `get config` の出力から取る。

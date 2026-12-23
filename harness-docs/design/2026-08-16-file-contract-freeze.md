@@ -113,8 +113,9 @@ ARCHITECTURE を書いた後に、次をすべて満たすことを確かめる�
 ```json
 {
   "version": 1,
+  "document": "ARCHITECTURE.md",
   "paths": {
-    "architecture": "docs/ARCHITECTURE.md",
+    "architecture": ["packages/app/ARCHITECTURE.md"],
     "rulesDir": ".claude/rules/metatron"
   },
   "injection": {
@@ -128,12 +129,15 @@ ARCHITECTURE を書いた後に、次をすべて満たすことを確かめる�
 | キー | 型 | 既定値 | 意味 |
 | --- | --- | --- | --- |
 | `version` | number | `1` | スキーマバージョン。未知の値なら**全項目を既定値として扱い**、警告を 1 行添える(読み手を止めない) |
-| `paths.architecture` | string | `docs/ARCHITECTURE.md` | ARCHITECTURE のパス |
+| `document` | string | `ARCHITECTURE.md` | 正本にする文書。`ARCHITECTURE.md`・`CLAUDE.md`・`AGENTS.md` のどれか |
+| `paths.architecture` | string または string の配列 | 無し | 正本とは別にフォルダごとに置く `ARCHITECTURE.md` のパス |
 | `paths.rulesDir` | string | `.claude/rules/metatron` | metatron が管理する rules の置き場 |
 | `injection.enabled` | boolean | `true` | SessionStart 注入の有効/無効 |
 | `injection.gotchasRecentCount` | number | `5` | 全文で注入する直近エントリ数 |
 | `injection.maxChars` | number | `9000` | 注入全体の文字数上限 |
 
+- `document` は大文字と小文字を区別する。3 つの名前のほかの値(文字列でない値を含む)は `ARCHITECTURE.md` として扱い、警告を 1 件返す。
+- `document` が `CLAUDE.md` か `AGENTS.md` のときは `paths.architecture` を無視する。値が空(未設定・空文字列・空の配列)でなければ、無視したことを警告 1 件で返す。個々の要素の警告は返さない。
 - `paths.gotchas` は 2026-11-27 に廃止した。残っていても未知キーとして無視し、警告を出さない。
 - `$schema` キーは定義しない。利用者が独自に書いた場合は**未知キーとして無視する**(エラーにしない)。
 - 未知キー全般をエラーにしない。
@@ -189,7 +193,11 @@ ARCHITECTURE を書いた後に、次をすべて満たすことを確かめる�
 
 ### 規則 2: パスの解決
 
-`paths.architecture` を `docRoot` からの**相対パス**として解決する。
+正本は、`docRoot` 直下にある `document` の名前のファイルとする。
+
+`paths.architecture` は、`document` が `ARCHITECTURE.md` のときだけ、`docRoot` からの**相対パス**として解決する。
+
+正本へ移すよう促す警告も、`document` が `ARCHITECTURE.md` のときだけ返す。`paths.architecture` に書かれたファイル名が `CLAUDE.md`・`AGENTS.md`・`CLAUDE.local.md` の要素は、大文字と小文字によらず移す候補にしない。
 
 ### 規則 3: 拒否
 
@@ -539,7 +547,7 @@ metatron の GOTCHAS 機能は 2026-11-27 に廃止した。この章は廃止�
 
 | 文書 | 既定パス |
 | --- | --- |
-| ARCHITECTURE | `docs/ARCHITECTURE.md` |
+| ARCHITECTURE(正本) | `ARCHITECTURE.md`(**`docRoot` 直下。名前は `document` で `CLAUDE.md` か `AGENTS.md` に変更可**) |
 | `rulesDir` | `.claude/rules/metatron`(**`docRoot` 基準、設定変更可**) |
 | intent 文書 | `docs/intents/YYYY-MM-DD-<slug>.md`(**`repoRoot` 基準**) |
 
@@ -719,7 +727,7 @@ node <metatron-plugin-root>/scripts/metatron.mjs <subcommand> [options]
 | `get domains` | 読 |
 | `scan` | 読 |
 | `diff-architecture` | 読 |
-| `init-config` | 書 |
+| `init-config [--document <名前>]` | 書 |
 | `move-architecture --from <path>` | 書 |
 | `check` | 検査 |
 
@@ -832,6 +840,7 @@ metatron がフェイルオープンなのは、metatron の不具合でセッ�
 - **リポジトリの外に置いた設定ファイル**(ワークスペースの直下の設定ファイルを、その中のリポジトリから
   拾わないこと)
 - **ネストした git リポジトリ**(`repo/inner/.git` があり `repo/inner/sub` から実行)
+- **`document` の選択**(3 つの値・未設定・不正な値・未知の `version` との組み合わせ・`paths.architecture` を無視する構成)
 - **Windows 形式のパス区切り**(`\` を含む構成で `docRoot` と解決パスが一致すること)
 
 ---
