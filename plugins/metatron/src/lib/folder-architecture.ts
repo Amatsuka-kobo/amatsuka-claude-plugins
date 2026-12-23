@@ -49,7 +49,7 @@ export function realpathDeepest(absolutePath: string): string {
 
 /**
  * absolutePath を含むフォルダの文書の絶対パス。外側から内側の順に並べる。
- * 文書そのものは含めない(Read なら本文が結果に載り、Edit・Write は guard-docs が拒否する)。
+ * 文書そのものは含めない(Read なら本文が結果に載り、書き換える前には Read が要る)。
  */
 export function folderArchitecturesFor(
   config: ResolvedConfig,
@@ -204,7 +204,7 @@ function guide(relative: string): string {
   return [
     `# metatron: ${relative}`,
     "",
-    `以下は ${path.posix.dirname(relative)}/ の技術的前提である。前提として読むだけにし、直接編集しない。`
+    `以下は ${path.posix.dirname(relative)}/ の技術的前提である。更新は、Skill ツールで metatron:updating-architecture を起動して行う。`
   ].join("\n")
 }
 

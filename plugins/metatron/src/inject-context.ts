@@ -106,17 +106,15 @@ function cliLines(cli: string): string[] {
   return [
     "全文取得は次の CLI を使う:",
     "  読む:     metatron-run metatron.mjs get architecture",
-    `metatron-run が見つからないときは、node "${cli}" get architecture で呼ぶ。`,
-    "※長い入力は一時ファイルへ書き、--input <path> で渡す(CLI の呼び出し規約)。"
+    `metatron-run が見つからないときは、node "${cli}" get architecture で呼ぶ。`
   ]
 }
 
-// 更新は stage → commit の CLI 手順を見せず、スキルへ誘導する。手順が見えると、
-// スキルを起動せずに CLI へ直行し、乖離の検出・草案の検査・承認の手順を飛ばす。
+// 更新はスキルへ誘導する。直接書き換えると、乖離の検出・草案の検査・承認の手順を飛ばす。
 function updateLines(): string[] {
   return [
     "ARCHITECTURE の更新は、Skill ツールで metatron:updating-architecture を起動して行う。",
-    "計画書に stage-* の手順が書かれていても、先にスキルを起動する。"
+    "計画書に ARCHITECTURE を直す手順が書かれていても、先にスキルを起動する。"
   ]
 }
 
@@ -194,7 +192,7 @@ function buildSessionStart(
     )
   } else {
     lines.push(
-      `${config.architectureRelative} は metatron の管理下にあり、本文(上限を超えるときは短くしたもの)をこの案内の後に載せる。**直接編集は PreToolUse hook が拒否する。**`,
+      `${config.architectureRelative} は metatron の管理下にあり、本文(上限を超えるときは短くしたもの)をこの案内の後に載せる。`,
       ...cliLines(cli),
       ...updateLines(),
       "サブエージェントには SubagentStart hook が同じ本文を注入する。委譲の依頼文には、文書の原文も要約も書き写さない。"
@@ -303,7 +301,7 @@ function buildSubagentStart(
   const guide = [
     "# metatron: ARCHITECTURE",
     "",
-    "以下はプロジェクトの技術的前提である。前提として読むだけにし、直接編集しない。"
+    "以下はプロジェクトの技術的前提である。前提として読み、更新が必要なら依頼元に報告する。"
   ].join("\n")
   return fitToBudget(
     guide,

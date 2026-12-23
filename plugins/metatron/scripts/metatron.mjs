@@ -1459,7 +1459,6 @@ function buildConfig(docRoot, configPath, configExists, folders, warnings, exclu
     folderArchitecturePaths: folders,
     migrationCandidates,
     excludeAgentTypes,
-    protectedPaths: [root, ...folders],
     warnings
   };
 }

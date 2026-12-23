@@ -150,6 +150,9 @@ test("I1: 案内文の後に本文を注入し、CLI の絶対パスと更新・
     "サブエージェントには SubagentStart hook が同じ本文を注入する。"
   )
   expect(content).not.toContain("rules")
+  expect(content.replaceAll(CLI, "")).not.toMatch(
+    /拒否|直接編集|stage-|commit-|--input/
+  )
 })
 
 test("I16: ARCHITECTURE の有無に関わらず、置き場を決めるスキルの案内を 1 行出す", () => {
@@ -213,7 +216,8 @@ test("I8: SubagentStart では本文だけを注入し、CLI と更新の案内�
   const content = injectSubagent(root)
   if (content === null) throw new Error("何も出力されなかった")
   expect(content).toContain("ARCH-BODY")
-  expect(content).toContain("前提として読むだけにし、直接編集しない")
+  expect(content).toContain("前提として読み、更新が必要なら依頼元に報告する。")
+  expect(content).not.toMatch(/直接編集|metatron-run/)
   expect(content).not.toContain(`node "${CLI}" get architecture`)
   expect(content).not.toContain("updating-architecture")
   expect(content).not.toContain("placing-instructions")

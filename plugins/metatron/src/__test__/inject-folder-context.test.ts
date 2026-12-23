@@ -103,6 +103,10 @@ test("F1: フォルダの中のファイルを扱うと、外側から内側の�
   expect(text).toContain("SUB-BODY")
   expect(text.indexOf("PKG-BODY")).toBeLessThan(text.indexOf("SUB-BODY"))
   expect(text).not.toContain("ROOT-BODY")
+  expect(text).toContain(
+    "更新は、Skill ツールで metatron:updating-architecture を起動して行う。"
+  )
+  expect(text).not.toContain("直接編集")
 })
 
 test("F2: フォルダの外のファイル・パスの無い入力では何も出さない", () => {

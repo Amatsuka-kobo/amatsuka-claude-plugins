@@ -313,7 +313,6 @@ function buildConfig(docRoot, configPath, configExists, folders, warnings, exclu
     folderArchitecturePaths: folders,
     migrationCandidates,
     excludeAgentTypes,
-    protectedPaths: [root, ...folders],
     warnings
   };
 }
@@ -1070,7 +1069,7 @@ function guide(relative) {
   return [
     `# metatron: ${relative}`,
     "",
-    `以下は ${path4.posix.dirname(relative)}/ の技術的前提である。前提として読むだけにし、直接編集しない。`
+    `以下は ${path4.posix.dirname(relative)}/ の技術的前提である。更新は、Skill ツールで metatron:updating-architecture を起動して行う。`
   ].join(`
 `);
 }

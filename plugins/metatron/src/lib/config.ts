@@ -43,8 +43,6 @@ export interface ResolvedConfig {
   migrationCandidates: string[]
   /** SubagentStart で本文を注入しないサブエージェントの agent_type。 */
   excludeAgentTypes: string[]
-  /** 直接編集を拒否する絶対パス。正本とフォルダごとの文書。 */
-  protectedPaths: string[]
   /** 設定を読めなかった理由・無効な要素を捨てた理由・移動の案内。空配列が正常。 */
   warnings: string[]
 }
@@ -293,7 +291,7 @@ function sameFile(a: string, b: string): boolean {
 //   ただし、正本か挙げた文書と同じ実体(移した後に残したリンクなど)のときは除く。
 // - ルートに ARCHITECTURE.md が無く、paths.architecture に挙げた文書がある。ファイル名が
 //   ARCHITECTURE.md でないために外した要素(0.6 までの独自の名前の正本)も含める。
-// 警告した文書の相対パスを返す。SessionStart と guard-docs が init でなく移動を案内するのに使う。
+// 警告した文書の相対パスを返す。SessionStart が init でなく移動を案内するのに使う。
 // codiel の resolveDocPaths が同じ規則を独立に持つ。警告の有無と件数を揃える。
 function migrationWarning(
   docRoot: string,
@@ -382,7 +380,6 @@ function buildConfig(
     folderArchitecturePaths: folders,
     migrationCandidates,
     excludeAgentTypes,
-    protectedPaths: [root, ...folders],
     warnings
   }
 }
