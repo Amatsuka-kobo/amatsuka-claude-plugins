@@ -484,6 +484,7 @@ PR・Issue・コメントの投稿を検査するのは、`gh` と GitHub の AP
   - 1 つのコマンドに本文付きの投稿が複数あるとき、一部の本文にマーカーが無いこと。マーカーはコマンド全体で探します。
   - スクリプトのファイルの中の push と PR の作成(`python3 deploy.py`・`./push.sh`)
   - コマンド名を変数で渡した起動(`$G push`)
+  - 操作の語の前にプロセス置換を書いた形(`git 2> >(cat) push`)
   - run の無いときと push できるフェーズでの、alias と `git send-pack` による force push と main・master への push(`git -c alias.p=push p origin main`)。常に止めるのは、`git push` と書いたものだけです。
   - `GIT_COMMON_DIR` などの環境変数で、別のリポジトリを指した push
   - `curl` 以外の HTTP クライアント(httpie など)と、`api.github.com` と `/api/v3`・`/api/graphql` の外の GitHub Enterprise のホスト
