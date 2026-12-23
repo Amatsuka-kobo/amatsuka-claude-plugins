@@ -175,8 +175,6 @@ SessionStartは次を出し、SubagentStartは何も出さない。
 - 選んだ文書がまだ無いときは、`/metatron:init` の案内
 - CLIの呼び方、置き場の判定(`metatron:placing-instructions`)、旧rulesの移行、設定の警告
 
-`updating-architecture` の「自ら文書を更新するときにも必ず使用する」という発火の条件は、`ARCHITECTURE.md` を選んだプロジェクトに限る。
-
 ### 本文が届く範囲
 
 本文は、各ハーネスが指示書を読む仕組みに任せ、metatronでは補わない。違いをREADMEとinitの選択肢の説明に書く。
@@ -225,6 +223,27 @@ Claude CodeがAGENTS.mdを読まなくなる条件には、`.claude/CLAUDE.md`�
 - `AGENTS.md` を選んだプロジェクトでは、6行目と7行目の「CLAUDE.md」を「AGENTS.md」に読み替える。CLAUDE.mdを新しく作ると、AGENTS.mdが読まれなくなる。
 - `CLAUDE.md` か `AGENTS.md` を選んだプロジェクトでは、3行目に当たる件もスキルを起動せず、案を示して書き込みをセッションに任せる。
 
+## descriptionの変更
+
+スキルのdescriptionは設定によらず同じ文面で読み込まれるので、`document` の値で変わる発火の条件は文面の中に書く。
+
+| 対象 | 今の長さ | 変更 | Subtask |
+| --- | --- | --- | --- |
+| `updating-architecture` | 681B | 「旧構成の見出しや旧 rules から移行する」を旧rulesだけにする | 2 |
+| `updating-architecture` | 同上 | 対象に、管理する文書に選んだCLAUDE.md・AGENTS.mdの構成や決まりを実装と突き合わせる依頼と、ARCHITECTURE.mdからの切り替えを加える。自ら更新するときの必須はARCHITECTURE.mdに限り、CLAUDE.md・AGENTS.mdの普段の編集には使わないと書く | 3 |
+| `capturing-architecture` | 569B | CLAUDE.mdかAGENTS.mdに技術的前提のセクションを初めて加える依頼を対象に加える | 3 |
+| `placing-instructions` | 622B | 置き場の並びと、名指しの例にAGENTS.mdを加える | 3 |
+| `commands/update.md` | 280B | 「旧構成の見出しは新しい構成へ移す」を消す | 2 |
+| `commands/init.md`・`update.md`・`audit.md` | 221〜280B | 対象を、ARCHITECTUREから管理する文書に広げる | 3 |
+| `plugin.json` | — | 選んだ文書を扱うことと、注入がARCHITECTURE.mdに限ることを書く | 3 |
+
+- スキルのdescriptionは680Bまでに収める。過去の測定では、日本語で717Bを超えるあたりから発火率が落ちた。`updating-architecture` は既に上限にあるので、重なる依頼の例を削って空ける。
+- 文面は `prompt-smith:skill-creator` で作り、`evals/` で発火率を変更の前後で測る。
+- `evals/updating-architecture.json` に、管理するCLAUDE.mdを実装と突き合わせる依頼(発火する)と、CLAUDE.mdに1行加えるだけの依頼(発火しない)を加える。`capturing-architecture.json` にも、CLAUDE.mdへ初めて加える依頼を加える。
+- 日本語以外の依頼でも発火するかを確かめるため、3つの評価セットに英語の依頼を加える。発火しないときは、例を言語に依存しない書き方に直す。
+
+ルートの `.claude-plugin/marketplace.json` にあるmetatronの説明は、廃止済みの `@` メンションと、今回廃止する編集の拒否を載せている。ARCHITECTUREは、このファイルをプラグインの追加・削除のときだけ変えると定めているので、直すかは利用者が決める。
+
 ## codielの追随
 
 codielは `metatron.config.json` を独立に読むので、`document` の追加と同じSubtaskで直す。
@@ -257,7 +276,7 @@ codielは `metatron.config.json` を独立に読むので、`document` の追加
 - metatronとルートの `README.md`、`commands/*.md`、hookの設定の説明文
 - `references/cli-usage.md`・`references/config-schema.md`・`docs/format-change-checklist.md`
 - `docs/rationale.md`。Subtask 1で、拒否を外した理由と、「真の強制点」とした判断を改めたことを書く
-- `evals/`。直接編集の拒否と旧見出しの移行を題材にした例を差し替える
+- `evals/`。直接編集の拒否と旧見出しの移行を題材にした例を差し替える。descriptionに伴う変更は「descriptionの変更」に従う
 - codielの `docs/guard-write-policy.md` と `src/hooks/guard-write.ts` にある `guard-docs.ts` への言及
 - バージョン。変えたプラグインのパッチを上げる。マイナーを上げるかは利用者が決める
 
