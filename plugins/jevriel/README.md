@@ -100,7 +100,7 @@ sudo npx playwright install-deps chromium
 
 操作の `security` は「配列の要素間が OR、要素内が AND」の構造です。要素内の scheme をすべて `inputs` で満たせる最初の要素を選び、その要素の scheme だけを付けます。OAuth2・OpenID Connect・cookie の認証方式は自動で付与しないため、必要なら `headers` 引数で手動で付けてください。
 
-`securitySchemes` の名前と同じキーの値は認証だけに使い、パス・クエリ・ヘッダーパラメータ・本文の値の候補には入れません。自動で付与しない認証方式の名前も同じです。ほかに候補が無い必須のパラメータがあると、`missing_input` で止まります。
+`securitySchemes` の名前と同じキーの値は認証だけに使い、パス・クエリ・ヘッダーパラメータ・本文の値の候補には入れません。自動で付与しない認証方式の名前と、操作の `security` にだけ出てくる名前も同じです。ほかに候補が無い必須のパラメータがあると、`missing_input` で止まります。
 
 パラメータの名前が scheme 名と同じときも、そのキーの値はパラメータに使いません。パラメータの値は、scheme 名と重ならない別のキーで `inputs` に用意してください(scheme とパスのパラメータがどちらも `token` なら、認証の値を `inputs.token`、パスの値を `inputs.token_param` に入れます)。`api_list_operations` の `suggestedInputs` には、scheme 名と同じパラメータ名もそのまま載ります。
 

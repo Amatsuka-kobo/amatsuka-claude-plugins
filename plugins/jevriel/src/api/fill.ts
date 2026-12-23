@@ -685,6 +685,11 @@ export function specSource(args: {
   const operations = Object.fromEntries(
     args.operations.map((op) => [op.name, op])
   )
+  // security は securitySchemes に無い名前も参照しうるので、両方を認証のキーとみなす
+  const authKeys = new Set([
+    ...Object.keys(args.spec.schemes),
+    ...args.operations.flatMap((op) => op.security?.flat() ?? [])
+  ])
   return {
     stateKey: "operations",
     list: Object.fromEntries(
@@ -727,9 +732,7 @@ export function specSource(args: {
         },
         // 認証の値がパス・クエリ・ヘッダー・本文に入らないよう、候補から除く
         Object.fromEntries(
-          Object.entries(ctx.inputs).filter(
-            ([key]) => !Object.hasOwn(schemes, key)
-          )
+          Object.entries(ctx.inputs).filter(([key]) => !authKeys.has(key))
         ),
         ctx.recent
       )

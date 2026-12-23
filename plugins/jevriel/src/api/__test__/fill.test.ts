@@ -1372,6 +1372,18 @@ describe("specSource", () => {
         "userId"
       ],
       [
+        "path, for a scheme name missing from securitySchemes",
+        { ...pathOp("userId"), security: [["ghost"]] },
+        { ghost: "DUMMY" },
+        "userId"
+      ],
+      [
+        "path parameter named like the applied query apiKey",
+        { ...pathOp("api_key"), security: [["api_key"]] },
+        { api_key: "DUMMY" },
+        "api_key"
+      ],
+      [
         "path parameter named like the scheme",
         pathOp("bearerAuth"),
         { bearerAuth: "DUMMY" },
@@ -1410,8 +1422,9 @@ describe("specSource", () => {
         other: "7"
       })
       expect(jev).toHaveBeenCalledTimes(1)
-      expect(jev.mock.calls[0]?.[0].questions.p1).toMatchObject({
-        options: { c1: 'input "userId"', c2: 'input "other"' }
+      expect(jev.mock.calls[0]?.[0].questions.p1).toHaveProperty("options", {
+        c1: 'input "userId"',
+        c2: 'input "other"'
       })
     })
 
@@ -1421,7 +1434,7 @@ describe("specSource", () => {
           security: [["ApiKeyAuth"]],
           parameters: [
             param({
-              name: "x-api-key",
+              name: "X-Api-Key",
               in: "header",
               style: "simple",
               explode: false
