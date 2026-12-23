@@ -435,7 +435,7 @@ function withoutInertBodies(cmd) {
 
 // src/hooks/guard-bash.ts
 var SEGMENT_SPLIT_RE = /;|&&|&|\|\||\||\n/;
-var REDIRECT_RE = /^(\d*|&)[<>]/;
+var REDIRECT_RE = /^(?!<(?:!--|[^<>]+>$))(\d*|&)[<>]/;
 var REDIRECT_OPERATOR_RE = /^(\d*|&)[<>]+[&|]?$/;
 function redirectWidth(tok) {
   if (!REDIRECT_RE.test(tok))
@@ -574,7 +574,7 @@ var SHELLS = [
   "pwsh"
 ];
 function isShellWord(w) {
-  return SHELLS.includes(path3.basename(w.split("<")[0]));
+  return SHELLS.includes(path3.basename(w));
 }
 function isShellCommandOption(w) {
   return /^-[A-Za-z]*c[A-Za-z]*$/.test(w) || /^-command$/i.test(w);
@@ -1063,7 +1063,8 @@ function cdTargets(commands) {
   return commands.flatMap((words) => {
     if (!["cd", "pushd"].includes(words[0]))
       return [];
-    const dir = words.slice(1).find((w) => !w.startsWith("-"));
+    const args = withoutRedirects(words.slice(1));
+    const dir = args.find((w) => !w.startsWith("-"));
     return dir === undefined ? [] : [dir];
   });
 }
@@ -1645,9 +1646,10 @@ function commandPositions(words) {
     if (RESERVED_WORDS.has(w))
       starts.push(k + 1);
   });
-  for (let head of starts) {
+  for (const start of starts) {
+    let head = skipRedirects(words, start);
     while (head < words.length && (/^[A-Za-z_]\w*\+?=/.test(words[head]) || RESERVED_WORDS.has(words[head])))
-      head++;
+      head = skipRedirects(words, head + 1);
     if (head >= words.length)
       continue;
     out.add(head);

@@ -692,9 +692,15 @@ test("リダイレクトを連ねた形と、オプションと値の間に挟�
     expect(decision(atIntent, command), command).toBe("deny")
 })
 
-test("文章の中の git push の後ろのリダイレクトと、コメントの語を push の引数と読まない", () => {
+test("値に書いた <名前> をリダイレクトと読まず、後ろの create を読む", () => {
+  const command = 'gh pr -t "<x>" create --body x'
+  expect(decision(setupRun(), command)).toBe("deny")
+})
+
+test("文章の中の git push の 2>&1 の後ろと、<名前> の後ろの語を、push の引数と読まない", () => {
   const root = setupRunAtPr()
   for (const command of [
+    'git commit --allow-empty -m "docs: git <options> push origin main"',
     'git commit --allow-empty -m "docs: git push origin x 2>&1 then main"',
     "git push origin codiel/demo 2>&1 # main には出さない",
     "git commit -F - <<'EOF'\ngit push origin x 2>&1 --force\nEOF"

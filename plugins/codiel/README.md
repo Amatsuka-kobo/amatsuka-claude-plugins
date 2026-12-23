@@ -478,13 +478,15 @@ PR・Issue・コメントの投稿を検査するのは、`gh` と GitHub の AP
 - GraphQL に送る中身を読めないとき(`--input -`・`-d @-`・読めないファイル)は、PR の作成と push の両方とみなします。REST はメソッドとエンドポイントで決めるので、中身を読めなくても書き込みとみなしません。`@<パス>` をファイルとして読むのは、`gh api` の `-F`・`--field`・`--input` と、`curl` のデータのオプション・`-F`・`-T` だけです。`gh api` の `-f` の `@` は文字列のまま送ります。
 - run の中で `gh api`・`curl`・hub などで作る PR は、`codiel` ラベルを付けられないので、フェーズを問わず拒みます。workflow フェーズの間は、`gh api`・`curl` によるブランチへの書き込みも拒みます。宛先のブランチを確かめられないためです。
 - 止めないもの: 引数の組み立てを意図的に変えた回避(`watch`・`trap`・`ssh`・インタプリタの中の `rm`、未知のラッパーの後ろのコマンドなど)と、hook の matcher が対象にしないツールです。MCP サーバーのツールによる書き込みには、GitHub の MCP サーバーを含めて hook が掛かりません。次の書き方も見分けません。
-  - `ssh`・`docker run`・`docker exec` の中の削除と、コマンドの前に置いたリダイレクト(`2>/dev/null rm …`)。
+  - `ssh`・`docker run`・`docker exec` の中の削除。
   - 設定の置き場を環境変数や `--git-dir` で変えた alias(`GIT_DIR`・`HOME`・`XDG_CONFIG_HOME`・`GH_CONFIG_DIR` など)。`cd`・`-C` で指したディレクトリ以外の alias は読みません。変数で書いた `cd` の行き先(`cd "$OTHER"`)の alias も読みません。
   - heredoc の本文を `cat` で読み、コマンド置換や `source` を通してシェルへ渡す形(`bash -c "$(cat <<'EOF' …)"`・`eval "$(cat <<'EOF' …)"`・`source /dev/stdin <<'EOF'`)の中の削除と push。
   - 1 つのコマンドに本文付きの投稿が複数あるとき、一部の本文にマーカーが無いこと。マーカーはコマンド全体で探します。
   - スクリプトのファイルの中の push と PR の作成(`python3 deploy.py`・`./push.sh`)
   - コマンド名を変数で渡した起動(`$G push`)
-  - 操作の語の前にプロセス置換を書いた形(`git 2> >(cat) push`)
+  - 操作の語や書き込み先の前にプロセス置換を書いた形(`git 2> >(tee log) push`・`cp <(cat in) .codiel/config.json`)。`git` では、フェーズの条件が当たりません。
+  - 引用符が閉じていないなど、字句解析できない行で、`2>&1` や `>|` の後ろに書いた引数
+  - 引用符で囲んだ `<` か `>` だけの引数(`rm -r '<' .codiel/runs`)。リダイレクトと読むので、次の語を見落とします。
   - run の無いときと push できるフェーズでの、alias と `git send-pack` による force push と main・master への push(`git -c alias.p=push p origin main`)。常に止めるのは、`git push` と書いたものだけです。
   - `GIT_COMMON_DIR` などの環境変数で、別のリポジトリを指した push
   - `curl` 以外の HTTP クライアント(httpie など)と、`api.github.com` と `/api/v3`・`/api/graphql` の外の GitHub Enterprise のホスト

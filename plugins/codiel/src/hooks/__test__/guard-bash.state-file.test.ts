@@ -588,7 +588,8 @@ test("cp と rm の後ろのリダイレクトを引数と読まず、run の置
   ])
     for (const command of [
       `cp src/state.json .codiel/runs/x${redirect}`,
-      `rm -r .codiel/runs${redirect}`
+      `rm -r .codiel/runs${redirect}`,
+      `cd${redirect} .codiel; rm -r runs`
     ])
       expect(hook(root, command)?.permissionDecision, command).toBe("deny")
 })

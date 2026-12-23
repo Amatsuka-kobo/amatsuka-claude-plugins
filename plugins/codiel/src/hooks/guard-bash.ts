@@ -44,8 +44,10 @@ interface GitInvocation {
 // 読み分け、この粗い分割は、字句解析が読まないクォートと本文の中を拾うために残す(#327)。
 const SEGMENT_SPLIT_RE = /;|&&|&|\|\||\||\n/
 
-// 語がリダイレクトなら、行き先を含めた語の数を返す(行き先が続けば 1、次の語なら 2)。違えば 0
-const REDIRECT_RE = /^(\d*|&)[<>]/
+// 語がリダイレクトなら、行き先を含めた語の数を返す(行き先が続けば 1、次の語なら 2)。違えば 0。
+// 文章や値に書いた `<options>` と `<!--` は、リダイレクトと読まない。クォートの有無は語に残らないので、
+// `'<'` だけの引数は演算子と読む(既知の限界)
+const REDIRECT_RE = /^(?!<(?:!--|[^<>]+>$))(\d*|&)[<>]/
 const REDIRECT_OPERATOR_RE = /^(\d*|&)[<>]+[&|]?$/
 function redirectWidth(tok: string): number {
   if (!REDIRECT_RE.test(tok)) return 0
@@ -320,9 +322,9 @@ const SHELLS = [
   "pwsh"
 ]
 
-// 語がシェルか。`bash<<'EOF'`・`bash<<<'…'` のように、語の最初の `<` から後ろを切って照らす
+// 語がシェルか。`bash<<'EOF'`・`bash<<<'…'` は、字句解析が `<` の手前で語を分ける
 function isShellWord(w: string): boolean {
-  return SHELLS.includes(path.basename(w.split("<")[0]))
+  return SHELLS.includes(path.basename(w))
 }
 
 // シェルのコマンド文字列を取るオプション。`c` を含む短いオプションの束(`-c`・`-lc`・`-ce`・`-xc`・`-cx`)と
@@ -951,11 +953,10 @@ function checkGeneratedMarker(
 // ---------------------------------------------------------------------------
 
 // リダイレクトの行き先が hit を満たすか(state.json の判定と config.json の判定で共有する)。
-// readWord は `>` で語を区切らないので、
-// 語の中の `>` のそれぞれから演算子(`>`・`>>`・`>&`・`>|`)を切り出し、後ろから次の `>` か `<` の
+// 行の走査と splitLoosely の語は途中に `>` を含むので(`x>log`)、語の中の `>` のそれぞれから演算子(`>`・`>>`・`>&`・`>|`)を切り出し、後ろから次の `>` か `<` の
 // 手前までを行き先とする(`2>` の `2` のような前の部分は含めない)。
 // 行き先が空なら同じコマンドの次の語を、次の語が無ければ次のコマンドの最初の語を行き先とする。
-// クォートを外した語を読むので、`"x>…state.json"` や `">"` の直後のパスは余分に止める
+// クォートを外した語を読むので、`"x>…state.json"` や `">"`・`">&"`・`">|"` の直後のパスは余分に止める
 // (既知の限界。書き込みを見逃す側には倒れない)。
 function redirectsTo(
   commands: string[][],
@@ -1019,7 +1020,8 @@ const MAX_CWD_CANDIDATES = 256
 function cdTargets(commands: string[][]): string[] {
   return commands.flatMap((words) => {
     if (!["cd", "pushd"].includes(words[0])) return []
-    const dir = words.slice(1).find((w) => !w.startsWith("-"))
+    const args = withoutRedirects(words.slice(1))
+    const dir = args.find((w) => !w.startsWith("-"))
     return dir === undefined ? [] : [dir]
   })
 }
@@ -1908,7 +1910,7 @@ const RESERVED_WORDS = new Set([
   "{"
 ])
 
-// words の中で、コマンドの位置の語(先頭の代入と予約語を除いた最初の語)と、前置きの後ろの語と、
+// words の中で、コマンドの位置の語(先頭の代入・予約語・リダイレクトを除いた最初の語)と、前置きの後ろの語と、
 // xargs・find の -exec などの後ろの語の添字
 function commandPositions(words: string[]): number[] {
   const out = new Set<number>()
@@ -1917,12 +1919,13 @@ function commandPositions(words: string[]): number[] {
   words.forEach((w, k) => {
     if (RESERVED_WORDS.has(w)) starts.push(k + 1)
   })
-  for (let head of starts) {
+  for (const start of starts) {
+    let head = skipRedirects(words, start)
     while (
       head < words.length &&
       (/^[A-Za-z_]\w*\+?=/.test(words[head]) || RESERVED_WORDS.has(words[head]))
     )
-      head++
+      head = skipRedirects(words, head + 1)
     if (head >= words.length) continue
     out.add(head)
     if (COMMAND_PREFIXES.has(path.basename(words[head])))
