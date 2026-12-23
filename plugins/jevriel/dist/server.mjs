@@ -29472,6 +29472,10 @@ function isDocumented(responses, status) {
 }
 function specSource(args) {
   const operations = Object.fromEntries(args.operations.map((op) => [op.name, op]));
+  const authKeys = new Set([
+    ...Object.keys(args.spec.schemes),
+    ...args.operations.flatMap((op) => op.security?.flat() ?? [])
+  ]);
   return {
     stateKey: "operations",
     list: Object.fromEntries(args.operations.map((op) => [
@@ -29488,7 +29492,13 @@ function specSource(args) {
       const op = operations[name];
       if (!op)
         throw new TypeError(`Unknown operation: ${name}`);
-      const targets = buildTargets(op, ctx.inputs, ctx.recent);
+      const { schemes } = args.spec;
+      const auth = applyAuth(selectSecurity(op.security, schemes, ctx.inputs) ?? [], schemes, ctx.inputs);
+      const authHeaders = new Set(Object.keys(auth.headers).map((key) => key.toLowerCase()));
+      const targets = buildTargets({
+        ...op,
+        parameters: op.parameters.filter((param) => !(param.in === "header" ? authHeaders.has(param.name.toLowerCase()) : param.in === "query" && Object.hasOwn(auth.query, param.name)))
+      }, Object.fromEntries(Object.entries(ctx.inputs).filter(([key]) => !authKeys.has(key))), ctx.recent);
       if (!targets.ok)
         return {
           ok: false,
@@ -29513,7 +29523,7 @@ function specSource(args) {
         picks,
         inputs: ctx.inputs,
         steps: ctx.steps,
-        schemes: args.spec.schemes,
+        schemes,
         headers: args.headers
       });
       if (!assembled.ok)
@@ -31663,7 +31673,7 @@ function registerApiTools(server, deps) {
     inputSchema: apiCheckInput
   }, (args) => handleApiCheck(args, deps));
   server.registerTool("api_run_goal", {
-    description: "Pick and send HTTP requests one at a time toward a goal, then judge whether the goal and every assertion hold. Assertions are judged against the last response only. baseUrl is always required, together with exactly one of requests (named templates) or spec (an OpenAPI document). With spec, call api_list_operations first, then supply its suggestedInputs keys and one input per security scheme name; when a required value has no candidate at all, the run ends stuck with reason missing_input. A spec run uses only GET, POST, PUT, and PATCH unless include.methods replaces that list, accepts at most 253 supported operations, and can change the target. Stops after maxSteps (default 15). The goal, the assertions, the operations, and the responses are sent to an external service for judging, so leave secrets out of them; input values are not sent directly. Returns not_configured when TYPESAFE_API_KEY is unset.",
+    description: "Pick and send HTTP requests one at a time toward a goal, then judge whether the goal and every assertion hold. Assertions are judged against the last response only. baseUrl is always required, together with exactly one of requests (named templates) or spec (an OpenAPI document). With spec, call api_list_operations first, then supply its suggestedInputs keys and one input per security scheme name; a scheme-name input is used only for authentication, so supply a parameter of the same name under a different key; when a required value has no candidate at all, the run ends stuck with reason missing_input. A spec run uses only GET, POST, PUT, and PATCH unless include.methods replaces that list, accepts at most 253 supported operations, and can change the target. Stops after maxSteps (default 15). The goal, the assertions, the operations, and the responses are sent to an external service for judging, so leave secrets out of them; input values are not sent directly. Returns not_configured when TYPESAFE_API_KEY is unset.",
     inputSchema: apiRunGoalInput
   }, (args) => handleApiRunGoal(args, deps));
   server.registerTool("api_list_operations", {

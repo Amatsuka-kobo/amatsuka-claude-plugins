@@ -685,6 +685,11 @@ export function specSource(args: {
   const operations = Object.fromEntries(
     args.operations.map((op) => [op.name, op])
   )
+  // security は securitySchemes に無い名前も参照しうるので、両方を認証のキーとみなす
+  const authKeys = new Set([
+    ...Object.keys(args.spec.schemes),
+    ...args.operations.flatMap((op) => op.security?.flat() ?? [])
+  ])
   return {
     stateKey: "operations",
     list: Object.fromEntries(
@@ -705,7 +710,32 @@ export function specSource(args: {
     async build(name, ctx, jev: JevCall) {
       const op = operations[name]
       if (!op) throw new TypeError(`Unknown operation: ${name}`)
-      const targets = buildTargets(op, ctx.inputs, ctx.recent)
+      const { schemes } = args.spec
+      const auth = applyAuth(
+        selectSecurity(op.security, schemes, ctx.inputs) ?? [],
+        schemes,
+        ctx.inputs
+      )
+      const authHeaders = new Set(
+        Object.keys(auth.headers).map((key) => key.toLowerCase())
+      )
+      const targets = buildTargets(
+        {
+          ...op,
+          // 認証が同じ場所に付けるパラメータは、値を選ばせない
+          parameters: op.parameters.filter(
+            (param) =>
+              !(param.in === "header"
+                ? authHeaders.has(param.name.toLowerCase())
+                : param.in === "query" && Object.hasOwn(auth.query, param.name))
+          )
+        },
+        // 認証の値がパス・クエリ・ヘッダー・本文に入らないよう、候補から除く
+        Object.fromEntries(
+          Object.entries(ctx.inputs).filter(([key]) => !authKeys.has(key))
+        ),
+        ctx.recent
+      )
       if (!targets.ok)
         return {
           ok: false,
@@ -731,7 +761,7 @@ export function specSource(args: {
         picks,
         inputs: ctx.inputs,
         steps: ctx.steps,
-        schemes: args.spec.schemes,
+        schemes,
         headers: args.headers
       })
       if (!assembled.ok) return assembled
