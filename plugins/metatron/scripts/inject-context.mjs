@@ -857,7 +857,7 @@ function buildSessionStart(config, env) {
   const injectsBody = config.document === ARCHITECTURE_PATH;
   const lines = ["# metatron: 案内", ""];
   if (!hasArchitecture) {
-    lines.push(arch.unreadable ? `正本の ${config.architectureRelative} を読めない。権限などを確かめる。**\`/metatron:init\` で作り直さない。**` : config.migrationCandidates.length > 0 ? `正本の ${config.architectureRelative} がまだ無い。**新しく作らず、${config.migrationCandidates.join("・")} を \`/metatron:update\` で移す。**` : !injectsBody && fs4.existsSync(path3.join(config.docRoot, ARCHITECTURE_PATH)) ? `管理する文書の ${config.document} がまだ無い。**新しく作らず、残っている ${ARCHITECTURE_PATH} を \`/metatron:update\` で移す。**` : `このプロジェクトにはまだ ${injectsBody ? "ARCHITECTURE" : config.document} が無い。**\`/metatron:init\` で作成する。**`, ...cliLines(cli));
+    lines.push(arch.unreadable ? `正本の ${config.architectureRelative} を読めない。権限などを確かめる。**\`/metatron:init\` で作り直さない。**` : config.migrationCandidates.length > 0 ? `正本の ${config.architectureRelative} がまだ無い。**新しく作らず、${config.migrationCandidates.join("・")} を \`/metatron:update\` で移す。**` : !injectsBody && realFileInside(path3.join(config.docRoot, ARCHITECTURE_PATH), config.docRoot) !== null ? `管理する文書の ${config.document} がまだ無い。**新しく作らず、残っている ${ARCHITECTURE_PATH} を \`/metatron:update\` で移す。**` : `このプロジェクトにはまだ ${injectsBody ? "ARCHITECTURE" : config.document} が無い。**\`/metatron:init\` で作成する。**`, ...cliLines(cli));
   } else if (!injectsBody) {
     lines.push(`metatron が管理する文書は ${config.document} である。この文書は、自由に直接編集してよい。`, "構成や決まりを実装と突き合わせて直すよう利用者が頼んだときは、Skill ツールで metatron:updating-architecture を起動する。", ...cliLines(cli));
   } else {

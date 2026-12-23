@@ -744,6 +744,14 @@ for (const name of ["CLAUDE.md", "AGENTS.md"]) {
     expect(content).not.toContain("/metatron:init")
   })
 
+  test(`I37: ${name} を選び、残った ARCHITECTURE.md が外を指すリンクなら、移動を案内しない`, () => {
+    const root = project({ "metatron.config.json": config })
+    const outside = path.join(mkTmp(), "secret.md")
+    fs.writeFileSync(outside, "secret\n")
+    fs.symlinkSync(outside, path.join(root, "ARCHITECTURE.md"))
+    expect(mustInject(root)).not.toContain("/metatron:update")
+  })
+
   test(`I34: ${name} を選んで旧 rules が残っていれば、その文書への移行を案内する`, () => {
     const content = mustInject(
       project({

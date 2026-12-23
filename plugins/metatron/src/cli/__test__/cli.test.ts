@@ -707,6 +707,22 @@ test("DC5: 選んだ文書が無く ARCHITECTURE.md が残っていれば、upda
   expect(message()).not.toContain("/metatron:init")
 })
 
+test("DC7: 残った ARCHITECTURE.md がリポジトリの外を指すリンクなら、update での移動を案内しない", () => {
+  const root = mkTmp()
+  const outside = path.join(mkTmp(), "secret.md")
+  fs.writeFileSync(outside, "secret\n")
+  writeFile(
+    root,
+    "metatron.config.json",
+    '{"version":1,"document":"CLAUDE.md"}'
+  )
+  fs.symlinkSync(outside, path.join(root, "ARCHITECTURE.md"))
+  const { message } = runCli(["get", "architecture"], root).json as {
+    message: string
+  }
+  expect(message).not.toContain("/metatron:update")
+})
+
 test("DC6: CLAUDE.md を選んだときの --architecture の拒否は、paths.architecture を案内しない", () => {
   const root = mkTmp()
   writeFile(root, "CLAUDE.md", "# x\n")

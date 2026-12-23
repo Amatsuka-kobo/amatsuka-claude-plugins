@@ -39,7 +39,7 @@ import {
 } from "./lib/config.js"
 import { injectContext } from "./lib/emit.js"
 import { type HookInput, readHookInput } from "./lib/hook-input.js"
-import { outsideRootWarning } from "./lib/inside-root.js"
+import { outsideRootWarning, realFileInside } from "./lib/inside-root.js"
 import {
   capToBudget,
   clipWarning,
@@ -197,7 +197,10 @@ function buildSessionStart(
         : config.migrationCandidates.length > 0
           ? `正本の ${config.architectureRelative} がまだ無い。**新しく作らず、${config.migrationCandidates.join("・")} を \`/metatron:update\` で移す。**`
           : !injectsBody &&
-              fs.existsSync(path.join(config.docRoot, ARCHITECTURE_PATH))
+              realFileInside(
+                path.join(config.docRoot, ARCHITECTURE_PATH),
+                config.docRoot
+              ) !== null
             ? `管理する文書の ${config.document} がまだ無い。**新しく作らず、残っている ${ARCHITECTURE_PATH} を \`/metatron:update\` で移す。**`
             : `このプロジェクトにはまだ ${injectsBody ? "ARCHITECTURE" : config.document} が無い。**\`/metatron:init\` で作成する。**`,
       ...cliLines(cli)

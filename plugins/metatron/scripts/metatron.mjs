@@ -2973,7 +2973,7 @@ function runGetArchitecture(ctx) {
   }
   if (!file.exists) {
     const movable = config.migrationCandidates.filter((p) => path9.extname(p).toLowerCase() === ".md");
-    const next = target.path !== config.architecturePath ? "" : movable.length > 0 ? `${movable.join("、")} を /metatron:update で移します。` : config.document !== ARCHITECTURE_PATH && fs8.existsSync(path9.join(config.docRoot, ARCHITECTURE_PATH)) ? `残っている ${ARCHITECTURE_PATH} を /metatron:update で移します。` : "/metatron:init で作成します。";
+    const next = target.path !== config.architecturePath ? "" : movable.length > 0 ? `${movable.join("、")} を /metatron:update で移します。` : config.document !== ARCHITECTURE_PATH && realFileInside(path9.join(config.docRoot, ARCHITECTURE_PATH), config.docRoot) !== null ? `残っている ${ARCHITECTURE_PATH} を /metatron:update で移します。` : "/metatron:init で作成します。";
     emitReadFailure(command, "not_created", file.warnings.length > 0 ? `${target.path} を読めません。権限などを確かめてください。` : `${target.path} は未作成です。${next}`, {
       path: target.path,
       exists: false,
