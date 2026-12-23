@@ -29488,7 +29488,13 @@ function specSource(args) {
       const op = operations[name];
       if (!op)
         throw new TypeError(`Unknown operation: ${name}`);
-      const targets = buildTargets(op, ctx.inputs, ctx.recent);
+      const { schemes } = args.spec;
+      const auth = applyAuth(selectSecurity(op.security, schemes, ctx.inputs) ?? [], schemes, ctx.inputs);
+      const authHeaders = new Set(Object.keys(auth.headers).map((key) => key.toLowerCase()));
+      const targets = buildTargets({
+        ...op,
+        parameters: op.parameters.filter((param) => !(param.in === "header" ? authHeaders.has(param.name.toLowerCase()) : param.in === "query" && Object.hasOwn(auth.query, param.name)))
+      }, Object.fromEntries(Object.entries(ctx.inputs).filter(([key]) => !Object.hasOwn(schemes, key))), ctx.recent);
       if (!targets.ok)
         return {
           ok: false,
@@ -29513,7 +29519,7 @@ function specSource(args) {
         picks,
         inputs: ctx.inputs,
         steps: ctx.steps,
-        schemes: args.spec.schemes,
+        schemes,
         headers: args.headers
       });
       if (!assembled.ok)
