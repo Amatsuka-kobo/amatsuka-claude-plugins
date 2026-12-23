@@ -78,5 +78,21 @@
   {
     "query": "このリポジトリの ARCHITECTURE をまだ作ってないので、コードを解析して初版を作って",
     "should_trigger": false
+  },
+  {
+    "query": "From now on, always run the type checker before you tell me something is done. Make sure you remember that for next time.",
+    "should_trigger": true
+  },
+  {
+    "query": "このリポジトリは CLAUDE.md が無くて AGENTS.md だけです。今後はエラーメッセージを必ず英語で書くようにしてほしいので、どこかに残しておいてください。",
+    "should_trigger": true
+  },
+  {
+    "query": "Add \"never commit directly to main\" to AGENTS.md, at the end of the Git section.",
+    "should_trigger": false
+  },
+  {
+    "query": "AGENTS.md の「テスト」のセクションに「スナップショットは手で直さない」を追記して。書く場所はそこで決まりです。",
+    "should_trigger": false
   }
 ]

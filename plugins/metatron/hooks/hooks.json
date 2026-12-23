@@ -1,5 +1,5 @@
 {
-  "description": "metatron: SessionStart で案内と ARCHITECTURE の本文を、SubagentStart でサブエージェントへ本文を注入する。paths.architecture に挙げたフォルダのファイルを扱うときは PreToolUse でそのフォルダの文書を注入し、圧縮の後にもう一度注入できるよう記録を消す",
+  "description": "metatron: SessionStart で案内と ARCHITECTURE の本文を、SubagentStart でサブエージェントへ本文を注入する。CLAUDE.md か AGENTS.md を管理するときは、SessionStart の案内だけを出す。paths.architecture に挙げたフォルダのファイルを扱うときは PreToolUse でそのフォルダの文書を注入し、圧縮の後にもう一度注入できるよう記録を消す",
   "hooks": {
     "SessionStart": [
       {

@@ -1,6 +1,6 @@
 ---
 name: placing-instructions
-description: 今後の振る舞いを残すとき、書く前に置き場(CLAUDE.md・paths 付きの rules・スキル・hook・memory・ARCHITECTURE)を判定して案を示すために必ず使用する。「今後はこうして」「覚えておいて」「ルールにして」「次から〜しないで」のように置き場を指定せずに頼まれたときと、ユーザーの訂正を受けて自分で memory などに残そうとするときが該当する。置き場を名指しした依頼(ARCHITECTURE・CLAUDE.md・memory に書いて)、文面の推敲、hook の設定そのものの依頼には使わない。
+description: 今後の振る舞いを残すとき、書く前に置き場(CLAUDE.md・AGENTS.md・paths 付きの rules・スキル・hook・memory・ARCHITECTURE)を判定して案を示すために必ず使用する。「今後はこうして」「覚えておいて」「ルールにして」「次から〜しないで」のように置き場を指定せずに頼まれたときと、ユーザーの訂正を受けて自分で memory などに残そうとするときが該当する。置き場を名指しした依頼(ARCHITECTURE・CLAUDE.md・AGENTS.md・memory に書いて)、文面の推敲、hook の設定そのものの依頼には使わない。
 ---
 
 # 指示の置き場の判定

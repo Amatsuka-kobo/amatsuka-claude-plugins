@@ -179,15 +179,17 @@ runが順調に進む間に人が関わるのは、intentの承認・discuss・�
 
 プロジェクトアーキテクチャの文書を管理するプラグインです。
 
-- プロジェクトアーキテクチャ: `ARCHITECTURE.md`(ディレクトリ構成・禁止事項・テスト方針を含む)
+- プロジェクトアーキテクチャ: `ARCHITECTURE.md`・`CLAUDE.md`・`AGENTS.md` から選んだ 1 つの文書(ディレクトリ構成・禁止事項・テスト方針を含む)
 
-ARCHITECTURE の本文は、SessionStart hook が CLI の絶対パスと更新の案内に続けて毎セッション注入し、SubagentStart hook がサブエージェントにも注入します。`CLAUDE.md` に Metatron 用の行は要りません。コーディング規約などのプロジェクトの規約は、Metatron の管理外で `CLAUDE.md` に書きます。
+既定の `ARCHITECTURE.md` を選ぶと、本文は、SessionStart hook が CLI の絶対パスと更新の案内に続けて毎セッション注入し、SubagentStart hook がサブエージェントにも注入します。`CLAUDE.md` に Metatron 用の行は要りません。コーディング規約などのプロジェクトの規約は、Metatron の管理外で `CLAUDE.md` に書きます。
+
+誰でも編集する公開の OSS のように、Metatron を全員に求めないプロジェクトでは、`CLAUDE.md` か `AGENTS.md` を選べます。本文はハーネスが読むので注入せず、普段の編集もスキルへ誘導しません。文書は `/metatron:init` で選び、`/metatron:update` で `ARCHITECTURE.md` から切り替えられます。ハーネスごとに本文が届く範囲は、[metatron の README](./plugins/metatron/README.md) にあります。
 
 文書は、スキルの手順の中で承認を得た差分だけを、AI が通常の編集ツールで書きます。書いた後に、承認した文面のほかに変わった行が無いことと、書式の誤りが無いことを確かめます。スキルを通さない編集は止めません。
 
 日本語の文書では決まった見出しを使い、ほかの言語では見出しも本文もその言語で書きます。Metatron が扱わない見出しや本文が文書にあっても、警告せず、手を加えません。
 
-`/metatron:init` でコードベース解析を行い、ルートに ARCHITECTURE.md を生成します。フォルダ専用の文書は、そのフォルダで Claude Code を起動して init すると作れます。init はそのフォルダを独立した docRoot にするかを尋ね、独立させるときはそのフォルダに `metatron.config.json` を置きます。親の `paths.architecture` への登録は、親の `/metatron:update` でフォルダの文書を名指しして行います。
+`/metatron:init` でコードベース解析を行い、選んだ文書に技術的前提を書きます。フォルダ専用の文書は、そのフォルダで Claude Code を起動して init すると作れます。init はそのフォルダを独立した docRoot にするかを尋ね、独立させるときはそのフォルダに `metatron.config.json` を置きます。親の `paths.architecture` への登録は、親の `/metatron:update` でフォルダの文書を名指しして行います。
 
 `/metatron:update` は現行コードとの乖離を検出して更新します。フォルダの文書があるときは、どの文書を直すかを選べます。旧バージョンの rules(`.claude/rules/metatron/`)が残っていれば、ARCHITECTURE と `CLAUDE.md` への移行も行います。0.6 までの配置(`docs/ARCHITECTURE.md` や `paths.architecture` で指定した場所)の文書は、ルートに正本が無ければルートへ移し、正本があればフォルダの文書として残すか正本にまとめるかを選ばせます。拡張子が `.md` でないファイルは移しません。
 
@@ -201,7 +203,7 @@ ARCHITECTURE の本文は、SessionStart hook が CLI の絶対パスと更新�
 
 「今後はこうして」「覚えておいて」と頼まれたときは、`placing-instructions` スキルが CLAUDE.md・rules・スキル・hook・memory・ARCHITECTURE のどこに置くかを判定して案を示します。
 
-この文書の正本は常にルートの `ARCHITECTURE.md` です。ルートの `metatron.config.json` の `paths.architecture` に、フォルダごとに置く `ARCHITECTURE.md` を挙げられます。既定値は無しです。挙げた文書の本文は、そのフォルダのファイルを Read・Write・Edit・NotebookEdit・Bash で扱うときに PreToolUse hook が注入します。
+`ARCHITECTURE.md` を選んだプロジェクトでは、ルートの `metatron.config.json` の `paths.architecture` に、フォルダごとに置く `ARCHITECTURE.md` を挙げられます。既定値は無しです。挙げた文書の本文は、そのフォルダのファイルを Read・Write・Edit・NotebookEdit・Bash で扱うときに PreToolUse hook が注入します。
 
 ※ Metatron とは、神の記録を司り人の行いを書き留める天の書記天使の名前です。
 
