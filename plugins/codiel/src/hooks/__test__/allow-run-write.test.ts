@@ -227,6 +227,9 @@ test.each([
   "state.json::$DATA",
   "state.json.",
   "state.json ",
+  "STATE~1.JSO",
+  "subs/a/archive./1.json",
+  "subs/a/archive /1.json",
   "\u017ftate.json"
 ])("%j は許可しない", (name) => {
   const root = run()

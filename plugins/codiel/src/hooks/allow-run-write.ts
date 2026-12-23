@@ -44,8 +44,8 @@ try {
     real !== runDir &&
     isUnder(real, runDir) &&
     !STATE_JSON_PATH_RE.test(real) &&
-    // Windows では `state.json::$DATA`・`state.json.` も state.json を指す
-    !/:|[. ]$/.test(path.relative(runDir, real)) &&
+    // Windows では `state.json::$DATA`・`state.json.`・`STATE~1.JSO` も state.json を指す
+    !/:|~\d|[. ]([/\\]|$)/.test(path.relative(runDir, real)) &&
     !hasDanglingLink(real)
   if (allowed)
     process.stdout.write(

@@ -312,7 +312,7 @@ try {
   const runDir = resolvePhysicalPath(mainRoot, run.dir);
   const abs = path3.normalize(filePath);
   const real = resolvePhysicalPath(cwd, abs);
-  const allowed = runDir.endsWith(path3.sep + recordDir) && abs.includes(path3.sep + recordDir + path3.sep) && real !== runDir && isUnder(real, runDir) && !STATE_JSON_PATH_RE.test(real) && !/:|[. ]$/.test(path3.relative(runDir, real)) && !hasDanglingLink(real);
+  const allowed = runDir.endsWith(path3.sep + recordDir) && abs.includes(path3.sep + recordDir + path3.sep) && real !== runDir && isUnder(real, runDir) && !STATE_JSON_PATH_RE.test(real) && !/:|~\d|[. ]([/\\]|$)/.test(path3.relative(runDir, real)) && !hasDanglingLink(real);
   if (allowed)
     process.stdout.write(`${JSON.stringify({
       hookSpecificOutput: {
