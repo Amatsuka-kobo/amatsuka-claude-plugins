@@ -89,7 +89,7 @@
     },
     "plugins/prefetch": {
       "name": "prefetch-scripts",
-      "version": "0.2.2-dev",
+      "version": "0.2.3-dev",
     },
     "plugins/prompt-smith": {
       "name": "prompt-smith-scripts",
