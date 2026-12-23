@@ -185,9 +185,11 @@ ARCHITECTURE の本文は、SessionStart hook が CLI の絶対パスと更新�
 
 文書は、スキルの手順の中で承認を得た差分だけを、AI が通常の編集ツールで書きます。書いた後に、承認した文面のほかに変わった行が無いことと、書式の誤りが無いことを確かめます。スキルを通さない編集は止めません。
 
+日本語の文書では決まった見出しを使い、ほかの言語では見出しも本文もその言語で書きます。Metatron が扱わない見出しや本文が文書にあっても、警告せず、手を加えません。
+
 `/metatron:init` でコードベース解析を行い、ルートに ARCHITECTURE.md を生成します。フォルダ専用の文書は、そのフォルダで Claude Code を起動して init すると作れます。init はそのフォルダを独立した docRoot にするかを尋ね、独立させるときはそのフォルダに `metatron.config.json` を置きます。親の `paths.architecture` への登録は、親の `/metatron:update` でフォルダの文書を名指しして行います。
 
-`/metatron:update` は現行コードとの乖離を検出して更新します。フォルダの文書があるときは、どの文書を直すかを選べます。旧バージョンの rules(`.claude/rules/metatron/`)が残っていれば、ARCHITECTURE と `CLAUDE.md` への移行も行います。0.6 までの配置(`docs/ARCHITECTURE.md` や `paths.architecture` で指定した場所)の文書は、ルートに正本が無ければルートへ移し、正本があればフォルダの文書として残すか正本にまとめるかを選ばせます。拡張子が `.md` でないファイルは移しません。`CLAUDE.md` に残った `@ARCHITECTURE.md` の行と、移した後に指す先が無くなった @行は消します。
+`/metatron:update` は現行コードとの乖離を検出して更新します。フォルダの文書があるときは、どの文書を直すかを選べます。旧バージョンの rules(`.claude/rules/metatron/`)が残っていれば、ARCHITECTURE と `CLAUDE.md` への移行も行います。0.6 までの配置(`docs/ARCHITECTURE.md` や `paths.architecture` で指定した場所)の文書は、ルートに正本が無ければルートへ移し、正本があればフォルダの文書として残すか正本にまとめるかを選ばせます。拡張子が `.md` でないファイルは移しません。
 
 コードベースの解析と乖離の検出は、`.gitignore` などで git の ignore に当たるファイルとディレクトリを走査しません。
 

@@ -14,7 +14,7 @@ metatron-run metatron.mjs <subcommand> [options]
 | `get architecture [--section <見出し>]` | 読 | 全文と見出し一覧と行数(`lineCount`・`lineLimit`)、または指定セクションの本文。全文の行数が `lineLimit` を超えると `warnings` に 1 行が加わる |
 | `get domains` | 読 | `metatron:domains` を構造化したもの。読めないときは理由 |
 | `scan` | 読 | コードベース解析の事実 |
-| `diff-architecture` | 読 | `scan` と現行 ARCHITECTURE の乖離候補(`findings`)と、技術スタックとコマンドの定義が置かれうるファイルの一覧(`sources`)。残った旧見出し(`## レイヤー構造`・`## ディレクトリ構成と責務`・`## 保護パス`・`## ADR 一覧`)は、見出しごとに移し先を載せた `legacy_section` の所見として返す |
+| `diff-architecture` | 読 | `scan` と現行 ARCHITECTURE の乖離候補(`findings`)と、技術スタックとコマンドの定義が置かれうるファイルの一覧(`sources`)。見出しが書式のどの役割に当たるかと、無いセクションは判定しない |
 | `init-config` | 書 | `metatron.config.json` が無ければ `{ "version": 1 }` で作る。作ったか(`configCreated`)を返す |
 | `move-architecture --from <path>` | 書 | 承認後に移す候補の文書を正本の `ARCHITECTURE.md` へ移す。`paths.architecture` に挙げていた文書なら、そこから外したか(`configUpdated`)も返す |
 | `check` | 検査 | ARCHITECTURE の `metatron:checks` の定義を実行し、違反(`violations`)を返す。終了コードで結果を返す |
@@ -82,4 +82,4 @@ ARCHITECTURE の書き込みは、`updating-architecture` か `capturing-archite
 - 自分が書いた覚えの無い変更は、他の人が書いた可能性があるので戻さず、ユーザーに示して扱いを尋ねる。
 - 誤りを直した文面が承認された内容と変わるときは、書く前に承認を取り直す。
 - 書く前から読めないブロックと閉じていないフェンスは、勝手に直さず、ユーザーに示して直すかを尋ねる。
-- `# ARCHITECTURE` のタイトル行、セクションの間の空行、文書の末尾の改行は、承認を取り直さずに整えてよい。
+- 新しく作った文書のタイトル行と末尾の改行、自分が書いたセクションの前後の空行は、承認を取り直さずに整えてよい。既にある文書のタイトル行と、ほかの空行は変えない。

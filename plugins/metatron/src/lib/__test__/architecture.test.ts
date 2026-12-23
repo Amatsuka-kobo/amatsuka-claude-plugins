@@ -4,7 +4,6 @@
 
 import { describe, expect, test } from "bun:test"
 import {
-  ARCHITECTURE_HEADINGS,
   extractDomains,
   findSection,
   parseArchitecture,
@@ -16,6 +15,17 @@ import {
 function doc(...lines: string[]): string {
   return lines.join("\n")
 }
+
+const HEADINGS = [
+  "システム概要",
+  "技術スタック",
+  "ディレクトリ構成",
+  "ドメインマップ",
+  "コマンド定義",
+  "テスト方針",
+  "禁止事項",
+  "変更時の追随"
+]
 
 const ALL_SECTIONS = doc(
   "# ARCHITECTURE",
@@ -120,9 +130,7 @@ test("A1: 8 セクションの分解 — 見出し単位に正しく分割され
 
   expect(parsed.error).toBeNull()
   expect(parsed.warnings).toEqual([])
-  expect(parsed.sections.map((s) => s.heading)).toEqual([
-    ...ARCHITECTURE_HEADINGS
-  ])
+  expect(parsed.sections.map((s) => s.heading)).toEqual([...HEADINGS])
   // 分解は可逆であること(前置き + 全セクションの原文 = 元テキスト)。
   expect(parsed.preamble + parsed.sections.map((s) => s.raw).join("")).toBe(
     ALL_SECTIONS
@@ -196,7 +204,7 @@ describe("A5: ドメインマップの検証 4 項目", () => {
   })
 })
 
-test("A11: タイトルと最初の ## の間に本文 → 警告を返し、前置きを保つ", () => {
+test("A11: タイトルと最初の ## の間に本文 → 警告せず、前置きを保つ", () => {
   const withPreamble = doc(
     "# ARCHITECTURE",
     "",
@@ -209,8 +217,7 @@ test("A11: タイトルと最初の ## の間に本文 → 警告を返し、前
   )
 
   const parsed = parseArchitecture(withPreamble)
-  expect(parsed.warnings).toHaveLength(1)
-  expect(parsed.warnings[0]).toContain("本文")
+  expect(parsed.warnings).toEqual([])
   expect(parsed.preamble).toContain("見出しの外に置かれた概要の段落。")
 })
 
@@ -364,7 +371,7 @@ test("A18: 未閉フェンス → 読み取り経路は警告つきで結果を�
   expect(extractDomains(UNCLOSED).ok).toBe(false)
 })
 
-test("A19: 同名の ## 見出しが 2 つ → 最初を採り、警告を返す", () => {
+test("A19: 同名の ## 見出しが 2 つ → 最初を採り、警告しない", () => {
   const duplicated = doc(
     "# ARCHITECTURE",
     "",
@@ -385,7 +392,7 @@ test("A19: 同名の ## 見出しが 2 つ → 最初を採り、警告を返す
   const parsed = parseArchitecture(duplicated)
   expect(parsed.sections).toHaveLength(3)
   expect(findSection(parsed, "技術スタック")?.body).toContain("- 最初")
-  expect(parsed.warnings.some((w) => w.includes("技術スタック"))).toBe(true)
+  expect(parsed.warnings).toEqual([])
 })
 
 describe("追加: 契約 §4-2 の行の正規化", () => {
@@ -395,9 +402,7 @@ describe("追加: 契約 §4-2 の行の正規化", () => {
 
     expect(parsed.error).toBeNull()
     expect(parsed.eol).toBe("\r\n")
-    expect(parsed.sections.map((s) => s.heading)).toEqual([
-      ...ARCHITECTURE_HEADINGS
-    ])
+    expect(parsed.sections.map((s) => s.heading)).toEqual([...HEADINGS])
   })
 
   test("リスト項目に 2 スペース下げて置かれたフェンスも認識する", () => {
@@ -556,23 +561,6 @@ describe("追加: metatron:domains の位置と多重定義", () => {
     expect(result.domains).toBe(null)
     expect(result.warnings).toStrictEqual([])
   })
-})
-
-test("A25: ARCHITECTURE_HEADINGS は 8 要素で、禁止事項・変更時の追随が末尾に並び、旧見出し・規約・ADR 一覧を含まない", () => {
-  expect(ARCHITECTURE_HEADINGS).toHaveLength(8)
-  for (const retired of [
-    "規約",
-    "ADR 一覧",
-    "レイヤー構造",
-    "ディレクトリ構成と責務",
-    "保護パス"
-  ]) {
-    expect([...ARCHITECTURE_HEADINGS]).not.toContain(retired)
-  }
-  expect(ARCHITECTURE_HEADINGS.slice(6)).toStrictEqual([
-    "禁止事項",
-    "変更時の追随"
-  ])
 })
 
 // ---------------------------------------------------------------------------

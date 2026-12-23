@@ -411,6 +411,60 @@ function runWithEvent(
   return out.trim() === "" ? null : (JSON.parse(out) as HookOutput)
 }
 
+test("I20b: 縮めた注入は、英語の要約をピリオドで切り、最初の ## より前の本文があることを示す", () => {
+  const notice = "最初の ## 見出しより前にも本文がある。"
+  const long = "Short line.\n".repeat(900)
+  const root = project({
+    "ARCHITECTURE.md": `# Guide\n\nRead this first.\n\n## Overview\n\nThis is an API. It serves clients.\n\n## Runtime\n\nUses v1.2 only.\n\n## Details\n\n${long}`
+  })
+  const content = mustInject(root)
+  expect(content.length).toBeLessThanOrEqual(PLATFORM_MAX_CHARS)
+  expect(content).toContain(notice)
+  expect(content).toContain("- Overview: This is an API.\n")
+  expect(content).toContain("- Runtime: Uses v1.2 only.\n")
+
+  // 見出しの一覧だけになるときも示す。
+  const headingsOnly = project({
+    "ARCHITECTURE.md": `Read this first.\n\n${largeArchitecture(400, 10)}`
+  })
+  expect(mustInject(headingsOnly)).toContain(notice)
+  // 前置きがタイトルか frontmatter だけのときと、## の無い文書では示さない。
+  const large = largeArchitecture(10, 2_000)
+  for (const body of [
+    large,
+    `---\ntitle: Guide\n---\n\n${large}`,
+    `# Guide\n\n${long}`
+  ]) {
+    const root = project({ "ARCHITECTURE.md": body })
+    expect(mustInject(root)).not.toContain(notice)
+  }
+})
+
+test("I20c: 要約は略語の後で切らず、折り返した段落をつないで 1 文を採る", () => {
+  const cases = [
+    [
+      "Uses a relational store, e.g. PostgreSQL 17, for all state. More.",
+      "Uses a relational store, e.g. PostgreSQL 17, for all state."
+    ],
+    [
+      "Acme ingests events from systems, normalizes them into a common\nschema. More.",
+      "Acme ingests events from systems, normalizes them into a common schema."
+    ],
+    [
+      "依存は最小にする(e.g. lodash を入れない)。Node.js 22 で動かす。",
+      "依存は最小にする(e.g. lodash を入れない)。"
+    ],
+    ["日本語の段落を\n折り返す。次の文。", "日本語の段落を折り返す。"],
+    ["- 句点の無い項目\n- 次の項目", "句点の無い項目"]
+  ]
+  for (const [body, summary] of cases) {
+    const root = project({
+      "ARCHITECTURE.md": `# G\n\n## A\n\n${body}\n\n## B\n\n${"x\n".repeat(6_000)}`
+    })
+    expect(mustInject(root)).toContain(`- A: ${summary}\n`)
+  }
+})
+
 test("I22: 最初の ## より前の本文も注入し、# だけで書いた文書でも本文が届く", () => {
   const root = project({
     "ARCHITECTURE.md":

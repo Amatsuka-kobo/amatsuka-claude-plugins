@@ -550,7 +550,6 @@ function runChecks(root, checks) {
 }
 
 // src/lib/architecture.ts
-var ARCHITECTURE_TITLE = "# ARCHITECTURE";
 var ARCHITECTURE_LINE_LIMIT = 200;
 function splitTextLines(text) {
   if (text === "")
@@ -660,41 +659,20 @@ function parseArchitecture(text) {
     });
   }
   const preambleEnd = starts.length > 0 ? starts[0] : lines.length;
-  const warnings = [];
-  let strayLines = 0;
-  for (let i = 0;i < preambleEnd; i++) {
-    const t = lines[i].text;
-    if (t.trim() === "")
-      continue;
-    if (/^ {0,3}# /.test(t))
-      continue;
-    strayLines++;
-  }
-  if (strayLines > 0) {
-    warnings.push(`${ARCHITECTURE_TITLE} と最初の ## 見出しの間に本文が ${strayLines} 行あります。` + "冒頭の概要は `## システム概要` に移してください。");
-  }
-  const counts = new Map;
-  for (const h of headings)
-    counts.set(h, (counts.get(h) ?? 0) + 1);
-  for (const [h, n] of counts) {
-    if (n > 1) {
-      warnings.push(`## ${h} が ${n} 個あります。最初のものだけを対象にします。`);
-    }
-  }
   return {
     text,
     eol,
     preamble: joinRaw(lines, 0, preambleEnd),
     sections,
     error: scan.unclosed ? "unclosed_fence" : null,
-    warnings
+    warnings: []
   };
 }
 function parseArchitectureForRead(text) {
   const doc = parseArchitecture(text);
   if (doc.error === null)
     return doc;
-  return { ...doc, warnings: [...doc.warnings, UNCLOSED_FENCE_WARNING] };
+  return { ...doc, warnings: [UNCLOSED_FENCE_WARNING] };
 }
 function findSection(doc, heading) {
   return doc.sections.find((s) => s.heading === heading);
@@ -1133,22 +1111,6 @@ function loadConfig(startDir) {
 import { spawnSync as spawnSync2 } from "node:child_process";
 import fs4 from "node:fs";
 import path4 from "node:path";
-var ARCHITECTURE_SECTIONS = [
-  "システム概要",
-  "技術スタック",
-  "ディレクトリ構成",
-  "ドメインマップ",
-  "コマンド定義",
-  "テスト方針",
-  "禁止事項",
-  "変更時の追随"
-];
-var LEGACY_SECTIONS = {
-  レイヤー構造: "## レイヤー構造 は 0.6.4 で廃止した旧見出しです。レイヤーと許される依存方向は ## ディレクトリ構成 へ、禁止する依存方向は ## 禁止事項 へ移し、旧見出しを削除します。",
-  ディレクトリ構成と責務: "## ディレクトリ構成と責務 は 0.6.4 で廃止した旧見出しです。本文を ## ディレクトリ構成 へ移し、旧見出しを削除します。",
-  保護パス: "## 保護パス は 0.6.4 で廃止した旧見出しです。触らないパスは ## 禁止事項 へ、変更に慎重を要するパスは ## 変更時の追随 へ移し、旧見出しを削除します。",
-  "ADR 一覧": "## ADR 一覧 が残っています。metatron は ADR 機能を廃止したため、このセクションを管理しません。本文を残すなら別のファイルへ写してから、旧見出しを削除します。"
-};
 var EXCLUDED_DIRECTORY_NAMES = new Set([
   ".git",
   "node_modules",
@@ -1407,7 +1369,7 @@ function extractHeadings(text, maxHeadings) {
   }
   return { headings, truncated };
 }
-function stripFencedBlocks(text) {
+function blankFencedBlocks(text) {
   const kept = [];
   let fenceChar = null;
   let fenceLength = 0;
@@ -1416,6 +1378,7 @@ function stripFencedBlocks(text) {
     const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
     const rest = /^ {4,}/.test(line) ? line : line.replace(/^ {0,3}/, "");
     if (fenceChar !== null) {
+      kept.push("");
       const close = new RegExp(`^(\\${fenceChar}{${fenceLength},})[ \\t]*$`);
       if (close.test(rest)) {
         fenceChar = null;
@@ -1428,6 +1391,7 @@ function stripFencedBlocks(text) {
       const marker = open[1] ?? "";
       fenceChar = marker[0] ?? null;
       fenceLength = marker.length;
+      kept.push("");
       continue;
     }
     kept.push(line);
@@ -1436,17 +1400,11 @@ function stripFencedBlocks(text) {
 `);
 }
 function extractInlineCode(text) {
-  const out = [];
-  const body = stripFencedBlocks(text);
-  const re = /`([^`\n]+)`/g;
-  let m = re.exec(body);
-  while (m !== null) {
-    const token = (m[1] ?? "").trim();
-    if (token !== "")
-      out.push(token);
-    m = re.exec(body);
-  }
-  return out;
+  return blankFencedBlocks(text).split(`
+`).flatMap((body, index) => [...body.matchAll(/`([^`]+)`/g)].map((m) => ({
+    code: (m[1] ?? "").trim(),
+    line: index + 1
+  })));
 }
 var GIT_REPOSITORY_ENV_KEYS = [
   "GIT_DIR",
@@ -2049,38 +2007,9 @@ function scan(startDir, options = {}) {
   }
 }
 var FINDING_ORDER = {
-  section_missing: 0,
-  legacy_section: 1,
-  domain_gap: 7,
-  domain_dead_glob: 8
+  domain_gap: 0,
+  domain_dead_glob: 1
 };
-function normalizeSections(sections) {
-  const map = new Map;
-  if (Array.isArray(sections)) {
-    for (const section of sections) {
-      if (section === null || typeof section !== "object")
-        continue;
-      const heading = String(section.heading ?? "").trim();
-      if (heading === "")
-        continue;
-      if (map.has(heading))
-        continue;
-      map.set(heading, String(section.body ?? ""));
-    }
-    return map;
-  }
-  if (isPlainObject2(sections)) {
-    for (const [heading, body] of Object.entries(sections)) {
-      const key = heading.trim();
-      if (key === "")
-        continue;
-      if (map.has(key))
-        continue;
-      map.set(key, typeof body === "string" ? body : "");
-    }
-  }
-  return map;
-}
 var SOURCE_FILE_RES = [
   /^package\.json$/,
   /^deno\.jsonc?$/,
@@ -2173,17 +2102,17 @@ function segmentMayMatchExcluded(segment) {
   const re = new RegExp(`^${segment.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]")}$`);
   return [...EXCLUDED_DIRECTORY_NAMES].some((name) => re.test(name));
 }
-function diffDirectories(result, section, body, skipped) {
-  if (body === undefined)
+function diffDirectories(result, text, skipped) {
+  if (text === "")
     return;
-  const unlisted = result.tree.filter((entry) => entry.type === "directory" && entry.depth === 1 && !body.includes(entry.path)).map((entry) => entry.path);
+  const unlisted = result.tree.filter((entry) => entry.type === "directory" && entry.depth === 1 && !text.includes(entry.path)).map((entry) => entry.path);
   if (unlisted.length > 0) {
-    skipped.push(`ディレクトリ構成の未記載: ## ${section} に名前の無いトップレベルのディレクトリ(${unlisted.join(", ")})は、全件を書かない規定のため乖離として扱いませんでした。`);
+    skipped.push(`ディレクトリ構成の未記載: 文書に名前の無いトップレベルのディレクトリ(${unlisted.join(", ")})は、全件を書かない規定のため乖離として扱いませんでした。`);
   }
   const seen = new Set;
   const unconfirmed = [];
-  for (const raw of extractInlineCode(body)) {
-    const token = raw.replace(/\/+$/, "");
+  for (const { code, line } of extractInlineCode(text)) {
+    const token = code.replace(/\/+$/, "");
     if (token === "" || seen.has(token))
       continue;
     seen.add(token);
@@ -2197,10 +2126,10 @@ function diffDirectories(result, section, body, skipped) {
       continue;
     if (existsFromRoot(result.root, token))
       continue;
-    unconfirmed.push(token);
+    unconfirmed.push(`${token}(${line} 行目)`);
   }
   if (unconfirmed.length > 0) {
-    skipped.push(`ディレクトリの実在の未確認: ## ${section} に書かれた次のパスは、ルートからは実在を確かめられませんでした。パッケージ内の相対パスやリンクの先でありうるため、消えたとは断定していません。どこを指すかを確かめてください: ${unconfirmed.join(", ")}`);
+    skipped.push(`ディレクトリの実在の未確認: 文書に書かれた次のパスは、ルートからは実在を確かめられませんでした。パッケージ内の相対パスやリンクの先でありうるため、消えたとは断定していません。どこを指すかを確かめてください: ${unconfirmed.join(", ")}`);
   }
 }
 function diffDomains(result, domains, findings, skipped) {
@@ -2264,32 +2193,9 @@ function diffArchitectureInner(input) {
   const findings = [];
   const skipped = [];
   const warnings = [];
-  const sections = normalizeSections(input.sections);
-  const exists = input.architectureExists ?? sections.size > 0;
-  for (const heading of ARCHITECTURE_SECTIONS) {
-    if (exists && sections.has(heading))
-      continue;
-    findings.push({
-      kind: "section_missing",
-      section: heading,
-      subject: heading,
-      detail: exists ? `## ${heading} が ARCHITECTURE にありません。` : `ARCHITECTURE が無いため ## ${heading} もありません。`
-    });
-  }
-  for (const [heading, detail] of Object.entries(LEGACY_SECTIONS)) {
-    if (!exists || !sections.has(heading))
-      continue;
-    findings.push({
-      kind: "legacy_section",
-      section: heading,
-      subject: heading,
-      detail
-    });
-  }
   const sources = collectSources(input.scan, skipped);
   skipped.push("技術スタック / コマンド定義の突き合わせ: 要約として書く節のため機械的には検出しません。書かれた技術とコマンドが sources に残っているかを読んで確かめてください。");
-  const directorySection = sections.has("ディレクトリ構成") ? "ディレクトリ構成" : "ディレクトリ構成と責務";
-  diffDirectories(input.scan, directorySection, sections.get(directorySection), skipped);
+  diffDirectories(input.scan, input.text, skipped);
   diffDomains(input.scan, input.domains, findings, skipped);
   findings.sort((a, b) => FINDING_ORDER[a.kind] - FINDING_ORDER[b.kind] || compareStrings(a.subject, b.subject));
   return { findings, sources, skipped, warnings };
@@ -2533,18 +2439,13 @@ function runDiffArchitecture(ctx) {
     }
     const doc = parseArchitectureForRead(file.text);
     const domains = extractDomains(file.text);
-    const sections = doc.sections.map((section) => ({
-      heading: section.heading,
-      body: section.body
-    }));
     const scanned = scan(ctx.cwd, {
       root: target.baseDir,
       boundary: config.docRoot
     });
     const result = diffArchitecture({
       scan: scanned,
-      sections,
-      architectureExists: file.exists,
+      text: file.text,
       domains: domains.ok ? domains.domains : null
     });
     const warnings = [
