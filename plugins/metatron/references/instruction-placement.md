@@ -4,16 +4,18 @@
 
 ## 文面の置き場
 
+表の「管理する文書」は、`get config` の `document` が示す文書である。`document` が `AGENTS.md` のときは、6 行目と 7 行目の `CLAUDE.md` を `AGENTS.md` に読み替える。`CLAUDE.md` を新しく作ると、Claude Code が `AGENTS.md` を読まなくなる。
+
 上から順に当て、最初に当たった行の置き場を採る。
 
 | 順 | 内容の性質 | 置き場 |
 | --- | --- | --- |
 | 1 | 設定ファイルやコードの 1 か所から全部得られ、方針・使い分け・前提を何も加えていない | 書かない |
 | 2 | 利用者 1 人だけに当てる好みや環境の事情 | memory。どのリポジトリにも当てたいときはユーザー単位の `~/.claude/CLAUDE.md` |
-| 3 | 成果物の決まり(`document-boundary.md` で ARCHITECTURE に当たるもの) | ARCHITECTURE |
+| 3 | 成果物の決まり(`document-boundary.md` で成果物の決まりに当たるもの) | 管理する文書 |
 | 4 | 特定のパスを触るときだけ要り、compaction の後に一時的に読まれなくなっても困らない決まり | `paths` 付きの rules |
 | 5 | ときどき行う作業の手順そのもの(ステップの列) | スキル |
-| 6 | 作業の進め方の決まりと、作業に使う参照先(`document-boundary.md` で CLAUDE.md に当たるもの)。たまにしか行わない作業に付く決まりも含む | CLAUDE.md |
+| 6 | 作業の進め方の決まりと、作業に使う参照先(`document-boundary.md` で作業の進め方に当たるもの)。たまにしか行わない作業に付く決まりも含む | CLAUDE.md |
 | 7 | 上のどれにも当たらない事実 | リポジトリの全員が知るべき事実は CLAUDE.md、利用者 1 人だけが使う事実と期限のように古くなる事実は memory |
 
 - 1 行目は、導けるだけでは当てない。読まずに誤るおそれのある内容は、2 行目以降に当てる。
@@ -29,5 +31,5 @@
 | 決まりの形 | 強制の手段 |
 | --- | --- |
 | 特定のツールの呼び出しやパスへの書き込みを止める | hook、または permissions の deny |
-| 構造の決まり(import の方向など) | lint などの検査。ECMAScript の import の方向なら ARCHITECTURE の検査の定義(`check-format.md`) |
+| 構造の決まり(import の方向など) | lint などの検査。ECMAScript の import の方向なら管理する文書の検査の定義(`check-format.md`) |
 | 完了の前に必ず行う検査 | Stop hook など |

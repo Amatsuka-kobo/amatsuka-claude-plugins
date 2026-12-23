@@ -5,7 +5,9 @@ description: 今後の振る舞いを残すとき、書く前に置き場(CLAUDE
 
 # 指示の置き場の判定
 
-残す内容の置き場を決め、案を示す。ARCHITECTURE に当たる内容だけを書き込みまで進め、それ以外の書き込みはセッションに任せる。
+残す内容の置き場を決め、案を示す。書き込みまで進めるのは、管理する文書が `ARCHITECTURE.md` のプロジェクトで、その文書に当たる内容だけである。それ以外の書き込みはセッションに任せる。
+
+管理する文書は、`metatron-run metatron.mjs get config` の `document` が示す。手順 3 の前に読む。`metatron-run` が見つからないときは、`../../references/cli-usage.md` の呼び方に従う。
 
 ユーザーに尋ねるときは、`../../references/asking-the-user.md` に従う。
 
@@ -13,7 +15,7 @@ description: 今後の振る舞いを残すとき、書く前に置き場(CLAUDE
 
 1. 残す内容を、1 つの決まりまたは 1 つの事実ごとに分ける。
 2. ユーザーが置き場の名前を挙げた件は、その置き場を採り、表に当てない。名指しかどうかは `../../references/instruction-placement.md` の冒頭に従う。名指しの件は承認済みとして扱う。
-3. 残りの件を 1 件ずつ `../../references/instruction-placement.md` の「文面の置き場」に上から当てる。ARCHITECTURE と CLAUDE.md の区別は `../../references/document-boundary.md` に従う。
+3. 残りの件を 1 件ずつ `../../references/instruction-placement.md` の「文面の置き場」に上から当てる。成果物の決まりと作業の進め方の区別は `../../references/document-boundary.md` に従う。
 4. 強制の案の条件に当たる件には、「強制の案」も当てる。
 5. 置き場の案を応答の本文に書いてユーザーに示し、件ごとに承認を得る。自分で残そうとした内容も同じく承認を得る。
    - 否認された件は、別の置き場を示し直すか、残さないかをユーザーに尋ねる。
@@ -24,6 +26,7 @@ description: 今後の振る舞いを残すとき、書く前に置き場(CLAUDE
    - 項目が他の内容も持つときは、その内容の部分だけを消す案にする。
 8. 承認された置き場ごとに進める。ARCHITECTURE 以外の件の案を示し終えてから、ARCHITECTURE の件に進む。
    - ARCHITECTURE 以外: 案を示す。書き込みはセッションに任せ、その書き込みを待たずに次へ進む。
+   - 管理する文書が `CLAUDE.md` か `AGENTS.md` のとき: 3 行目に当たる件も、案を示して書き込みをセッションに任せる。次の 2 項目は行わない。
    - ARCHITECTURE があるとき: `updating-architecture` スキルを起動し、承認済みの依頼された変更として渡す。
    - ARCHITECTURE が無いとき: `capturing-architecture` スキルで初版を作るかを尋ねる。初版を書き込んだ後に、`updating-architecture` スキルを起動して同じ件を依頼された変更として渡す。作らないと決まったら、CLAUDE.md を代わりの置き場として示し直す。
 
@@ -37,6 +40,7 @@ description: 今後の振る舞いを残すとき、書く前に置き場(CLAUDE
 3. 「応答は結論から書く」 → memory(2 行目: 利用者 1 人だけに当てる好み)
 ```
 
+- 管理する文書が `CLAUDE.md` か `AGENTS.md` のときは、3 行目の置き場にその名前を書く。
 - 当たった行の番号と性質を添える。
 - 強制の案に当たるときは、同じ行に併記する。
 
