@@ -29118,9 +29118,24 @@ function matchesType(value, param) {
     return true;
   return param.types.some((type) => type === "string" && typeof value === "string" || type === "integer" && typeof value === "number" && Number.isInteger(value) || type === "number" && typeof value === "number" || type === "boolean" && typeof value === "boolean");
 }
+var AUTH_PREFIX = /^(?:bearer|basic)\s+/i;
+function authForms(value, basic) {
+  const colon = value.indexOf(":");
+  return [
+    value,
+    value.replace(AUTH_PREFIX, ""),
+    ...basic ? [
+      Buffer.from(value, "utf8").toString("base64"),
+      colon < 0 ? "" : value.slice(colon + 1)
+    ] : []
+  ].flatMap((form) => [
+    form,
+    new URLSearchParams([["", form]]).toString().slice(1)
+  ]);
+}
 function containsAuthValue(value, authValues) {
   const text = String(value);
-  const credential = text.replace(/^(?:bearer|basic)\s+/i, "");
+  const credential = text.replace(AUTH_PREFIX, "");
   return authValues.some((auth) => auth !== "" && (text === auth || credential === auth || auth.length >= AUTH_VALUE_PARTIAL_MIN && text.includes(auth)));
 }
 function buildTargets(op, inputs, recent, authValues = []) {
@@ -29508,7 +29523,7 @@ function specSource(args) {
         if (!authKeys.has(key))
           return [];
         const scheme = Object.hasOwn(schemes, key) ? schemes[key] : undefined;
-        return scheme?.type === "http" && scheme.scheme === "basic" ? [value, Buffer.from(value, "utf8").toString("base64")] : [value];
+        return authForms(value, scheme?.type === "http" && scheme.scheme === "basic");
       }));
       if (!targets.ok)
         return {

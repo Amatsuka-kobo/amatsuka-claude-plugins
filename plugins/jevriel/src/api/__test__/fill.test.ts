@@ -1472,10 +1472,27 @@ describe("specSource", () => {
       })
     })
 
-    const queryOp: Partial<Operation> = { parameters: [param({ name: "q" })] }
+    const queryOp: Partial<Operation> = {
+      parameters: [param({ name: "q", types: null })]
+    }
     it.each([
       ["query", queryOp, "q"],
-      ["path", pathOp("userId"), "userId"]
+      [
+        "path",
+        {
+          path: "/users/{userId}",
+          parameters: [
+            param({
+              name: "userId",
+              in: "path",
+              style: "simple",
+              explode: false,
+              types: null
+            })
+          ]
+        },
+        "userId"
+      ]
     ] as Array<
       [string, Partial<Operation>, string]
     >)("never fills the %s from a response that contains an authentication value", async (_label, op, note) => {
@@ -1490,7 +1507,14 @@ describe("specSource", () => {
         [{ bearerAuth: "1234567" }, "Bearer 1234567"],
         [{ bearerAuth: "x", oauth: "OTHER-TOKEN" }, "OTHER-TOKEN"],
         [{ bearerAuth: "x", basicAuth: "alice:pw" }, "alice:pw"],
-        [{ bearerAuth: "x", basicAuth: "alice:pw" }, `Basic ${basic}`]
+        [{ bearerAuth: "x", basicAuth: "alice:pw" }, `Basic ${basic}`],
+        [{ bearerAuth: "x", basicAuth: "alice:pw" }, "pw"],
+        [{ bearerAuth: "x", basicAuth: "alice:p:ssword" }, "is p:ssword"],
+        [{ bearerAuth: "x", ApiKeyAuth: "Bearer DUMMY-TOKEN" }, "DUMMY-TOKEN"],
+        [
+          { bearerAuth: "x", api_key: "ab+cd/ef=" },
+          "https://api.example.test/?api_key=ab%2Bcd%2Fef%3D"
+        ]
       ] as Array<[Record<string, string>, unknown]>) {
         const { result, jev } = await build(op, inputs, { token: value })
         expect(result).toEqual({ ok: false, stuck: "missing_input", note })
@@ -1502,6 +1526,11 @@ describe("specSource", () => {
       ["an unrelated value", { bearerAuth: "DUMMY-TOKEN" }, "42"],
       ["a value next to an empty credential", { bearerAuth: "" }, "42"],
       ["an empty value next to an empty credential", { bearerAuth: "" }, ""],
+      [
+        "the user name of a basic credential",
+        { bearerAuth: "x", basicAuth: "alice:pw" },
+        "alice"
+      ],
       ["a value containing a short one", { bearerAuth: "1234567" }, "x1234567"]
     ])("still fills from %s", async (_label, inputs, value) => {
       const { result } = await build(queryOp, inputs, { id: value })

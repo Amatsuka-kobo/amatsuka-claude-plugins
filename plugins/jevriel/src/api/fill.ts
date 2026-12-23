@@ -140,13 +140,35 @@ function matchesType(value: Leaf["value"], param: OperationParam): boolean {
   )
 }
 
-// 短い認証の値は無関係な値にも部分一致しやすいので、全体が一致したときだけ当てる
+const AUTH_PREFIX = /^(?:bearer|basic)\s+/i
+
+// 認証の値が応答に返るときの形を並べる
+function authForms(value: string, basic: boolean): string[] {
+  const colon = value.indexOf(":")
+  return [
+    value,
+    value.replace(AUTH_PREFIX, ""),
+    ...(basic
+      ? [
+          Buffer.from(value, "utf8").toString("base64"),
+          colon < 0 ? "" : value.slice(colon + 1)
+        ]
+      : [])
+  ].flatMap((form) => [
+    form,
+    // クエリで送った値は、URL の中でエンコードされた形になる
+    new URLSearchParams([["", form]]).toString().slice(1)
+  ])
+}
+
+// 短い認証の値は無関係な値にも部分一致しやすいので、
+// 全体か、Bearer・Basic を外した部分が一致したときだけ当てる
 function containsAuthValue(
   value: Leaf["value"],
   authValues: readonly string[]
 ): boolean {
   const text = String(value)
-  const credential = text.replace(/^(?:bearer|basic)\s+/i, "")
+  const credential = text.replace(AUTH_PREFIX, "")
   return authValues.some(
     (auth) =>
       auth !== "" &&
@@ -755,13 +777,13 @@ export function specSource(args: {
           Object.entries(ctx.inputs).filter(([key]) => !authKeys.has(key))
         ),
         ctx.recent,
-        // basic は base64 にして送るので、その形で応答に返ることもある
         Object.entries(ctx.inputs).flatMap(([key, value]) => {
           if (!authKeys.has(key)) return []
           const scheme = Object.hasOwn(schemes, key) ? schemes[key] : undefined
-          return scheme?.type === "http" && scheme.scheme === "basic"
-            ? [value, Buffer.from(value, "utf8").toString("base64")]
-            : [value]
+          return authForms(
+            value,
+            scheme?.type === "http" && scheme.scheme === "basic"
+          )
         })
       )
       if (!targets.ok)
