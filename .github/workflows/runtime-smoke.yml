@@ -1,4 +1,5 @@
-# 全プラグインの hooks.json・grok-hooks.json の1行と MCP サーバーの宣言を、3つの OS と Node.js・Bun・Deno のそれぞれで実際に動かす。
+# 全プラグインの hooks.json・grok-hooks.json の1行と MCP サーバーの宣言を、Linux・Windows と Node.js・Bun・Deno のそれぞれで実際に動かす。
+# macOS では、macos.yml が週1回流す。
 # 各ジョブは選んだ実行環境だけを PATH に残して流し、node で流した結果と出力が一致することを確かめる。
 # 取り決めは harness-docs/design/2026-12-16-js-runtime-switching-design.md の1〜3と5を参照。
 name: runtime-smoke
@@ -35,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
         runtime: [node, bun, deno]
         # 空なら mise.toml の Node.js を使う
         node: [""]
