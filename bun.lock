@@ -20,7 +20,7 @@
     },
     "plugins/basic-design": {
       "name": "basic-design-generator",
-      "version": "0.7.1-dev",
+      "version": "0.7.2-dev",
       "dependencies": {
         "elkjs": "0.11.1",
       },
@@ -97,7 +97,7 @@
     },
     "plugins/raphael": {
       "name": "raphael-scripts",
-      "version": "0.3.1-dev",
+      "version": "0.3.2-dev",
     },
     "plugins/raziel": {
       "name": "raziel-scripts",

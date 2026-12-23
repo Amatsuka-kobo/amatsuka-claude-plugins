@@ -37,14 +37,10 @@ AskUserQuestion で次を確認し、**以降の全成果物に引き継ぐ**(�
 
 ### 3. 成果物の選択
 
-AskUserQuestion(multiSelect)で作る成果物を選んでもらう:
+AskUserQuestion を 1 回呼び、次の 2 問(どちらも multiSelect)で作る成果物を選んでもらう。1 問の選択肢は 4 件までである。
 
-- ER図(er-diagram)
-- 画面遷移図(screen-flow)
-- システム構成図(system-architecture)
-- シーケンス図(sequence-diagram)
-- API/IF 一覧(api-list)
-- 非機能要件チェックリスト(nfr-checklist)
+- 1 問目: 画面遷移図(screen-flow)・ER図(er-diagram)・シーケンス図(sequence-diagram)・「この中からは作らない」
+- 2 問目: システム構成図(system-architecture)・API/IF 一覧(api-list)・非機能要件チェックリスト(nfr-checklist)・「この中からは作らない」
 
 推奨順を添えて提示する: **画面遷移 → ER → シーケンス → 構成図 → API一覧 → 非機能**(画面とデータが決まると後続の粒度が定まりやすい)。ユーザーの希望があればその順に従う。
 
