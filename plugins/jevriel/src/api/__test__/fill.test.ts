@@ -1295,6 +1295,265 @@ describe("specSource", () => {
     expect(jev).not.toHaveBeenCalled()
   })
 
+  describe("authentication inputs", () => {
+    const schemes: LoadedSpec["schemes"] = {
+      bearerAuth: { name: "bearerAuth", type: "http", scheme: "bearer" },
+      basicAuth: { name: "basicAuth", type: "http", scheme: "basic" },
+      oauth: { name: "oauth", type: "unsupported" },
+      ApiKeyAuth: {
+        name: "ApiKeyAuth",
+        type: "apiKey",
+        in: "header",
+        paramName: "X-API-Key"
+      },
+      api_key: {
+        name: "api_key",
+        type: "apiKey",
+        in: "query",
+        paramName: "api_key"
+      }
+    }
+    const build = async (
+      overrides: Partial<Operation>,
+      inputs: Record<string, string>,
+      body?: unknown
+    ) => {
+      const jev = fakeJev()
+      const op = operation({
+        path: "/items",
+        security: [["bearerAuth"]],
+        ...overrides
+      })
+      const result = await specSource({
+        spec: { ...loadedSpec, schemes },
+        operations: [op],
+        headers: {}
+      }).build(
+        op.name,
+        {
+          ...context,
+          inputs,
+          recent: body === undefined ? [] : [recent("login", body)]
+        },
+        jev
+      )
+      return { result, jev }
+    }
+    const pathOp = (name: string): Partial<Operation> => ({
+      path: `/users/{${name}}`,
+      parameters: [param({ name, in: "path", style: "simple", explode: false })]
+    })
+    const jsonBody: Operation["body"] = {
+      required: true,
+      contentTypes: ["application/json"],
+      json: true,
+      examples: [],
+      description: null
+    }
+
+    it.each([
+      ["path", pathOp("userId"), { bearerAuth: "DUMMY" }, "userId"],
+      [
+        "query",
+        { parameters: [param({ name: "q" })] },
+        { bearerAuth: "DUMMY" },
+        "q"
+      ],
+      [
+        "header",
+        {
+          parameters: [
+            param({
+              name: "X-Id",
+              in: "header",
+              style: "simple",
+              explode: false
+            })
+          ]
+        },
+        { bearerAuth: "DUMMY" },
+        "X-Id"
+      ],
+      ["body", { body: jsonBody }, { bearerAuth: '{"token":"DUMMY"}' }, "body"],
+      [
+        "path of an operation without security, for an unsupported scheme",
+        { ...pathOp("userId"), security: null },
+        { oauth: "DUMMY" },
+        "userId"
+      ],
+      [
+        "path, for a scheme name missing from securitySchemes",
+        { ...pathOp("userId"), security: [["ghost"]] },
+        { ghost: "DUMMY" },
+        "userId"
+      ],
+      [
+        "path parameter named like the applied query apiKey",
+        { ...pathOp("api_key"), security: [["api_key"]] },
+        { api_key: "DUMMY" },
+        "api_key"
+      ],
+      [
+        "path parameter named like the scheme",
+        pathOp("bearerAuth"),
+        { bearerAuth: "DUMMY" },
+        "bearerAuth"
+      ]
+    ] as Array<
+      [string, Partial<Operation>, Record<string, string>, string]
+    >)("never fills the %s from an authentication input", async (_label, overrides, inputs, note) => {
+      const { result, jev } = await build(overrides, inputs)
+      expect(result).toEqual({ ok: false, stuck: "missing_input", note })
+      expect(jev).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      "userId",
+      "bearerAuth"
+    ])("fills path parameter %s from another key and still authenticates", async (name) => {
+      const { result, jev } = await build(pathOp(name), {
+        bearerAuth: "DUMMY",
+        other: "42"
+      })
+      expect(result).toMatchObject({
+        ok: true,
+        request: {
+          url: "https://api.example.test/api/users/42",
+          headers: { Authorization: "Bearer DUMMY" }
+        }
+      })
+      expect(jev).not.toHaveBeenCalled()
+    })
+
+    it("keeps authentication keys out of the Jev options", async () => {
+      const { jev } = await build(pathOp("userId"), {
+        bearerAuth: "DUMMY",
+        userId: "42",
+        other: "7"
+      })
+      expect(jev).toHaveBeenCalledTimes(1)
+      expect(jev.mock.calls[0]?.[0].questions.p1).toHaveProperty("options", {
+        c1: 'input "userId"',
+        c2: 'input "other"'
+      })
+    })
+
+    it("lets authentication supply a required parameter it already sets", async () => {
+      const header = await build(
+        {
+          security: [["ApiKeyAuth"]],
+          parameters: [
+            param({
+              name: "X-Api-Key",
+              in: "header",
+              style: "simple",
+              explode: false
+            })
+          ]
+        },
+        { ApiKeyAuth: "DUMMY" }
+      )
+      expect(header.result).toMatchObject({
+        ok: true,
+        request: { headers: { "X-API-Key": "DUMMY" } },
+        values: []
+      })
+      const query = await build(
+        {
+          security: [["api_key"]],
+          parameters: [param({ name: "api_key" })]
+        },
+        { api_key: "DUMMY" }
+      )
+      expect(query.result).toMatchObject({
+        ok: true,
+        request: { url: "https://api.example.test/api/items?api_key=DUMMY" },
+        values: []
+      })
+    })
+
+    const queryOp: Partial<Operation> = {
+      parameters: [param({ name: "q", types: null })]
+    }
+    it.each([
+      ["query", queryOp, "q"],
+      [
+        "path",
+        {
+          path: "/users/{userId}",
+          parameters: [
+            param({
+              name: "userId",
+              in: "path",
+              style: "simple",
+              explode: false,
+              types: null
+            })
+          ]
+        },
+        "userId"
+      ]
+    ] as Array<
+      [string, Partial<Operation>, string]
+    >)("never fills the %s from a response that contains an authentication value", async (_label, op, note) => {
+      const basic = Buffer.from("alice:pw").toString("base64")
+      for (const [inputs, value] of [
+        [{ bearerAuth: "DUMMY-TOKEN" }, "DUMMY-TOKEN"],
+        [{ bearerAuth: "DUMMY-TOKEN" }, "Bearer DUMMY-TOKEN"],
+        [{ bearerAuth: "DUMMY-TOKEN" }, "a=1; t=DUMMY-TOKEN; b=2"],
+        [{ bearerAuth: "12345678" }, 12345678],
+        [{ bearerAuth: "12345678" }, "x12345678x"],
+        [{ bearerAuth: "1234567" }, "1234567"],
+        [{ bearerAuth: "1234567" }, "Bearer 1234567"],
+        [{ bearerAuth: "x", oauth: "OTHER-TOKEN" }, "OTHER-TOKEN"],
+        [{ bearerAuth: "x", basicAuth: "alice:pw" }, "alice:pw"],
+        [{ bearerAuth: "x", basicAuth: "alice:pw" }, `Basic ${basic}`],
+        [{ bearerAuth: "x", basicAuth: "alice:pw" }, "pw"],
+        [{ bearerAuth: "x", basicAuth: "alice:p:ssword" }, "is p:ssword"],
+        [{ bearerAuth: "x", ApiKeyAuth: "Bearer DUMMY-TOKEN" }, "DUMMY-TOKEN"],
+        [
+          { bearerAuth: "x", api_key: "ab+cd/ef=" },
+          "https://api.example.test/?api_key=ab%2Bcd%2Fef%3D"
+        ]
+      ] as Array<[Record<string, string>, unknown]>) {
+        const { result, jev } = await build(op, inputs, { token: value })
+        expect(result).toEqual({ ok: false, stuck: "missing_input", note })
+        expect(jev).not.toHaveBeenCalled()
+      }
+    })
+
+    it.each([
+      ["an unrelated value", { bearerAuth: "DUMMY-TOKEN" }, "42"],
+      ["a value next to an empty credential", { bearerAuth: "" }, "42"],
+      ["an empty value next to an empty credential", { bearerAuth: "" }, ""],
+      [
+        "the user name of a basic credential",
+        { bearerAuth: "x", basicAuth: "alice:pw" },
+        "alice"
+      ],
+      ["a value containing a short one", { bearerAuth: "1234567" }, "x1234567"]
+    ])("still fills from %s", async (_label, inputs, value) => {
+      const { result } = await build(queryOp, inputs, { id: value })
+      expect(result).toMatchObject({
+        ok: true,
+        request: { url: `https://api.example.test/api/items?q=${value}` }
+      })
+    })
+
+    it("keeps authentication values in responses out of the Jev options", async () => {
+      const { jev } = await build(
+        queryOp,
+        { bearerAuth: "DUMMY-TOKEN" },
+        { token: "DUMMY-TOKEN", id: "42", name: "alice" }
+      )
+      expect(jev).toHaveBeenCalledTimes(1)
+      expect(jev.mock.calls[0]?.[0].questions.p1).toHaveProperty("options", {
+        c1: 'response steps.login.body.id: "42"',
+        c2: 'response steps.login.body.name: "alice"'
+      })
+    })
+  })
+
   it("reports fill budget overflow without calling Jev", async () => {
     const jev = fakeJev()
     const op = operation({

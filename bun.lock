@@ -20,25 +20,25 @@
     },
     "plugins/basic-design": {
       "name": "basic-design-generator",
-      "version": "0.7.1-dev",
+      "version": "0.7.2-dev",
       "dependencies": {
         "elkjs": "0.11.1",
       },
     },
     "plugins/better-agentics": {
       "name": "better-agentics-scripts",
-      "version": "0.1.0-dev",
+      "version": "0.1.1-dev",
       "dependencies": {
         "@typesafe-ai/sdk": "0.6.0",
       },
     },
     "plugins/chat-history": {
       "name": "chat-history-scripts",
-      "version": "0.8.6",
+      "version": "0.8.7",
     },
     "plugins/codiel": {
       "name": "codiel-scripts",
-      "version": "1.5.1",
+      "version": "1.5.2",
       "devDependencies": {
         "metatron-scripts": "workspace:*",
       },
@@ -56,7 +56,7 @@
     },
     "plugins/gh-utility": {
       "name": "gh-utility-scripts",
-      "version": "0.6.2-dev",
+      "version": "0.6.3-dev",
     },
     "plugins/guidepost": {
       "name": "guidepost-scripts",
@@ -64,7 +64,7 @@
     },
     "plugins/jevriel": {
       "name": "jevriel-scripts",
-      "version": "0.3.2-dev",
+      "version": "0.3.3-dev",
       "dependencies": {
         "@modelcontextprotocol/sdk": "^1.32.3",
         "@typesafe-ai/sdk": "0.6.0",
@@ -77,7 +77,7 @@
     },
     "plugins/metatron": {
       "name": "metatron-scripts",
-      "version": "0.8.6-dev",
+      "version": "0.8.7-dev",
     },
     "plugins/native-japanese": {
       "name": "native-japanese-scripts",
@@ -85,11 +85,11 @@
     },
     "plugins/pitcrew": {
       "name": "pitcrew-scripts",
-      "version": "0.11.1-dev",
+      "version": "0.11.2-dev",
     },
     "plugins/prefetch": {
       "name": "prefetch-scripts",
-      "version": "0.2.2-dev",
+      "version": "0.2.3-dev",
     },
     "plugins/prompt-smith": {
       "name": "prompt-smith-scripts",
@@ -97,7 +97,7 @@
     },
     "plugins/raphael": {
       "name": "raphael-scripts",
-      "version": "0.3.1-dev",
+      "version": "0.3.2-dev",
     },
     "plugins/raziel": {
       "name": "raziel-scripts",

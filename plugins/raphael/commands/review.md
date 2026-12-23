@@ -28,13 +28,12 @@ raphael-run list-antibodies.mjs --json --include-body
 
 ## 2. 対象選択
 
-抗体が1件以上あるとき、AskUserQuestion を1回使い、次の選択肢を提示します。
+抗体が1件以上あるとき、AskUserQuestion を1回使い、次の選択肢を提示します。質問文に「やめるときは Other に「終了」と入力」と書きます。
 
 - `active を順番にレビュー(推奨)`
 - `IDを指定してレビュー`（Other で ID を入力）
 - `confirmed / expired も含めて選ぶ`（Other で ID を入力）
 - `audit 結果を順にレビュー`
-- `終了`
 
 `audit 結果を順にレビュー` を選んだら、まず次を実行して結果を表示する。
 
@@ -52,7 +51,7 @@ raphael-run update-antibody.mjs audit
 
 母集団が既定 50 件に満たないときは `breadth.checked` が `false`(`reason` が `corpus_too_small`)になり、`noisy` は付かない。`trigger.tool` が `Edit` / `Write` のときは `reason` が `tool_not_applicable` になる。
 
-ID の入力が空、または一覧に存在しない場合は、更新せず理由を表示して同じ質問を再提示します。`終了` なら更新せず終了します。
+Other に「終了」と入力されたら更新せず終了します。ID の入力が空、または一覧に存在しない場合は、更新せず理由を表示して同じ質問を再提示します。
 
 `active を順番にレビュー(推奨)` を選んだ場合は queue mode です。**この開始時点で取得した active 抗体だけ**を snapshot として固定し、上記の `ineffective` 降順(true が先) → `last_fired` 降順（null末尾）→ `created` 降順 → `id` 昇順で最後まで処理します。各操作後に一覧を再取得しても、queue の順序・対象・cursor は変更しません。レビュー中に新規作成または更新された別の抗体は、この queue に加えず次回の `/raphael:review` で扱います。
 
@@ -78,15 +77,15 @@ ID mode では、表示上の一覧・要約に使用する順序は全体一覧
 
 ## 4. 1件の操作
 
-各抗体について AskUserQuestion を使い、次の選択肢を提示します。
+各抗体について AskUserQuestion を使い、次の選択肢を提示します。1問の選択肢は4件までなので、`status` で出し分けます。
 
-- `承認`
+- `承認`（`status` が `confirmed` 以外のときだけ）
 - `却下`
 - `編集`
 - `格下げ`（`status === "confirmed"` のときだけ）
 - `スキップ/終了`
 
-`格下げ` は `status === "confirmed"` の抗体にだけ選択肢として出します。他の status では出しません。
+`confirmed` の抗体では、状態を変えない `承認` の代わりに `格下げ` を出します。他の status では `格下げ` を出しません。
 
 ### 承認
 

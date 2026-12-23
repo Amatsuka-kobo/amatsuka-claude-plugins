@@ -39,7 +39,7 @@ description: 既存の GitHub Issue をタスク分解し、子 Issue を起票�
 ディスカッションに入る前に、AskUserQuestion で次を確認する:
 
 - **子 Issue 本文の言語**: 親 Issue・README からリポジトリの言語を推定し、推奨案として提示して確認する
-- **Issue Template**: 子 Issue はタスク型の軽量本文(後述)なので「テンプレートを使わない」を推奨とする。ただし JSON の `blankIssuesEnabled: false` のときは「使わない」を選択肢に出さず、`templates` 一覧(`name`・`about` を添える)から選択してもらう
+- **Issue Template**: 子 Issue はタスク型の軽量本文(後述)なので「テンプレートを使わない」を推奨とする。ただし JSON の `blankIssuesEnabled: false` のときは「使わない」を選択肢に出さず、`templates` 一覧(`name`・`about` を添える)から選択してもらう。選択肢が 1 件だけなら聞かずにそれを使う。5 件以上になるときは、出せる場合の「使わない」と親 Issue の内容に近いテンプレートで 4 件にし、残りの名前を質問文に書いて「その他」で答えてもらう
 
 ### 5. 分解たたき台の提示 → ディスカッション
 

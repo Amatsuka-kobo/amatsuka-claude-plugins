@@ -91,14 +91,13 @@
   3. 各値が 1 要素以上の文字列配列である。
   4. キーが 1 個以上ある。
 
-このブロックを機械的に読むのは次の 4 つである。
+このブロックを機械的に読むのは次の 3 つである。
 
 | 読み手 | 与える解釈 |
 | --- | --- |
-| codiel `initializing-harness` | run 開始の前提条件(読めなければ run を開始しない) |
-| codiel `orchestrating-runs` | 実装ステップのディスパッチ先の選択 |
-| codiel `check-intent-env` | ASIS 探索のスコープ決定 |
-| metatron の CLI | `get domains` の応答 |
+| codiel `orchestrating-runs` | 開発手順書のドメイン分割、担当に渡す担当範囲、run の実行モードの決定(読めなければ、人に確かめて `unscoped` で進むか止める) |
+| codiel `check-intent-env` | ASIS 探索のスコープと、intent の領域名の決定 |
+| metatron の CLI | `get domains` の応答、乖離の検出、書き込み時の検証 |
 
 codiel の `guard-write` hook はこのブロックを読まない。書き込み境界の強制をこのブロックに期待せず、必要なら各エージェントの担当範囲として書く。
 

@@ -1,0 +1,72 @@
+# macOS での検査を、週1回 dev に対してまとめて流す。PR では macOS のジョブを作らない。
+# macOS のマシンは割り当てに時間がかかり、同時に動かせる数も少ないので、1つのジョブで順に流す。
+# 「The job was not acquired by Runner」で失敗したときは、マシンが割り当てられていない。手動で再実行する。
+# macOS に関わる変更は、マージの前に gh workflow run macos.yml --ref <ブランチ> で確かめる。
+name: macos
+
+on:
+  # 定期実行は、既定ブランチ(main)にあるこのファイルの内容で動く
+  schedule:
+    - cron: "17 5 * * 1"
+      timezone: "Asia/Tokyo"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      # 3つの実行環境と zig が揃っていなければ、テストを飛ばさずに失敗させる
+      LAUNCHERS_REQUIRE_ALL_RUNTIMES: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'dev' || github.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: mise.toml
+      # bun・deno・zig のバージョンは、mise.toml の値を使う
+      - id: versions
+        run: |
+          for tool in bun deno zig; do
+            v="$(sed -n "s/^$tool = \"\(.*\)\"$/\1/p" mise.toml)"
+            test -n "$v"
+            echo "$tool=$v" >> "$GITHUB_OUTPUT"
+          done
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ steps.versions.outputs.bun }}
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: ${{ steps.versions.outputs.deno }}
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+        with:
+          version: ${{ steps.versions.outputs.zig }}
+      - id: install
+        run: bun install --frozen-lockfile
+      # 途中のテストが失敗しても、残りのテストを流す
+      - name: launchers
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: bun run test plugins/agent-policy/src/__test__/launchers.test.ts
+      - name: runtime-smoke (node)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: bun run test plugins/agent-policy/src/__test__/runtime-smoke.test.ts
+        env:
+          RUNTIME_SMOKE_RUNTIME: node
+      - name: runtime-smoke (bun)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: bun run test plugins/agent-policy/src/__test__/runtime-smoke.test.ts
+        env:
+          RUNTIME_SMOKE_RUNTIME: bun
+      - name: runtime-smoke (deno)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: bun run test plugins/agent-policy/src/__test__/runtime-smoke.test.ts
+        env:
+          RUNTIME_SMOKE_RUNTIME: deno
+      - name: cogni-code
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: bun run test plugins/cogni-code

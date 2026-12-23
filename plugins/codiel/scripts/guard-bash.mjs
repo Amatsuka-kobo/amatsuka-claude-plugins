@@ -435,6 +435,28 @@ function withoutInertBodies(cmd) {
 
 // src/hooks/guard-bash.ts
 var SEGMENT_SPLIT_RE = /;|&&|&|\|\||\||\n/;
+var REDIRECT_RE = /^(?!<(?:!--|[^<>]+>$))(\d*|&)[<>]/;
+var REDIRECT_OPERATOR_RE = /^(\d*|&)[<>]+[&|]?$/;
+function redirectWidth(tok) {
+  if (!REDIRECT_RE.test(tok))
+    return 0;
+  return REDIRECT_OPERATOR_RE.test(tok) ? 2 : 1;
+}
+function skipRedirects(tokens, from) {
+  let idx = from;
+  while (idx < tokens.length && redirectWidth(tokens[idx]) > 0)
+    idx += redirectWidth(tokens[idx]);
+  return idx;
+}
+function withoutRedirects(tokens) {
+  const out = [];
+  let idx = skipRedirects(tokens, 0);
+  while (idx < tokens.length) {
+    out.push(tokens[idx]);
+    idx = skipRedirects(tokens, idx + 1);
+  }
+  return out;
+}
 function joinContinuedLines(cmd) {
   return cmd.replace(/(?<!\\)((?:\\\\)*)\\\n/g, "$1");
 }
@@ -463,13 +485,15 @@ function findGitInvocations(commands) {
   for (const tokens of commands) {
     let gitIdx = tokens.findIndex((tok) => isGitToken(tok));
     while (gitIdx !== -1) {
-      let idx = gitIdx + 1;
+      let idx = skipRedirects(tokens, gitIdx + 1);
       while (idx < tokens.length) {
         const tok = tokens[idx];
         if (!tok.startsWith("-"))
           break;
         const isValueOpt = VALUE_TAKING_OPTS.includes(tok) || VALUE_TAKING_OPTS.some((o) => tok.startsWith(`${o}=`));
-        idx += isValueOpt && !tok.includes("=") ? 2 : 1;
+        idx = skipRedirects(tokens, idx + 1);
+        if (isValueOpt && !tok.includes("="))
+          idx = skipRedirects(tokens, idx + 1);
       }
       const subcommand = tokens[idx];
       if (subcommand !== undefined) {
@@ -483,25 +507,6 @@ function findGitInvocations(commands) {
 }
 function pushArgs(inv) {
   return inv.tokens.slice(inv.subIdx + 1);
-}
-function ghPrCreateTokens(cmd) {
-  const out = [];
-  for (const words of parseCommands(cmd) ?? splitLoosely(cmd)) {
-    const start = words.findIndex((w) => w === "gh" || w.endsWith("/gh"));
-    if (start === -1)
-      continue;
-    const tokens = expandShortFlags(words.slice(start), GH_POST_COMMANDS["pr create"]);
-    const skip = (from) => {
-      let idx = from;
-      while (idx < tokens.length && tokens[idx].startsWith("-"))
-        idx += GH_VALUE_OPTS.includes(tokens[idx]) ? 2 : 1;
-      return idx;
-    };
-    const objIdx = skip(1);
-    if (tokens[objIdx] === "pr" && ["create", "new"].includes(tokens[skip(objIdx + 1)]))
-      out.push(tokens);
-  }
-  return out;
 }
 var FORCE_TOKENS = [
   "--force",
@@ -546,6 +551,16 @@ function hasFlag(tokens, names) {
   return tokens.some((tok) => names.some((n) => tok === n || tok.startsWith(`${n}=`) || /^-[^-]$/.test(n) && tok.startsWith(n) && tok.length > 2));
 }
 var GH_VALUE_OPTS = ["-R", "--repo"];
+function ghWordIndex(tokens, from) {
+  let idx = skipRedirects(tokens, from);
+  while (idx < tokens.length && tokens[idx].startsWith("-")) {
+    const takesValue = /^(-[^-=]|--[^=]+)$/.test(tokens[idx]);
+    idx = skipRedirects(tokens, idx + 1);
+    if (takesValue)
+      idx = skipRedirects(tokens, idx + 1);
+  }
+  return idx;
+}
 var HEREDOC_RE = /^<<(-?)[ \t]*(?:'([^'\n]+)'|"([^"\n\\$`]+)"|(\\?)([A-Za-z_]\w*))(?=[\s;&|)<>]|$)/;
 var SHELLS = [
   "bash",
@@ -559,7 +574,7 @@ var SHELLS = [
   "pwsh"
 ];
 function isShellWord(w) {
-  return SHELLS.includes(path3.basename(w.split("<")[0]));
+  return SHELLS.includes(path3.basename(w));
 }
 function isShellCommandOption(w) {
   return /^-[A-Za-z]*c[A-Za-z]*$/.test(w) || /^-command$/i.test(w);
@@ -607,8 +622,11 @@ function parseCommands(text) {
     let out = "";
     while (i < text.length) {
       const c = text[i];
-      const afterRedirect = /[<>]/.test(text[i - 1] ?? "") && !/["'\\]/.test(text[i - 2] ?? "");
-      if (c === "&" && (afterRedirect || text[i + 1] === ">")) {
+      if ((c === "<" || c === ">" || c === "&" && text[i + 1] === ">") && !/^(\d*|&)[<>]*[&|]?$/.test(out))
+        break;
+      const escaped = text[i - 2] === "\\";
+      const after = escaped ? "" : text[i - 1] ?? "";
+      if (c === "&" && (/[<>]/.test(after) || text[i + 1] === ">") || c === "|" && after === ">") {
         out += c;
         i++;
         continue;
@@ -874,15 +892,9 @@ function ghInvocationsOf(commands) {
     if (start === -1)
       continue;
     const tokens = words.slice(start);
-    const skipOptions = (from) => {
-      let idx = from;
-      while (idx < tokens.length && tokens[idx].startsWith("-"))
-        idx += GH_VALUE_OPTS.includes(tokens[idx]) ? 2 : 1;
-      return idx;
-    };
-    const objIdx = skipOptions(1);
+    const objIdx = ghWordIndex(tokens, 1);
     const object = tokens[objIdx];
-    const command = object === "api" ? "api" : `${object} ${ghActionName(object, tokens[skipOptions(objIdx + 1)])}`;
+    const command = object === "api" ? "api" : `${object} ${ghActionName(object, tokens[ghWordIndex(tokens, objIdx + 1)])}`;
     const valueShorts = GH_POST_COMMANDS[command];
     if (valueShorts !== undefined)
       invocations.push({
@@ -1016,7 +1028,7 @@ function redirectsTo(commands, ci, hit) {
   for (let wi = 0;wi < words.length; wi++) {
     const w = words[wi];
     for (let p = w.indexOf(">");p !== -1; ) {
-      const from = p + (w[p + 1] === ">" ? 2 : 1);
+      const from = p + (/[>&|]/.test(w[p + 1] ?? "") ? 2 : 1);
       const dest = w.slice(from).split(/[<>]/)[0];
       const target = dest !== "" ? dest : wi + 1 < words.length ? words[wi + 1] : commands[ci + 1]?.[0];
       if (hit(target))
@@ -1051,7 +1063,8 @@ function cdTargets(commands) {
   return commands.flatMap((words) => {
     if (!["cd", "pushd"].includes(words[0]))
       return [];
-    const dir = words.slice(1).find((w) => !w.startsWith("-"));
+    const args = withoutRedirects(words.slice(1));
+    const dir = args.find((w) => !w.startsWith("-"));
     return dir === undefined ? [] : [dir];
   });
 }
@@ -1106,7 +1119,7 @@ function stateJsonProblem(cmd, cwd) {
     let targetDir;
     let noTargetDir = false;
     let parents = false;
-    const rest = words.slice(at + 1);
+    const rest = withoutRedirects(words.slice(at + 1));
     for (let k = 0;k < rest.length; k++) {
       const a = rest[k];
       if (name === "dd") {
@@ -1226,7 +1239,7 @@ function writesCodielConfig(cmd, cwd, root) {
       continue;
     const name = path3.basename(words[at]);
     const args = [];
-    for (const a of words.slice(at + 1)) {
+    for (const a of withoutRedirects(words.slice(at + 1))) {
       if (name === "dd") {
         if (a.startsWith("of="))
           args.push(a.slice(3));
@@ -1633,9 +1646,10 @@ function commandPositions(words) {
     if (RESERVED_WORDS.has(w))
       starts.push(k + 1);
   });
-  for (let head of starts) {
+  for (const start of starts) {
+    let head = skipRedirects(words, start);
     while (head < words.length && (/^[A-Za-z_]\w*\+?=/.test(words[head]) || RESERVED_WORDS.has(words[head])))
-      head++;
+      head = skipRedirects(words, head + 1);
     if (head >= words.length)
       continue;
     out.add(head);
@@ -1666,11 +1680,8 @@ function remoteWrites(cmd, cwd) {
   const writesAliasFile = commands.some((words, ci) => redirectsTo(commands, ci, isAliasFile) || teeOrSedWrites(words, isAliasFile) || words.some((w, k) => w === "--file" && isAliasFile(words[k + 1]) || w.startsWith("--file=") && isAliasFile(w.slice(7))));
   let gitAliases;
   for (const inv of invocations) {
-    let subIdx = inv.subIdx;
-    while (/^(\d*|&)[<>]/.test(inv.tokens[subIdx] ?? ""))
-      subIdx += /^(\d*|&)[<>]+&?$/.test(inv.tokens[subIdx]) ? 2 : 1;
-    const sub = inv.tokens[subIdx];
-    if (sub === undefined || sub === "push")
+    const sub = inv.subcommand;
+    if (sub === "push")
       continue;
     if (sub === "pull-request")
       res.pr = true;
@@ -1711,13 +1722,7 @@ function remoteWrites(cmd, cwd) {
         continue;
       }
       const ghTokens = [words[at], ...rest];
-      const skip = (from) => {
-        let idx = from;
-        while (idx < ghTokens.length && ghTokens[idx].startsWith("-"))
-          idx += GH_VALUE_OPTS.includes(ghTokens[idx]) ? 2 : 1;
-        return idx;
-      };
-      const objIdx = skip(1);
+      const objIdx = ghWordIndex(ghTokens, 1);
       const object = ghTokens[objIdx];
       if (object === undefined)
         continue;
@@ -1795,7 +1800,7 @@ function rmRecursiveForceProtected(cmd, cwd) {
         const op = rest[j].search(/[<>]/);
         if (op === -1)
           args.push(rest[j]);
-        else if (/^(\d*|&)[<>]+&?$/.test(rest[j]))
+        else if (REDIRECT_OPERATOR_RE.test(rest[j]))
           j++;
         else if (op > 0)
           args.push(rest[j].slice(0, op));
@@ -1942,11 +1947,12 @@ try {
   }
   const extra = remoteWrites(cmd, cwd);
   const pushLike = isGitPush || extra.push;
+  const looseGh = findGhInvocations(cmd);
+  const createsPr = looseGh.some((inv) => inv.command === "pr create");
   for (const { root, run } of actives) {
     const parentBranch = `codiel/${run.state.runId}`;
     const inWorkflow = run.state.mode === "workflow" && run.state.phase === "workflow";
     const strict = inWorkflow ? strictCommands(cmd) : null;
-    const looseGh = findGhInvocations(cmd);
     const strictGh = strict ? ghInvocationsOf(strict.map((c) => c.words)) : [];
     const strictPush = (strict ?? []).some((c) => pushShape(c.words) !== null);
     const strictActions = (strict ?? []).flatMap((c) => ghAction(c.words) ?? []);
@@ -2028,7 +2034,7 @@ try {
     if (ghInvocations.some((inv) => inv.command === "pr create" && !hasCodielLabel(inv)))
       emit("deny", "run 中の PR には `--label codiel` を付けてください");
   }
-  if (pushLike || extra.pr || ghPrCreateTokens(cmd).length > 0) {
+  if (pushLike || extra.pr || createsPr) {
     const stopped = roots.flatMap((r) => stoppedAdjustRuns(r));
     if (stopped.length > 0)
       emit("deny", `adjust の途中で止めた run(${stopped.map((r) => r.runId).join(", ")})があるので、push と PR の作成は拒みます。${STOPPED_ADJUST_GUIDE}`);

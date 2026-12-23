@@ -641,6 +641,23 @@ test("git の読み方を変えるオプションと、git という名前の別
     expect(decisionOf(main, cmd), cmd).toBe("deny")
 })
 
+// 標準の run と同じ書き方を、Workflow モードでも通さない(#327)
+test("リダイレクトを挟んだ push と gh の PR の作成を通さない", () => {
+  const { main } = subAtPr()
+  for (const cmd of [
+    `git push origin ${PARENT_BRANCH} 2>&1 --force`,
+    `git push origin ${PARENT_BRANCH} 2>&1 main`,
+    `git push origin ${PARENT_BRANCH} >|log main`,
+    "git 2>/dev/null push origin +HEAD:refs/heads/main",
+    "gh pr 2>/dev/null create --title t --base main"
+  ])
+    expect(decisionOf(main, cmd), cmd).toBe("deny")
+  // 許すブランチへの push は、リダイレクトを挟んでも通す
+  expect(
+    decisionOf(main, `git 2>/dev/null push origin ${PARENT_BRANCH}`)
+  ).toBeNull()
+})
+
 test("値を取るフラグ --recover・--attach の後ろの --base= を、base の指定と読まない", () => {
   const { main, wt } = subAtPr()
   for (const flag of ["--recover", "--attach"])

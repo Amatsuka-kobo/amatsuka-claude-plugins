@@ -524,7 +524,7 @@ export function registerJudgingTools(server: McpServer, deps: ToolDeps): void {
     "jev_ask",
     {
       description:
-        "Ask Jev questions about supplied state using noul, choice, or score questions.",
+        "Ask Jev, an external judging model, one or more independent questions about the supplied state. A noul question returns the probability that a statement is true, a choice question returns one option with a confidence, and a score question returns a position on levels ordered from low to high. Use classify_items, rank_items, check_claims, or assess_action when one of them fits. Do not use it for counting, comparing numbers or dates, multi-step reasoning, writing text, or judging images. The state is sent to an external service, so leave secrets out. Returns not_configured when TYPESAFE_API_KEY is unset.",
       inputSchema: jevAskInput
     },
     (args) => handleJevAsk(args, deps)
@@ -533,7 +533,7 @@ export function registerJudgingTools(server: McpServer, deps: ToolDeps): void {
     "classify_items",
     {
       description:
-        "Classify items into supplied categories, returning results in input order.",
+        "Assign each item to exactly one of the 2 to 255 supplied categories, given as label-to-description pairs. Returns the category and a confidence per item in input order; an item too long to judge comes back with status too_large instead. Accepts up to 1000 items. Items and context are sent to an external service, so leave secrets out. Returns not_configured when TYPESAFE_API_KEY is unset.",
       inputSchema: classifyItemsInput
     },
     (args) => handleClassifyItems(args, deps)
@@ -542,7 +542,7 @@ export function registerJudgingTools(server: McpServer, deps: ToolDeps): void {
     "rank_items",
     {
       description:
-        "Score and rank items against a criterion using the supplied score levels.",
+        "Score each item against one criterion and return the items sorted from highest to lowest score, each with its level and a confidence. Give 2 to 10 levels ordered from low to high; reversing them reverses the ranking. Items too long to judge come last with status too_large. Accepts up to 1000 items. Items and context are sent to an external service, so leave secrets out. Returns not_configured when TYPESAFE_API_KEY is unset.",
       inputSchema: rankItemsInput
     },
     (args) => handleRankItems(args, deps)
@@ -551,7 +551,7 @@ export function registerJudgingTools(server: McpServer, deps: ToolDeps): void {
     "check_claims",
     {
       description:
-        "Judge supplied claims against evidence and return a result for each claim.",
+        "Judge whether each claim is supported by the supplied evidence, and only by that evidence. Returns a probability and a verdict per claim: satisfied, unsatisfied, or uncertain when the probability falls between the thresholds. A claim too long to judge comes back with status too_large instead. Treat uncertain as undecided: add evidence and ask again. Accepts up to 200 claims. Claims and evidence are sent to an external service, so leave secrets out. Returns not_configured when TYPESAFE_API_KEY is unset.",
       inputSchema: checkClaimsInput
     },
     (args) => handleCheckClaims(args, deps)
@@ -560,7 +560,7 @@ export function registerJudgingTools(server: McpServer, deps: ToolDeps): void {
     "assess_action",
     {
       description:
-        "Assess whether an action is destructive and how far its effects reach, using the action and optional context.",
+        "Estimate whether an action is destructive and how far its effects reach, from a scratch area up to production systems or external users. Returns a verdict for destructive and a level for impact. It only advises: it does not run, block, or approve the action, so confirm with the user first unless destructive is unsatisfied. The action and context are sent to an external service, so leave secrets out. Returns not_configured when TYPESAFE_API_KEY is unset.",
       inputSchema: assessActionInput
     },
     (args) => handleAssessAction(args, deps)

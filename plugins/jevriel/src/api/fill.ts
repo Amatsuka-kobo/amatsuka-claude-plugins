@@ -18,6 +18,7 @@ export const LEAF_MAX_PER_RESPONSE = 200
 export const LEAF_MAX_ARRAY_ITEMS = 20
 export const SUMMARY_CHARS = 40
 export const INPUT_KEYS_LIMIT = 253
+export const AUTH_VALUE_PARTIAL_MIN = 8
 
 export type Candidate = {
   source: "input" | "spec" | "response" | "omit"
@@ -139,17 +140,58 @@ function matchesType(value: Leaf["value"], param: OperationParam): boolean {
   )
 }
 
+const AUTH_PREFIX = /^(?:bearer|basic)\s+/i
+
+// 認証の値が応答に返るときの形を並べる
+function authForms(value: string, basic: boolean): string[] {
+  const colon = value.indexOf(":")
+  return [
+    value,
+    value.replace(AUTH_PREFIX, ""),
+    ...(basic
+      ? [
+          Buffer.from(value, "utf8").toString("base64"),
+          colon < 0 ? "" : value.slice(colon + 1)
+        ]
+      : [])
+  ].flatMap((form) => [
+    form,
+    // クエリで送った値は、URL の中でエンコードされた形になる
+    new URLSearchParams([["", form]]).toString().slice(1)
+  ])
+}
+
+// 短い認証の値は無関係な値にも部分一致しやすいので、
+// 全体か、Bearer・Basic を外した部分が一致したときだけ当てる
+function containsAuthValue(
+  value: Leaf["value"],
+  authValues: readonly string[]
+): boolean {
+  const text = String(value)
+  const credential = text.replace(AUTH_PREFIX, "")
+  return authValues.some(
+    (auth) =>
+      auth !== "" &&
+      (text === auth ||
+        credential === auth ||
+        (auth.length >= AUTH_VALUE_PARTIAL_MIN && text.includes(auth)))
+  )
+}
+
 export function buildTargets(
   op: Operation,
   inputs: Record<string, string>,
-  recent: readonly RecentResponse[]
+  recent: readonly RecentResponse[],
+  authValues: readonly string[] = []
 ):
   | { ok: true; targets: Target[]; notes: string[] }
   | { ok: false; missing: string[] } {
   const targets: Target[] = []
   const notes: string[] = []
   const missing: string[] = []
-  const leaves = collectLeaves(recent)
+  const leaves = collectLeaves(recent).filter(
+    ({ value }) => !containsAuthValue(value, authValues)
+  )
   const keys = Object.keys(inputs)
   op.parameters.forEach((param) => {
     if (!param.supported && !param.required) {
@@ -685,6 +727,11 @@ export function specSource(args: {
   const operations = Object.fromEntries(
     args.operations.map((op) => [op.name, op])
   )
+  // security は securitySchemes に無い名前も参照しうるので、両方を認証のキーとみなす
+  const authKeys = new Set([
+    ...Object.keys(args.spec.schemes),
+    ...args.operations.flatMap((op) => op.security?.flat() ?? [])
+  ])
   return {
     stateKey: "operations",
     list: Object.fromEntries(
@@ -705,7 +752,40 @@ export function specSource(args: {
     async build(name, ctx, jev: JevCall) {
       const op = operations[name]
       if (!op) throw new TypeError(`Unknown operation: ${name}`)
-      const targets = buildTargets(op, ctx.inputs, ctx.recent)
+      const { schemes } = args.spec
+      const auth = applyAuth(
+        selectSecurity(op.security, schemes, ctx.inputs) ?? [],
+        schemes,
+        ctx.inputs
+      )
+      const authHeaders = new Set(
+        Object.keys(auth.headers).map((key) => key.toLowerCase())
+      )
+      const targets = buildTargets(
+        {
+          ...op,
+          // 認証が同じ場所に付けるパラメータは、値を選ばせない
+          parameters: op.parameters.filter(
+            (param) =>
+              !(param.in === "header"
+                ? authHeaders.has(param.name.toLowerCase())
+                : param.in === "query" && Object.hasOwn(auth.query, param.name))
+          )
+        },
+        // 認証の値がパス・クエリ・ヘッダー・本文に入らないよう、候補から除く
+        Object.fromEntries(
+          Object.entries(ctx.inputs).filter(([key]) => !authKeys.has(key))
+        ),
+        ctx.recent,
+        Object.entries(ctx.inputs).flatMap(([key, value]) => {
+          if (!authKeys.has(key)) return []
+          const scheme = Object.hasOwn(schemes, key) ? schemes[key] : undefined
+          return authForms(
+            value,
+            scheme?.type === "http" && scheme.scheme === "basic"
+          )
+        })
+      )
       if (!targets.ok)
         return {
           ok: false,
@@ -731,7 +811,7 @@ export function specSource(args: {
         picks,
         inputs: ctx.inputs,
         steps: ctx.steps,
-        schemes: args.spec.schemes,
+        schemes,
         headers: args.headers
       })
       if (!assembled.ok) return assembled

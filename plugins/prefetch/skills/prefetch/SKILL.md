@@ -83,7 +83,7 @@ description: ユーザーへの質問、設計承認依頼、計画・スペッ�
 
 ## 4. バックグラウンド dispatch を行う
 
-利用可能な読み取り専用の探索サブエージェントを優先し、`run_in_background: true` で起動する。既定モデルは `haiku` とする。次のすべてを満たす場合だけ `sonnet` へ昇格する。
+`result.md` を書けるサブエージェント(`general-purpose` など)を選び、`run_in_background: true` で起動する。既定モデルは `haiku` とする。次のすべてを満たす場合だけ `sonnet` へ昇格する。
 
 - 複数モジュールまたは複数レイヤー間の契約を追う必要がある
 - 単純なファイル列挙やキーワード検索では結論が出ない
@@ -111,7 +111,7 @@ description: ユーザーへの質問、設計承認依頼、計画・スペッ�
 - .prefetch/manifest.md を変更しないこと
 - スキルをロードしないこと
 - Anthropic API、API クライアント、ANTHROPIC_API_KEY を使用しないこと
-- コミット、Issue/PR 作成、外部への投稿を行わないこと
+- コミット・stash・checkout などの git の状態を変える操作、Issue/PR 作成、外部への投稿を行わないこと
 
 完了時は成果を <project-root>/.prefetch/<task-id>/result.md に書き、最終応答では完了した旨と成果パスだけを返してください。
 ```

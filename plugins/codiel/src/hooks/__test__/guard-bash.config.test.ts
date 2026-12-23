@@ -5,11 +5,15 @@ import { newProject, setupRun } from "./helpers/run-setup.js"
 
 // --- .codiel/config.json の保護(testsDir と runsDir を書き換えて、テストの保護を外すのを防ぐ) ---
 
-// 書き込みの形(リダイレクトは 3 通り)
+// 書き込みの形(リダイレクトは 7 通り)
 const WRITE_FORMS = [
   (p: string) => `echo x > ${p}`,
   (p: string) => `echo x >> ${p}`,
   (p: string) => `echo x >${p}`,
+  (p: string) => `echo x >| ${p}`,
+  (p: string) => `echo x >|${p}`,
+  (p: string) => `echo x >&${p}`,
+  (p: string) => `echo x &>${p}`,
   (p: string) => `echo x | tee -a ${p}`,
   (p: string) => `sed -i 's/a/b/' ${p}`,
   (p: string) => `cp /tmp/x ${p}`,
