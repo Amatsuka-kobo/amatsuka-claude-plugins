@@ -5,7 +5,7 @@ description: Codiel のハーネス初期化で、セッション本体が .codi
 
 # Codiel ハーネス初期化
 
-対象プロジェクト(カレントディレクトリ)に `/codiel:run` を開始できる状態を作る。会話は、質問と完了報告も含めてユーザーが使っている言語で書く。このスキルのベースディレクトリ(`<plugin-root>/skills/initializing-harness`)の2階層上を `<plugin-root>` とする。
+対象プロジェクト(カレントディレクトリ)に `/codiel:run` を開始できる状態を作る。会話は、質問と完了報告も含めてユーザーが使っている言語で書く。ユーザーの言葉がまだ無ければ、最初の発話の前に `../../references/output-language.md` の「決め方」に従って言語を決める。このスキルのベースディレクトリ(`<plugin-root>/skills/initializing-harness`)の2階層上を `<plugin-root>` とする。
 
 ## チェックリスト
 

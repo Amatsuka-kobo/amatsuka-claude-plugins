@@ -7,7 +7,7 @@ description: Codiel の run で、メインセッション自身がオーケス�
 
 `/codiel:run [--workflow] [<Issue番号> | <Issue の URL> | <intent パス> | <やりたいこと> | 省略]` でメインセッション自身がオーケストレーターとなり、intent → discuss → workflow → design → test-spec/dev-plan → test-code → implement → test-loop → intent-sync → pr → review → fix-loop → triage → adjust → finalize の全フェーズを進行させる。
 
-会話は、進行の報告・質問・結果の報告とも、ユーザーが使っている言語で書く。コマンドの引数の文もユーザーの言葉とみなす。ユーザーの言葉がまだ無いセッションでは、再開する run の intent の `language` に合わせる。
+会話は、進行の報告・質問・結果の報告とも、ユーザーが使っている言語で書く。コマンドの引数の文もユーザーの言葉とみなす。ユーザーの言葉がまだ無いセッションでは、最初の発話の前に `<plugin-root>/references/output-language.md` の「決め方」に従って言語を決める。
 
 ## プラグインルート参照規約
 

@@ -38,7 +38,7 @@
     },
     "plugins/codiel": {
       "name": "codiel-scripts",
-      "version": "1.5.2",
+      "version": "1.5.3-dev",
       "devDependencies": {
         "metatron-scripts": "workspace:*",
       },
@@ -56,7 +56,7 @@
     },
     "plugins/gh-utility": {
       "name": "gh-utility-scripts",
-      "version": "0.6.3-dev",
+      "version": "0.6.4-dev",
     },
     "plugins/guidepost": {
       "name": "guidepost-scripts",

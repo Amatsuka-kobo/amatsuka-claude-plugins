@@ -248,7 +248,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 依頼文の「観点ファイル」の観点で、サブの差分をレビューする。手順ファイルは読まない。
 
-- `<plugin-root>/skills/reviewing-diffs/SKILL.md` と、依頼文の観点ファイルを読む。そのスキルが作業の契約の「## 前提」に求める値は、「前提の値」の `testsDir`・diff の範囲・ARCHITECTURE のパスである。
+- `<plugin-root>/skills/reviewing-diffs/SKILL.md` と、依頼文の観点ファイルを読む。そのスキルが作業の契約の「## 前提」に求める値は、「前提の値」の `testsDir`・diff の範囲・ARCHITECTURE のパス・出力の言語である。
 - 差分は `cd "<wt>" && git diff <親ブランチ>...<ブランチ> -- . ':(exclude,glob)<testsDir>/**/reports/**'` で読む。
 - `<wt>` を読むだけにする。ファイルを書かず、git とサービスで状態を変えない。`codiel-state` は `config` だけを呼ぶ。
 - テストと型検査の結果は、`<報告>/review-checks-<ラウンド>.md` と、最新の `<報告>/test-run-<回>.md` から読む。
@@ -285,7 +285,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 サブの implement の差分を、保守性の観点でレビューする。手順ファイルは読まない。
 
-- `<plugin-root>/skills/reviewing-diffs/SKILL.md` と、同じスキルの `references/maintainability.md` を読む。そのスキルが作業の契約の「## 前提」に求める値は、「前提の値」の `testsDir`・ARCHITECTURE のパスと、次の項の差分の範囲である。
+- `<plugin-root>/skills/reviewing-diffs/SKILL.md` と、同じスキルの `references/maintainability.md` を読む。そのスキルが作業の契約の「## 前提」に求める値は、「前提の値」の `testsDir`・ARCHITECTURE のパス・出力の言語と、次の項の差分の範囲である。
 - 差分は `cd "<wt>" && git diff <state の phases.implement.startHead>...<ブランチ> -- . ':(exclude,glob)<testsDir>/**/reports/**'` で読む。
 - `<wt>` を読むだけにする。ファイルを書かず、git とサービスで状態を変えない。`codiel-state` は `get`・`config`・`doc-paths` だけを呼ぶ。
 - 指摘は1件ずつ `findings` に入れる。`title` には `[<severity>] <一行要約>` を、`body` にはスキルの所見の項目(観点・対象・抜粋・内容・根拠・提案)をそのまま入れる。
