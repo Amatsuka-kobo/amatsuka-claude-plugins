@@ -248,7 +248,7 @@ description: 既にあるアーキテクチャ文書(ARCHITECTURE)を更新す�
 
 ## 10. 書き込み
 
-- 手順 9 の照合を終えた staging のうち、最後に stage したものだけを `commit-architecture --staging-id <id>` で書き込む。
+- 手順 9 で一致したか、一致しないセクションの承認を取り直した staging のうち、最後に stage したものだけを `commit-architecture --staging-id <id>` で書き込む。
 - staging の期限切れや `file_changed` で commit が失敗したときは、現行を読み直して手順 8 からやり直す。承認は、手順 9 の照合で一致しないセクションだけ取り直す。
 
 ## 11. 旧構成の移行
@@ -258,7 +258,7 @@ description: 既にあるアーキテクチャ文書(ARCHITECTURE)を更新す�
 - a. 新しい見出しの草案を起こし、旧見出しを消す。旧見出しが無く、旧 rules の `protected-paths.md`・`testing-policy.md` も無いときは a を飛ばす。
   - 材料は、旧見出しの本文と、旧 rules の `protected-paths.md`・`testing-policy.md` の本文である。対象がフォルダの文書のときは、その文書の旧見出しの本文だけを材料にする。旧 rules は 1 行目の `# 見出し` と、`> この文書は metatron の管理下にある。` で始まる管理者表示の行を除いて使う。
   - 移し先は `../../references/architecture-format.md` の旧見出しの表に従う。`protected-paths.md` は旧見出しの `## 保護パス` と同じく、触らないパスを `## 禁止事項` へ、変更に慎重を要するパスを `## 変更時の追随` へ分ける。`testing-policy.md` は `## テスト方針` へ移す。
-  - 草案は手順 5〜7 の起草・簡潔化・提示と承認を通す。旧見出しの削除も手順 7 で承認を得る。起草では `writing-discipline.md` の「削れる内容」の 4 種類を当て、同じ決まりが 2 か所にあれば書式の規定で持ち主のセクションに寄せる。
+  - 草案は手順 5〜7 の起草・簡潔化・提示と承認を通す。旧見出しの削除も手順 7 で承認を得る。移し先の単位が否認されたときは、その本文を持つ旧見出しの `remove` を stage に入れない。起草では `writing-discipline.md` の「削れる内容」の 4 種類を当て、同じ決まりが 2 か所にあれば書式の規定で持ち主のセクションに寄せる。
   - ARCHITECTURE に同じセクションが既にあるときは、現行の本文と移す本文を並べて示し、どちらを残すか、合わせた文面にするかをユーザーに決めてもらう。
   - 新しい見出しの `body` と、旧見出しの `{ "heading": "<旧見出し>", "remove": true }` を 1 回の `stage-architecture` に入れる。照合と書き込みは手順 9 と 10 に従う。
 - b. `conventions.md` の本文(1 行目の `# 見出し` と管理者表示の行を除く)を CLAUDE.md へ移す。
