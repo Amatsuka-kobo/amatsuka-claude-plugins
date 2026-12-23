@@ -64,7 +64,7 @@
     "should_trigger": false
   },
   {
-    "query": "うちの `ARCHITECTURE.md` はまだ `## レイヤー構造` と `## 保護パス` がある古い見出しのままです。中身は活かしつつ、今の metatron の見出しの構成へ移し替えてください。",
+    "query": "テストを bun test から vitest に切り替えたのに、`ARCHITECTURE.md` の `## テスト方針` は前の書き方のままです。今のテストの置き場と命名を調べて、記述を合わせてください。",
     "should_trigger": true
   },
   {
