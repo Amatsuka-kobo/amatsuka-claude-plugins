@@ -34,11 +34,11 @@
     },
     "plugins/chat-history": {
       "name": "chat-history-scripts",
-      "version": "0.8.7-dev",
+      "version": "0.8.7",
     },
     "plugins/codiel": {
       "name": "codiel-scripts",
-      "version": "1.5.2-dev",
+      "version": "1.5.2",
       "devDependencies": {
         "metatron-scripts": "workspace:*",
       },

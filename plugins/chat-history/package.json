@@ -1,6 +1,6 @@
 {
   "name": "chat-history-scripts",
-  "version": "0.8.7-dev",
+  "version": "0.8.7",
   "private": true,
   "type": "module",
   "scripts": { "build": "bun run build.ts" }
