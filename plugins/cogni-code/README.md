@@ -311,7 +311,7 @@ MCP サーバーは、`bin/cogni-code-mcp` のランチャーから起動しま�
 
 ### Windows と macOS
 
-Windows と macOS は、GitHub Actions のランナーでテストを通しています。実機では確かめていません。受け入れ試験は Linux だけで行いました。
+Windows と macOS は、GitHub Actions のランナーでテストしています。Windows は変更のたびに、macOS は週1回流します。実機では確かめていません。受け入れ試験は Linux だけで行いました。
 
 - Windows では、名前だけのコマンドを、PATH の要素のうちドライブか共有で始まるものから探します。`\tools`・`bin`・`.` のような要素は使いません。引用符で囲まれた要素は、引用符を外して使います。設定の `env` に `Path` と書いても `PATH` と書いても、探す場所として使います。拡張子は `.com`・`.exe`・`.bat`・`.cmd` の順に付けて探し、環境変数の `PATHEXT` は見ません。
 - Windows では、npm・pnpm・yarn 1 で入れた言語サーバー(`.cmd` の形)を、名前だけのコマンドで起動できます。シェルは通さず、`.cmd` を読んで、指すスクリプトを node で直接起動します。確かめたのは、`typescript-language-server` と `pyright-langserver` です。

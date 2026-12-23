@@ -31,8 +31,8 @@ jobs:
       # 1つの OS で落ちても、ほかの OS の結果を取る
       fail-fast: false
       matrix:
-        # cogni-code は、プロセスの起動と停止、ファイルの読み取り、パスの照合で OS に頼るので、3つの OS でテストする
-        os: ${{ fromJSON(inputs.plugin == 'cogni-code' && '["ubuntu-latest","windows-latest","macos-latest"]' || '["ubuntu-latest"]') }}
+        # cogni-code は、プロセスの起動と停止、ファイルの読み取り、パスの照合で OS に頼るので、Windows でもテストする。macOS では、macos.yml が週1回テストする
+        os: ${{ fromJSON(inputs.plugin == 'cogni-code' && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest"]') }}
     defaults:
       run:
         shell: bash
