@@ -239,7 +239,7 @@ Epic のセッションは、次のサイクルを、全ストーリーが終わ
 
 - 1.2 の Workflow は子からさらに子を呼ばないので、入れ子の深さの点では子として使える。ただし、サブの state と報告の置き場がストーリーの下になる(4.3)ので、ストーリーを `args` と `sub-contract.md` のコマンドの形に加える(7 章)。Workflow の子の中からは、さらに子を呼べない。
 - Workflow モードの規則のうち「メインの作業ツリー」を基準にするもの(「親ブランチを取り込む」、手元でマージするサービスでの「PR をマージする」、テストの保護)は、Loop では「ストーリーの worktree」と読み替える。ストーリーのブランチは、ストーリーの worktree にチェックアウトされているためである。メインのチェックアウトは利用者のもので、Loop は触らない。
-- ストーリーに当てる Workflow モードの規則の「ベースブランチ」は、Loop では「Epic のブランチ」と読み替える。ストーリーの親 PR のマージ先と、後工程の差分の起点に当てる。ストーリーの finalize では、ストーリー自身の worktree とブランチを残す。マージ(4.5)で使うためである。
+- ストーリーに当てる Workflow モードの規則の「ベースブランチ」は、Loop では「Epic のブランチ」と読み替える。ストーリーの親 PR のマージ先と、後工程の差分の起点に当てる。GitHub の「PR を作る」の親の run は、マージ先を渡さず既定のブランチに向けるので、`--base <state.baseBranch>` を加える。ストーリーの finalize では、ストーリー自身の worktree とブランチを残す。マージ(4.5)で使うためである。
 - ストーリーの intent の工程と、Loop の triage・チェックポイントでの起票は、run の中で行う。
   - フェーズの許可: 現行の `ghPostPhaseProblem`(`src/hooks/lib.ts`)は PR の作成だけを判定し、Issue の作成はどのフェーズでも拒まないので、変えない。
   - ラベルの検査: 現行の guard-bash は `gh pr create` にだけ `codiel` を求める(`hasCodielLabel`)。Loop の run(4.8 の対象と同じ)では `gh issue create` にも `codiel` を求め、標準の run と Workflow モードの run では求めない。
@@ -268,7 +268,7 @@ Epic のセッションは、次のサイクルを、全ストーリーが終わ
 - チェックポイントは、各サイクルの始め(4.4 の手順 1)とする。動いている Workflow は止めない。
 - 手順:
   1. Epic の worktree に、人が直接書き換えた未コミットの Epic 文書があれば、「人の変更」としてコミットする。
-  2. リモートの Epic のブランチを fetch してマージする。「親ブランチを取り込む」が「行わない」のサービスでは飛ばす。Epic 文書が衝突したら、人の変更を正とせずに質問(4.6)にして、その回の取り込みを見送る。
+  2. リモートの Epic のブランチを fetch してマージする。リモートに Epic のブランチを置かないサービス(「push する」が「行わない」)では飛ばす。Epic 文書が衝突したら、人の変更を正とせずに質問(4.6)にして、その回の取り込みを見送る。
   3. `#質問` に書かれた答えを取り込む(4.6)。全体のセッションから受けた指示(3.5)と、利用者がビューアーから投稿した要望のうち Epic のセッションが反映するもの(ワークスペースの設計書の 7 章)を、Epic 文書に書く。
   4. Epic 文書と、Epic Issue 配下の Issue とラベル(「子の課題と依存を読む」が「行わない」のサービスでは Epic 文書だけ)を読み、Epic の state の写しと比べて変化を見つける。Loop 自身が加えた変更は state に記録しておき、人の変化と区別する。読む Issue は、`codiel` ラベルが付いたものだけに限る。
      - ストーリーの追加: Epic Issue のサブ Issue で、`codiel` と `story` が付いたもの。
@@ -341,7 +341,7 @@ Epic のセッションは、次のサイクルを、全ストーリーが終わ
 
 - 対象は、`mode` が `loop` の Epic の run と、その下のストーリーとサブである。ストーリーとサブの state 自身の `mode` は `loop` ではない(4.3)ので、属する Epic の run の `mode` で決める。標準の run と Workflow モードの run の `ask` は変えない。
 - 理由の文には、「この操作には人の判断が必要である。質問を記録して(4.6)、次の作業へ進む」旨を書く。Claude は `deny` の理由を読めるので、質問を記録できる。
-- 現行で `ask` を返すのは、`src/hooks/guard-bash.ts` の次の 3 箇所だけである。`src/hooks/guard-write.ts` は、テストのファイルへの書き込みも、サブの state を読めないときも、テストを保護するフェーズで `.codiel/config.json` が不正なときも、既に `deny` を返す。run 自身の state を読めないときは、どの hook もその run を無いものとして扱う(4.1 の規則で `deny` にする)。
+- 現行で `ask` を返すのは、`src/hooks/guard-bash.ts` の次の 3 箇所だけである。`src/hooks/guard-write.ts` は、テストのファイルへの書き込みも、サブの state を読めないときも、テストを保護するフェーズで `.codiel/config.json` が不正なときも、既に `deny` を返す。run 自身の state を読めないとき、フェーズの判定ではその run を無いものとして扱い(Loop では 4.1 の規則で `deny` にする)、guard-bash は push と PR の作成を拒む(14 章)。
   - `workflow` フェーズの間に、push か PR の操作に見える行を、確かに起動と読めないとき
   - サブの state を読めないとき
   - 内部エラー(hook の入力の JSON を読めないときを含む)
@@ -383,7 +383,7 @@ Epic のセッションは、次のサイクルを、全ストーリーが終わ
 | `src/hooks/guard-bash.ts` の親ブランチ | `workflow` フェーズの push と PR の base を、`codiel/<run>` を親として判定する | ストーリーのブランチを親として判定する |
 | `src/hooks/lib.ts` の `subForPath` | `mode` が `workflow` の run の進みの表だけから、サブを引く | Epic の run の進みの表から、ストーリーとサブを引く(4.1) |
 | `src/hooks/guard-bash.ts` の `rm` の保護 | `.claude/worktrees` と `.codiel/worktrees` を worktree の置き場として守る | `.codiel/epics` も守る |
-| `workflows/implement-subs.js`・`review-fix-subs.js` と `sub-contract.md` | 親の slug だけを受け取り、`--slug <親> --sub <サブ>` でサブの state を指す | ストーリーを受け取り、`--story` と、ストーリーの下の報告の置き場を使う |
+| `workflows/implement-subs.js`・`review-fix-subs.js` と `sub-contract.md` | 親の slug とブランチを受け取り(ストーリーは受け取らない)、`--slug <親> --sub <サブ>` でサブの state を指す | ストーリーを受け取り、`--story` と、ストーリーの下の報告の置き場を使う |
 | `record-outcome` | run だけを受け、`--sub` を受けない | マージ済みのストーリーとそのサブにも記録できるようにする(4.9) |
 | `pr.url` の記録 | `pr` フェーズの `complete-phase pr --pr-url` だけ | `set-pr-url --slug <Epic> --pr-url <URL>` を足し、`mode: loop` で `awaiting_outcome` の run にだけ許す(4.9) |
 | `pass-gate` | `--sub` でサブを指す | `--story` の基準(4.3) |
@@ -437,7 +437,7 @@ Epic のセッションは、次のサイクルを、全ストーリーが終わ
 | --- | --- |
 | 指示層 | `commands/loop.md`(新設。全体のセッション)、`commands/run.md`(`--loop`)、全体のセッションのスキルと Epic のセッションのスキル(新設。名前はビルダーが決める)、`skills/orchestrating-runs/`(論点の相談と、`outcome-sync.md` と、`sub-contract.md` の止まる場面の列挙とコマンドの形)、`skills/initializing-harness/`(`epic` のラベル)、`skills/capturing-intent/`、`skills/facilitating-design-discussions/`・`skills/preparing-design-agendas/`(ストーリーマップで決めた論点と、途中で出た論点の扱い)、`skills/filing-followup-issues/`(Loop の triage) |
 | 同梱スクリプト | `workflows/story.js`(新設)、`workflows/implement-subs.js`・`workflows/review-fix-subs.js`(ストーリーの受け取り) |
-| 参照層 | `references/intent-format.md`(Epic 文書の書式・ストーリーの intent の原文の写し方。`docs/format-change-checklist.md` を追随させる)、`references/intent-common.md`(Loop の起票の承認)、`references/services/`(`epic` のラベルの作成と、メインの作業ツリーの読み替え) |
+| 参照層 | `references/intent-format.md`(Epic 文書の書式・ストーリーの intent の原文の写し方。`docs/format-change-checklist.md` を追随させる)、`references/intent-common.md`(Loop の起票の承認)、`references/services/`(`epic` のラベルの作成、メインの作業ツリーの読み替え、GitHub の親 PR のマージ先) |
 | 実装層 | 7 章の表のとおり |
 | 共有ワークスペース | ワークスペースの設計書の 11 章のとおり |
 | プロジェクトの設定 | `.codiel/config.json` の `loop.maxParallelStories` と `workspace.viewer`(新しいキー) |
@@ -486,7 +486,7 @@ Epic のセッションは、次のサイクルを、全ストーリーが終わ
 - ストーリーの Workflow の戻り値の形。`phase-workflow.md` の「戻り値の扱い」が受ける戻り値(結果を返した役割を含む)に当たるものが 2.0 に無い。役割には「ストーリーの担当」を含め、ストーリーの担当が null(`failed`)のときもどの役割かが残る形にする。4.6 の「断ったか失敗した役割の指定を置き換える」は、これに依る。
 - ストーリーの後工程(4.4)の進め方。現行の intent-sync と finalize はアドバイザーへ相談するが、Workflow の中のエージェントは Agent を起動できず、`report`・`findings` などで始まる名前の `.md` を Write で書けない(`docs/DESIGN.md` の 13 章)。`sub-contract.md` には、intent-sync・triage・finalize の読み替えも無い。また、現行の 2 つの手順は、受け入れ基準の変更と、原文と派生文の食い違いを、人より先にアドバイザーへ相談する。4.8 はどちらもユーザーの意図を変える判断(D2)として検知するので、Loop では相談せずに `#質問` に載せる。
 - ストーリーの adjust フェーズ(D7)。adjust は人と話す場で、`finalize` は、adjust が passed か、state の `adjustEnabled` が false であることを求める。`adjustEnabled` は、`init` が環境変数 `AMATSUKA_CODIEL_ENABLE_ADJUST_PHASE` から決める。
-- adjust の途中で止めた run の影響。その run が 1 つでもあると、プロジェクト全体で `init`・`reopen`・push・PR の作成が断られ、動いている Epic もすべて止まる。state を読めない run があるときも同じである(`init` と `reopen` は `stoppedAdjustProblem`、push と PR の作成は guard-bash が呼ぶ `stoppedAdjustRuns`)。
+- adjust の途中で止めた run の影響。その run が 1 つでもあると、プロジェクト全体で、`init`・別の run の `reopen`・push・PR の作成が断られ、動いている Epic もすべて止まる。state を読めない run があるときも同じである(`init` と `reopen` は `stoppedAdjustProblem`、push と PR の作成は guard-bash が呼ぶ `stoppedAdjustRuns`)。
 - 対応中のストーリーへのサブの追加(D5・4.5)。`sub-add` は、`workflow` フェーズが pending の間だけ使えるので、今のままでは対応中のストーリーに足せない。
 - サービスごとの差(D1・D17)。GitLab は通常の Issue を Issue の子にできず、Backlog は設定によって孫の課題を作れないので、Epic・ストーリー・サブの 3 階層をつなげないことがある。hook のラベルの検査は `gh` のコマンドだけに当たる。
 - 結末の同期で課題を閉じる範囲。`outcome-sync.md` は、run とそのサブの課題だけを閉じる。
