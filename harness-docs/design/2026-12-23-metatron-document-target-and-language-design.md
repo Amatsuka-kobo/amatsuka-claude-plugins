@@ -278,7 +278,7 @@ codielは `metatron.config.json` を独立に読むので、`document` の追加
 - `docs/rationale.md`。Subtask 1で、拒否を外した理由と、「真の強制点」とした判断を改めたことを書く
 - `evals/`。直接編集の拒否と旧見出しの移行を題材にした例を差し替える。descriptionに伴う変更は「descriptionの変更」に従う
 - codielの `docs/guard-write-policy.md` と `src/hooks/guard-write.ts` にある `guard-docs.ts` への言及
-- バージョン。変えたプラグインのパッチを上げる。マイナーを上げるかは利用者が決める
+- バージョン。metatronは利用者の指定で `0.9.0-dev` にし、codielはパッチを上げる
 
 codielの出力言語の改修が先にdevへ入っていれば、Subtask 3はその後のcodielに合わせる。
 
