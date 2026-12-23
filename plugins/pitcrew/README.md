@@ -34,7 +34,6 @@ Claude Code 本体は実行環境を同梱しないため、未導入の場合�
    - frontmatter に種別(diff / artifact / test)・発生元エージェント・対象パス・base/head が入っている
    - レビューし終えた項目は `.pitcrew/reviewed/` に手で移動する(任意)
 4. コメントは各項目末尾のテンプレートに従い `.pitcrew/comments/c-<連番>.md` に保存する
-   (Stage 1 ではまだセッションに注入されない。Stage 2 で注入層が入る)
 
 ## コメントの注入(Stage 2)
 
@@ -108,13 +107,13 @@ node "<プラグインの絶対パス>/scripts/watch.mjs" --dir "<プロジェ�
 
 | キー | 既定値 | 意味 |
 | --- | --- | --- |
-| `viewer` | `files` | ビューア。`browser` / `tui` はいずれも実装済み(`viewer` の値は捕捉・注入の既定挙動の選択であり、どのビューアも常に起動できる) |
+| `viewer` | `files` | 使うビューア(`files` / `browser` / `tui`)。値は設定に保存するだけで動作は変わらず、どのビューアも常に起動できる |
 | `capture_targets` | `[diff, artifact, test]` | 捕捉対象。外した種別は捕捉しない |
 | `artifact_globs` | `["docs/**/*.md"]` | 成果物 glob(設定時は既定を置き換え。空配列は既定のまま。`docs/chat/` は常に除外。成果物の捕捉自体を止めたい場合は `capture_targets` から `artifact` を外す) |
 | `test_commands` | `[]` | テスト・ビルド判定の追加コマンド接頭辞(既定リストに追加) |
 | `injection_timing` | `hybrid` | `hybrid` / `turn-boundary`(全コメントをターン境界で注入)/ `immediate`(全コメントを即時照合。取り残しはターン境界で回収) |
-| `theme` | `device` | ブラウザビューアの初期テーマ(後続ステージで使用) |
-| `port` | `7373` | ブラウザビューアの待受ポート(後続ステージで使用) |
+| `theme` | `device` | ブラウザビューアの初期テーマ |
+| `port` | `7373` | ブラウザビューアの待受ポート |
 
 frontmatter はフラットな key-value とインライン配列のみ(ネスト不可)。
 glob など `*` を含む値と `port` は `"` で囲む。
