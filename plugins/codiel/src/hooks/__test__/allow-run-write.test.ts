@@ -187,3 +187,48 @@ test.skipIf(path.sep !== "/")(
     expect(allowed(root, path.join(dir, "c\\d.md"))).toBe(false)
   }
 )
+
+test("run の外のパスが、リンクで run の中を指すときは許可しない", () => {
+  const root = run()
+  const dir = path.join(root, ".codiel/runs", SLUG)
+  fs.mkdirSync(path.join(root, ".claude"))
+  fs.writeFileSync(path.join(dir, "s.json"), "{}")
+  fs.symlinkSync(
+    path.join(dir, "s.json"),
+    path.join(root, ".claude/settings.json")
+  )
+  expect(allowed(root, path.join(root, ".claude/settings.json"))).toBe(false)
+  fs.mkdirSync(path.join(dir, "src"))
+  fs.symlinkSync(path.join(dir, "src"), path.join(root, "src"), "dir")
+  expect(allowed(root, path.join(root, "src/app.ts"))).toBe(false)
+})
+
+test.skipIf(path.sep !== "/")(
+  "ルートの名前に \\ があるとき、別の場所を run の記録と取り違えない",
+  () => {
+    const base = tmp()
+    const root = path.join(base, "a\\b")
+    fs.cpSync(run(), root, { recursive: true })
+    const other = path.join(base, "a/b/.codiel/runs", SLUG)
+    fs.mkdirSync(other, { recursive: true })
+    expect(allowed(root, path.join(other, "x.md"))).toBe(false)
+  }
+)
+
+test("指す先の無いリンクの後ろに .. があっても許可しない", () => {
+  const root = run()
+  const dir = path.join(root, ".codiel/runs", SLUG)
+  fs.symlinkSync(path.join(tmp(), "none"), path.join(dir, "gone"))
+  expect(allowed(root, `${dir}/gone/../a.md`)).toBe(false)
+})
+
+// Windows と、大小を区別しない FS で state.json と同じファイルになり得る綴り
+test.each([
+  "state.json::$DATA",
+  "state.json.",
+  "state.json ",
+  "\u017ftate.json"
+])("%j は許可しない", (name) => {
+  const root = run()
+  expect(allowed(root, `${root}/.codiel/runs/${SLUG}/${name}`)).toBe(false)
+})

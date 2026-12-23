@@ -77,6 +77,11 @@ export function hasDanglingLink(abs: string): boolean {
   }
 }
 
+// codiel-state だけが書くファイル(state.json とサブの archive/*.json)のパス。
+// 大小を区別しない FS に合わせて i を、`ſ`(U+017F)を s とみなす FS に合わせて u を付ける
+export const STATE_JSON_PATH_RE =
+  /[/\\]\.codiel[/\\]runs[/\\].+[/\\](state\.json|archive[/\\][^/\\]+\.json)$/iu
+
 // p が dir そのものか、その配下か
 export function isUnder(p: string, dir: string): boolean {
   const rel = path.relative(dir, p)
@@ -157,7 +162,7 @@ export function pushPhaseProblem(
 // realpath を試し直して最後まで辿る。metatron の同種の関数とは独立に持つ。
 export function resolvePhysicalPath(base: string, p: string): string {
   const joined = path.isAbsolute(p) ? p : `${base}${path.sep}${p}`
-  // Windows のドライブ名を区切りとして2回つながないよう、ルートを切り離してから辿る
+  // base は絶対パスで渡す。Windows のドライブ名を区切りとして2回つながないよう、ルートを切り離してから辿る
   const { root } = path.parse(joined)
   let cur = path.resolve(base, root)
   for (const seg of joined.slice(root.length).split(/[/\\]+/)) {

@@ -57,6 +57,7 @@ function hasDanglingLink(abs) {
     }
   }
 }
+var STATE_JSON_PATH_RE = /[/\\]\.codiel[/\\]runs[/\\].+[/\\](state\.json|archive[/\\][^/\\]+\.json)$/iu;
 function isUnder(p, dir) {
   const rel = path.relative(dir, p);
   return rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
@@ -592,6 +593,7 @@ export {
   DOMAINS_MARKER,
   LEGACY_ARCHITECTURE_PATH,
   NOTIFY_HUMAN,
+  STATE_JSON_PATH_RE,
   emit,
   findDocRoot,
   findMainRoot,

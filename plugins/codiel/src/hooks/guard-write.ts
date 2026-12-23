@@ -16,6 +16,7 @@ import {
   pass,
   readStdin,
   resolvePhysicalPath,
+  STATE_JSON_PATH_RE,
   subForPath
 } from "./lib.js"
 
@@ -146,8 +147,6 @@ try {
   // 名前の照合(STATE_JSON_PATH_RE)は、大文字小文字を区別しない FS でのすり抜けを防ぐために残す
   // サブの archive/*.json(作り直す前と外したサブの state)も守る。
   // 番号つきの archive は、sub-reset が数と最後のファイルの内容で次の番号を決めるので守る。dropped.json は、外したサブの記録として同じ規則で守る
-  const STATE_JSON_PATH_RE =
-    /[/\\]\.codiel[/\\]runs[/\\].+[/\\](state\.json|archive[/\\][^/\\]+\.json)$/i
   const isStateFile = (p: string): boolean =>
     path.basename(p) === "state.json" ||
     (path.basename(path.dirname(p)) === "archive" && p.endsWith(".json"))

@@ -67,6 +67,7 @@ function hasDanglingLink(abs) {
     }
   }
 }
+var STATE_JSON_PATH_RE = /[/\\]\.codiel[/\\]runs[/\\].+[/\\](state\.json|archive[/\\][^/\\]+\.json)$/iu;
 function isUnder(p, dir) {
   const rel = path.relative(dir, p);
   return rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
@@ -531,7 +532,6 @@ try {
   if (!filePath)
     pass();
   const abs = path3.resolve(cwd, filePath);
-  const STATE_JSON_PATH_RE = /[/\\]\.codiel[/\\]runs[/\\].+[/\\](state\.json|archive[/\\][^/\\]+\.json)$/i;
   const isStateFile = (p) => path3.basename(p) === "state.json" || path3.basename(path3.dirname(p)) === "archive" && p.endsWith(".json");
   const mainRoot = findMainRoot(cwd);
   const runsDirs = [

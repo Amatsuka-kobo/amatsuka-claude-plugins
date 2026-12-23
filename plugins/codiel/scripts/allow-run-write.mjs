@@ -39,6 +39,7 @@ function hasDanglingLink(abs) {
     }
   }
 }
+var STATE_JSON_PATH_RE = /[/\\]\.codiel[/\\]runs[/\\].+[/\\](state\.json|archive[/\\][^/\\]+\.json)$/iu;
 function isUnder(p, dir) {
   const rel = path.relative(dir, p);
   return rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
@@ -298,25 +299,20 @@ try {
     pass();
   if (input.permission_mode === "plan" || !filePath)
     pass();
-  if (!path3.isAbsolute(filePath))
-    pass();
-  if (path3.sep === "/" && filePath.includes("\\"))
+  if (!path3.isAbsolute(filePath) || /(^|[/\\])\.\.([/\\]|$)/.test(filePath))
     pass();
   const cwd = input.cwd ?? process.cwd();
+  if (path3.sep === "/" && `${cwd}${filePath}`.includes("\\"))
+    pass();
   const mainRoot = findMainRoot(cwd);
   const run = findActiveRun(mainRoot);
   if (!run)
     pass();
-  const runDir = resolvePhysicalPath(mainRoot, run.dir);
   const recordDir = path3.join(".codiel", "runs", path3.basename(run.dir));
-  if (!runDir.endsWith(path3.sep + recordDir))
-    pass();
-  const abs = path3.resolve(cwd, filePath);
-  const allowed = [filePath, abs].every((p) => {
-    const real = resolvePhysicalPath(cwd, p);
-    const rel = path3.relative(runDir, real);
-    return rel !== "" && isUnder(real, runDir) && !/(^|[/\\])(state\.json|archive[/\\][^/\\]+\.json)$/i.test(rel) && !hasDanglingLink(real);
-  });
+  const runDir = resolvePhysicalPath(mainRoot, run.dir);
+  const abs = path3.normalize(filePath);
+  const real = resolvePhysicalPath(cwd, abs);
+  const allowed = runDir.endsWith(path3.sep + recordDir) && abs.includes(path3.sep + recordDir + path3.sep) && real !== runDir && isUnder(real, runDir) && !STATE_JSON_PATH_RE.test(real) && !/:|[. ]$/.test(path3.relative(runDir, real)) && !hasDanglingLink(real);
   if (allowed)
     process.stdout.write(`${JSON.stringify({
       hookSpecificOutput: {

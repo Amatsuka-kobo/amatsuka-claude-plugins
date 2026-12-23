@@ -1507,9 +1507,14 @@ guard-write が ask で止めていた、ドメインの範囲の外への書き
 
 `.codiel/runs` を別の作業ツリーへのリンクにすると、実体が作業ディレクトリの外になる。Claude Code は、指定されたパスとリンクを解決したパスの両方を検査するので、acceptEdits と auto でも書き込みのたびに確認を出す。Workflow の中のエージェントが報告を書くたびに、run が止まっていた。
 
-PermissionRequest の hook(`allow-run-write`)を足し、run の記録への Write・Edit だけを許可する。run の記録は codiel が自分で作るファイルで、コミットしない。利用者の `deny` の規則は、この hook より優先される。`ask` の規則で出る確認は、この hook が許可する。
+PermissionRequest の hook(`allow-run-write`)を足し、run の記録への Write・Edit だけを許可する。run の記録は codiel が自分で作るファイルで、コミットしない。利用者の `deny` の規則は、この hook より優先される。`ask` の規則と、ほかの hook が求めた確認は、この hook が許可する。dontAsk モードでは許可を返しても書き込みは拒否される。
 
-実体が `.codiel/runs/<slug>` で終わらない場所は許可しない。リポジトリに入れたリンクと偽の `state.json` で、`.claude/` などを run の記録に見せる書き込みを通さないためである。
+指定されたパスと実体の両方が `.codiel/runs/<slug>/` という名前の場所にあるときだけ許可する。リポジトリに入れたリンクと偽の `state.json` で、`.claude/settings.json` などを run の記録に見せる書き込みを通さないためである。相対パス・`..` を含むパス・Windows 以外で `\` を含むパスは、実体を取り違えるので許可しない。
+
+次の書き込みは許可する。リンクと偽の state をコミットできる人は、同じ場所へ直接コミットでき、ハードリンクは git で運べないためである。
+
+- `.claude/commands/.codiel/runs/<slug>/` のように、名前の合う場所が別のディレクトリの中にある書き込み
+- run の記録の中のハードリンクへの書き込み
 
 次の案は採らなかった。Claude Code 2.1.357 で確かめた。
 
