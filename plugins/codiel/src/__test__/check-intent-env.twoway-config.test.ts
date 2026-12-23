@@ -251,6 +251,83 @@ test("ケース 16f: 移動を促す警告の条件で 2 実装が揃う", () =>
   expect(loadConfig(directory).warnings).toStrictEqual([])
 })
 
+test("ケース 16f: document で選んだ文書を 2 実装とも正本にする", () => {
+  const cases: [string, Record<string, unknown>, string, number][] = [
+    ["未設定", {}, "ARCHITECTURE.md", 0],
+    ["ARCHITECTURE.md", { document: "ARCHITECTURE.md" }, "ARCHITECTURE.md", 0],
+    ["CLAUDE.md", { document: "CLAUDE.md" }, "CLAUDE.md", 0],
+    ["AGENTS.md", { document: "AGENTS.md" }, "AGENTS.md", 0],
+    ["小文字", { document: "claude.md" }, "ARCHITECTURE.md", 1],
+    ["ほかの名前", { document: "README.md" }, "ARCHITECTURE.md", 1],
+    ["数値", { document: 1 }, "ARCHITECTURE.md", 1],
+    ["null", { document: null }, "ARCHITECTURE.md", 1],
+    [
+      "paths.architecture を無視する",
+      {
+        document: "CLAUDE.md",
+        paths: { architecture: ["api/ARCHITECTURE.md", "/abs"] }
+      },
+      "CLAUDE.md",
+      1
+    ],
+    [
+      "空の配列は警告しない",
+      { document: "AGENTS.md", paths: { architecture: [] } },
+      "AGENTS.md",
+      0
+    ],
+    [
+      "空文字列は警告しない",
+      { document: "AGENTS.md", paths: { architecture: "" } },
+      "AGENTS.md",
+      0
+    ],
+    [
+      "未知の version",
+      { version: 99, document: "CLAUDE.md" },
+      "ARCHITECTURE.md",
+      1
+    ]
+  ]
+  for (const [label, config, expected, warnings] of cases) {
+    const dir = gitRepo()
+    write(
+      dir,
+      "metatron.config.json",
+      JSON.stringify({ version: 1, ...config })
+    )
+    // docs/ の古い文書は、ARCHITECTURE.md を選んだときだけ移動の警告になる。
+    if (expected !== "ARCHITECTURE.md")
+      write(dir, "docs/ARCHITECTURE.md", "# 旧\n")
+    expectTwoWayMatch(dir, label)
+    const resolved = resolveDocPaths(dir)
+    expect(resolved.architecture, label).toBe(path.join(dir, expected))
+    expect(resolved.warnings, label).toHaveLength(warnings)
+    // expectTwoWayMatch が、選んだ文書へドメインマップを置いている。
+    expect(readDomainsResult(dir).domains, label).toEqual({
+      frontend: ["src/app/**"],
+      backend: ["src/server/**"]
+    })
+  }
+})
+
+test("ケース 16f: paths.architecture の CLAUDE.md と AGENTS.md は、2 実装とも移す候補にしない", () => {
+  const dir = gitRepo()
+  write(dir, "CLAUDE.md", "# x\n")
+  write(dir, "sub/agents.md", "# x\n")
+  write(
+    dir,
+    "metatron.config.json",
+    JSON.stringify({
+      version: 1,
+      paths: { architecture: ["CLAUDE.md", "sub/agents.md"] }
+    })
+  )
+  // expectTwoWayMatch はルートに文書を作って条件を崩すので、関数どうしで比べる。
+  expect(loadConfig(dir).warnings).toHaveLength(2)
+  expect(resolveDocPaths(dir).warnings).toHaveLength(2)
+})
+
 test("ケース 16g: injection.excludeAgentTypes の検査で 2 実装の警告が揃う", () => {
   for (const [label, excludeAgentTypes] of [
     ["正しい一覧", ["Explore"]],

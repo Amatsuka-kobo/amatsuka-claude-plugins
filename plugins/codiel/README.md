@@ -55,9 +55,11 @@ Codiel は単体で完結します。技術スタック・ディレクトリ構�
 前提をプロジェクトに持たせたい場合は、ARCHITECTURE を専門に扱う metatron の併用を
 検討してください。ARCHITECTURE は metatron の資産で、読み方と更新の仕方は metatron が伝えます。
 Codiel が使うのは、ARCHITECTURE のドメインマップ(開発手順書のドメイン分割と、担当に渡す担当範囲に使う)と、review で
-ARCHITECTURE と実装の食い違いを見ることの 2 つだけです。読むのはリポジトリのルートの `ARCHITECTURE.md` だけです。
+ARCHITECTURE と実装の食い違いを見ることの 2 つだけです。読むのは、`metatron.config.json` の `document` で選んだリポジトリのルートの文書だけです。
+選べるのは `ARCHITECTURE.md`・`CLAUDE.md`・`AGENTS.md` で、設定が無ければ `ARCHITECTURE.md` を読みます。
+選んだ文書にドメインマップが無いと、ドメインごとの担当範囲を渡せません。
 metatron 0.6 までのように `docs/ARCHITECTURE.md` などに置いたままだとドメインマップを読めず、ドメインごとの担当範囲を渡せません。
-`ARCHITECTURE.md` が `metatron.config.json` のあるフォルダの外を指すシンボリックリンクのときも読まず、同じくドメインごとの担当範囲を渡せません。
+選んだ文書が `metatron.config.json` のあるフォルダの外を指すシンボリックリンクのときも読まず、同じくドメインごとの担当範囲を渡せません。
 `metatron.config.json` が外を指すシンボリックリンクのときは、読まずに既定値を使い、警告を出します。
 metatron を併用するときは 0.7.0 以上と組で使い、`/metatron:update` で文書をルートへ移してください。
 
