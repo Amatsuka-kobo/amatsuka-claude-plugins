@@ -33,7 +33,7 @@ ARCHITECTURE の `## 禁止事項` に、`json metatron:checks` で始まるフ�
 | `message` | ○ | 違反の報告に添える文。禁止と代わりの手段を書く |
 
 - 種類は metatron が用意したものだけを受け付ける。文書に書いたコマンドは実行しない。
-- 未知の `kind`、欠けた項目、型の誤り、空の配列、規則に反する glob は読めない定義になる。`stage-architecture` は `invalid_checks` で拒否する。
+- 未知の `kind`、欠けた項目、型の誤り、空の配列、規則に反する glob は読めない定義になる。
 
 ## glob と `<名前>`
 
