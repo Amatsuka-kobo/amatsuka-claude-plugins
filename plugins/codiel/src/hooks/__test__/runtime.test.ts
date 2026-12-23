@@ -117,6 +117,21 @@ describe("hooks.json の1行で、選んだ実行環境のガードが動く", (
     expect(r.code).toBe(0)
   }, 40_000)
 
+  test.each(
+    cases
+  )("$label: allow-run-write は run が無ければ何も出さずに終わる", ({
+    shell,
+    runtime
+  }) => {
+    const r = run(shell, line("PermissionRequest", "Edit|Write"), runtime, {
+      cwd: project,
+      tool_name: "Write",
+      tool_input: { file_path: path.join(project, "a.md"), content: "" }
+    })
+    expect(r.stdout, r.stderr).toBe("")
+    expect(r.code).toBe(0)
+  }, 40_000)
+
   test.each(cases)("$label: stop-guard は run が無ければ何も出さずに終わる", ({
     shell,
     runtime

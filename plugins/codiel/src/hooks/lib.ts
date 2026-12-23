@@ -57,6 +57,40 @@ function realOrAncestor(p: string): string {
   }
 }
 
+// abs か、abs のまだ無い祖先のどれかが、指す先の無い symlink か
+export function hasDanglingLink(abs: string): boolean {
+  let cur = abs
+  for (;;) {
+    try {
+      if (!fs.lstatSync(cur).isSymbolicLink()) return false
+      try {
+        fs.realpathSync(cur)
+        return false
+      } catch {
+        return true
+      }
+    } catch {
+      const parent = path.dirname(cur)
+      if (parent === cur) return false
+      cur = parent
+    }
+  }
+}
+
+// codiel-state だけが書くファイル(state.json とサブの archive/*.json)のパス。
+// 大小を区別しない FS に合わせて i を、`ſ`(U+017F)を s とみなす FS に合わせて u を付ける
+export const STATE_JSON_PATH_RE =
+  /[/\\]\.codiel[/\\]runs[/\\].+[/\\](state\.json|archive[/\\][^/\\]+\.json)$/iu
+
+// p が dir そのものか、その配下か
+export function isUnder(p: string, dir: string): boolean {
+  const rel = path.relative(dir, p)
+  return (
+    rel === "" ||
+    (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel))
+  )
+}
+
 // abs が、進みの表に記録したサブ intent の worktree の中か。中なら、そのサブを返す。
 // 見分けるのは worktree の記録との照合だけで、パスから slug を読み取らない。
 // マージ済みのサブと外したサブは対象にしない。片付けた後の同じパスを、別の単位が使いうるためである
@@ -128,8 +162,10 @@ export function pushPhaseProblem(
 // realpath を試し直して最後まで辿る。metatron の同種の関数とは独立に持つ。
 export function resolvePhysicalPath(base: string, p: string): string {
   const joined = path.isAbsolute(p) ? p : `${base}${path.sep}${p}`
-  let cur = path.parse(path.resolve(base)).root
-  for (const seg of joined.split(/[/\\]+/)) {
+  // base は絶対パスで渡す。Windows のドライブ名を区切りとして2回つながないよう、ルートを切り離してから辿る
+  const { root } = path.parse(joined)
+  let cur = path.resolve(base, root)
+  for (const seg of joined.slice(root.length).split(/[/\\]+/)) {
     if (seg === "" || seg === ".") continue
     const next = seg === ".." ? path.dirname(cur) : path.join(cur, seg)
     try {

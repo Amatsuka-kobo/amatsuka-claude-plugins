@@ -5,7 +5,7 @@
 
 ## 動作要件
 
-フック(guard-bash・guard-write・stop-guard)とスキルが実行するスクリプトは、Node.js(22 以上)・Bun・Deno(2.9 以上)のどれでも動作します。どれを使うかは環境変数 `AMATSUKA_JS_RUNTIME` に `node`・`bun`・`deno` のどれかを書いて選び、未設定なら Node.js を使います。Codex CLI と Grok Build では、Windows のスキルのスクリプトは Node.js で動きます。
+フック(guard-bash・guard-write・allow-run-write・stop-guard)とスキルが実行するスクリプトは、Node.js(22 以上)・Bun・Deno(2.9 以上)のどれでも動作します。どれを使うかは環境変数 `AMATSUKA_JS_RUNTIME` に `node`・`bun`・`deno` のどれかを書いて選び、未設定なら Node.js を使います。Codex CLI と Grok Build では、Windows のスキルのスクリプトは Node.js で動きます。
 
 - 選んだ実行環境は、Claude Code を起動するプロセスの PATH に入れてください。mise で入れたときは、mise を有効にしたシェルから Claude Code を起動します。
 - `AMATSUKA_JS_RUNTIME` にそれ以外の値を書くと、guard-bash と guard-write は起動に失敗し、Bash・Edit・Write のツールの呼び出しがすべて止まります。値を直すか、変数を消してください。
@@ -501,6 +501,7 @@ PR・Issue・コメントの投稿を検査するのは、`gh` と GitHub の AP
   - PR のマージ(`gh pr merge`・`pulls/<番号>/merge`・GraphQL の `mergePullRequest`)。マージが運ぶのは既にリモートにある PR のコミットだけで、手元の未検査のコミットを運ばないためです。サブ PR を親ブランチへ入れる手順もこれに当たります。
   - Bash による `.codiel/config.json` の書き換えのうち、symlink を通したパスと、`truncate`・`perl -i`・`python3 -c` など、拒否の対象に挙げたコマンド以外による書き込み
 - guard-write は、プロジェクトとリポジトリの外(一時ディレクトリやプラグインのデータ置き場)への Edit・Write を判定せずに通します。run の間も、バックグラウンドで動く他のプラグイン(会話の記録など)が外の一時ファイルを書けるようにするためです。外のパスが symlink を通してプロジェクトの中を指すとき(symlink の後ろの `..` を含む)と、指す先がまだ無い symlink のときは、中への書き込みとして判定します。
+- run の記録(`.codiel/runs/<slug>/`)への Edit・Write には、Claude Code の許可の確認を出しません。run が active か awaiting_human の間、allow-run-write が自動で許可します。`.codiel/runs` を別の作業ツリーへのシンボリックリンクにしていても、報告を書くたびに確認が出ることはありません。リンク先は `.codiel/runs` という名前の場所に限ります。`state.json` とサブの `archive/*.json`、記録の外へ出るリンクを通した書き込み、plan モード、Bash での書き込みは対象外です。確認なしで書かせたくないときは、`permissions.deny` に `Edit(.codiel/runs/**)` を書くと、そちらが優先されます。ただし、run は報告を書けなくなります。`permissions.ask` の規則と、ほかのプラグインの hook が求めた確認は、自動で許可されます。
 - 書き込む内容の秘密情報は検査しません。秘密情報の混入は、review の security 観点が差分の文脈から所見にします。
 - force push と main・master への push は、迷う書き方も止めます。heredoc でシェルへ渡す本文の push を拾うため、引用符の中や引数の中でも読みます。次のようなコマンドも拒まれます。
   - `git commit -m "… git push --force …"`

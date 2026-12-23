@@ -5,6 +5,7 @@ import path from "node:path"
 const entries: Record<string, string> = {
   "guard-bash": "./src/hooks/guard-bash.ts",
   "guard-write": "./src/hooks/guard-write.ts",
+  "allow-run-write": "./src/hooks/allow-run-write.ts",
   "stop-guard": "./src/hooks/stop-guard.ts",
   "codiel-state": "./src/codiel-state-cli.ts",
   "check-intent-env": "./src/check-intent-env.ts",

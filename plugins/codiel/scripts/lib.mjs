@@ -37,6 +37,31 @@ function realOrAncestor(p) {
     }
   }
 }
+function hasDanglingLink(abs) {
+  let cur = abs;
+  for (;; ) {
+    try {
+      if (!fs.lstatSync(cur).isSymbolicLink())
+        return false;
+      try {
+        fs.realpathSync(cur);
+        return false;
+      } catch {
+        return true;
+      }
+    } catch {
+      const parent = path.dirname(cur);
+      if (parent === cur)
+        return false;
+      cur = parent;
+    }
+  }
+}
+var STATE_JSON_PATH_RE = /[/\\]\.codiel[/\\]runs[/\\].+[/\\](state\.json|archive[/\\][^/\\]+\.json)$/iu;
+function isUnder(p, dir) {
+  const rel = path.relative(dir, p);
+  return rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
 function subForPath(state, mainRoot, abs) {
   if (state.mode !== "workflow")
     return null;
@@ -68,8 +93,9 @@ function pushPhaseProblem(state) {
 }
 function resolvePhysicalPath(base, p) {
   const joined = path.isAbsolute(p) ? p : `${base}${path.sep}${p}`;
-  let cur = path.parse(path.resolve(base)).root;
-  for (const seg of joined.split(/[/\\]+/)) {
+  const { root } = path.parse(joined);
+  let cur = path.resolve(base, root);
+  for (const seg of joined.slice(root.length).split(/[/\\]+/)) {
     if (seg === "" || seg === ".")
       continue;
     const next = seg === ".." ? path.dirname(cur) : path.join(cur, seg);
@@ -590,6 +616,7 @@ export {
   DOMAINS_MARKER,
   LEGACY_ARCHITECTURE_PATH,
   NOTIFY_HUMAN,
+  STATE_JSON_PATH_RE,
   emit,
   findDocRoot,
   findMainRoot,
@@ -598,6 +625,8 @@ export {
   ghPostPhaseProblem,
   gitMainToplevel,
   gitToplevel,
+  hasDanglingLink,
+  isUnder,
   pass,
   pushPhaseProblem,
   readDomains,
