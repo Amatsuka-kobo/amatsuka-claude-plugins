@@ -1,6 +1,6 @@
 ---
 name: initializing-harness
-description: Codiel のハーネス初期化で、セッション本体が .codiel/・config.json(連携するサービスの設定を含む)・.gitignore を生成・補完し、以前のバージョンが残した CLAUDE.md の ## Codiel・旧ルール・旧 Raguel の設定を取り除くときに使う。/codiel:init が名指しで起動する。
+description: Codiel のハーネス初期化で、セッション本体が .codiel/・config.json(連携するサービスの設定を含む)・.gitignore を生成・補完し、以前のバージョンが残した CLAUDE.md の Codiel セクション・旧ルール・旧 Raguel の設定を取り除くときに使う。/codiel:init が名指しで起動する。
 ---
 
 # Codiel ハーネス初期化
