@@ -47,6 +47,31 @@ function realOrAncestor(p) {
     }
   }
 }
+function hasDanglingLink(abs) {
+  let cur = abs;
+  for (;; ) {
+    try {
+      if (!fs.lstatSync(cur).isSymbolicLink())
+        return false;
+      try {
+        fs.realpathSync(cur);
+        return false;
+      } catch {
+        return true;
+      }
+    } catch {
+      const parent = path.dirname(cur);
+      if (parent === cur)
+        return false;
+      cur = parent;
+    }
+  }
+}
+var STATE_JSON_PATH_RE = /[/\\]\.codiel[/\\]runs[/\\].+[/\\](state\.json|archive[/\\][^/\\]+\.json)$/iu;
+function isUnder(p, dir) {
+  const rel = path.relative(dir, p);
+  return rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
 function subForPath(state, mainRoot, abs) {
   if (state.mode !== "workflow")
     return null;
@@ -63,8 +88,9 @@ function subForPath(state, mainRoot, abs) {
 }
 function resolvePhysicalPath(base, p) {
   const joined = path.isAbsolute(p) ? p : `${base}${path.sep}${p}`;
-  let cur = path.parse(path.resolve(base)).root;
-  for (const seg of joined.split(/[/\\]+/)) {
+  const { root } = path.parse(joined);
+  let cur = path.resolve(base, root);
+  for (const seg of joined.slice(root.length).split(/[/\\]+/)) {
     if (seg === "" || seg === ".")
       continue;
     const next = seg === ".." ? path.dirname(cur) : path.join(cur, seg);
@@ -433,26 +459,6 @@ var TEST_GUARD_PHASES = new Set([
 ]);
 var WORKTREE_REL_RE = /^(\.codiel\/worktrees\/[^/]+\/[^/]+)(?:\/(.*))?$/;
 var INTENT_DOC_RE = /^docs\/intents\/((domains|design)\/.+|[^/]+\.md$)/i;
-function hasDanglingLink(abs) {
-  let cur = abs;
-  for (;; ) {
-    try {
-      if (!fs3.lstatSync(cur).isSymbolicLink())
-        return false;
-      try {
-        fs3.realpathSync(cur);
-        return false;
-      } catch {
-        return true;
-      }
-    } catch {
-      const parent = path3.dirname(cur);
-      if (parent === cur)
-        return false;
-      cur = parent;
-    }
-  }
-}
 function realpathOrAncestor(abs) {
   let dir = abs;
   let rest = "";
@@ -518,10 +524,6 @@ function recordedTests(testsRoot) {
   walk(testsRoot);
   return found;
 }
-function isUnder(p, dir) {
-  const rel = path3.relative(dir, p);
-  return rel === "" || rel !== ".." && !rel.startsWith(`..${path3.sep}`) && !path3.isAbsolute(rel);
-}
 var CODIEL_CONFIG_RE = /[/\\]\.codiel[/\\]config\.json$/i;
 try {
   const input = await readStdin();
@@ -530,7 +532,6 @@ try {
   if (!filePath)
     pass();
   const abs = path3.resolve(cwd, filePath);
-  const STATE_JSON_PATH_RE = /[/\\]\.codiel[/\\]runs[/\\].+[/\\](state\.json|archive[/\\][^/\\]+\.json)$/i;
   const isStateFile = (p) => path3.basename(p) === "state.json" || path3.basename(path3.dirname(p)) === "archive" && p.endsWith(".json");
   const mainRoot = findMainRoot(cwd);
   const runsDirs = [

@@ -306,6 +306,7 @@ const fixtures: Record<string, Fixture> = {
 const SILENT_HOOKS = [
   // 進行中の run の状態を作らないと止めない
   "codiel-PreToolUse-1-0",
+  "codiel-PermissionRequest-0-0",
   "codiel-Stop-0-0",
   // 注入済みの記録を消すだけ
   "metatron-SessionStart-1-0",

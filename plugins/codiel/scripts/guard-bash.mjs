@@ -49,6 +49,10 @@ function realOrAncestor(p) {
     }
   }
 }
+function isUnder(p, dir) {
+  const rel = path.relative(dir, p);
+  return rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
 function subForPath(state, mainRoot, abs) {
   if (state.mode !== "workflow")
     return null;
@@ -80,8 +84,9 @@ function pushPhaseProblem(state) {
 }
 function resolvePhysicalPath(base, p) {
   const joined = path.isAbsolute(p) ? p : `${base}${path.sep}${p}`;
-  let cur = path.parse(path.resolve(base)).root;
-  for (const seg of joined.split(/[/\\]+/)) {
+  const { root } = path.parse(joined);
+  let cur = path.resolve(base, root);
+  for (const seg of joined.slice(root.length).split(/[/\\]+/)) {
     if (seg === "" || seg === ".")
       continue;
     const next = seg === ".." ? path.dirname(cur) : path.join(cur, seg);
@@ -1200,10 +1205,6 @@ function isRegularFile(p) {
   } catch {
     return false;
   }
-}
-function isUnder(p, dir) {
-  const rel = path3.relative(dir, p);
-  return rel === "" || rel !== ".." && !rel.startsWith(`..${path3.sep}`) && !path3.isAbsolute(rel);
 }
 var FILE_COMMANDS = ["cp", "mv", "rm", "dd", "install"];
 var CODIEL_CONFIG_RE = /[/\\]\.codiel[/\\]config\.json$/i;

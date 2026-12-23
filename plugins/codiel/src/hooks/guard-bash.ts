@@ -18,6 +18,7 @@ import {
   ghPostPhaseProblem,
   gitMainToplevel,
   gitToplevel,
+  isUnder,
   NOTIFY_HUMAN,
   pass,
   pushPhaseProblem,
@@ -1279,15 +1280,6 @@ function isRegularFile(p: string): boolean {
   } catch {
     return false
   }
-}
-
-// p が dir そのものか、その配下か
-function isUnder(p: string, dir: string): boolean {
-  const rel = path.relative(dir, p)
-  return (
-    rel === "" ||
-    (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel))
-  )
 }
 
 // ---------------------------------------------------------------------------
