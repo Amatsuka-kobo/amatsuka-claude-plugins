@@ -111,9 +111,14 @@ function cliLines(cli: string): string[] {
 }
 
 // 更新はスキルへ誘導する。直接書き換えると、乖離の検出・草案の検査・承認の手順を飛ばす。
-function updateLines(): string[] {
+function updateLines(hasFolders: boolean): string[] {
   return [
     "ARCHITECTURE の更新は、Skill ツールで metatron:updating-architecture を起動して行う。",
+    ...(hasFolders
+      ? [
+          "`paths.architecture` に挙げたフォルダの文書の更新も、同じスキルで行う。"
+        ]
+      : []),
     "計画書に ARCHITECTURE を直す手順が書かれていても、先にスキルを起動する。"
   ]
 }
@@ -194,7 +199,7 @@ function buildSessionStart(
     lines.push(
       `${config.architectureRelative} は metatron の管理下にあり、本文(上限を超えるときは短くしたもの)をこの案内の後に載せる。`,
       ...cliLines(cli),
-      ...updateLines(),
+      ...updateLines(config.folderArchitecturePaths.length > 0),
       "サブエージェントには SubagentStart hook が同じ本文を注入する。委譲の依頼文には、文書の原文も要約も書き写さない。"
     )
   }

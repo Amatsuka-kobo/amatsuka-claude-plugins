@@ -649,16 +649,11 @@ function parseArchitecture(text) {
   for (let s = 0;s < starts.length; s++) {
     const startLine = starts[s];
     const endLine = s + 1 < starts.length ? starts[s + 1] : lines.length;
-    let contentEndLine = endLine;
-    while (contentEndLine > startLine + 1 && lines[contentEndLine - 1].text.trim() === "") {
-      contentEndLine--;
-    }
     const body = joinRaw(lines, startLine + 1, endLine);
     sections.push({
       heading: headings[s],
       headingLine: lines[startLine].text,
       startLine,
-      contentEndLine,
       endLine,
       body,
       raw: lines[startLine].raw + body
@@ -3007,7 +3002,7 @@ function runGetArchitecture(ctx) {
   if (!file.exists) {
     const movable = config.migrationCandidates.filter((p) => path9.extname(p).toLowerCase() === ".md");
     const next = target.path !== config.architecturePath ? "" : movable.length > 0 ? `${movable.join("、")} を /metatron:update で移します。` : "/metatron:init で作成します。";
-    emitReadFailure(command, "not_created", `${target.path} は未作成です。${next}`, {
+    emitReadFailure(command, "not_created", file.warnings.length > 0 ? `${target.path} を読めません。権限などを確かめてください。` : `${target.path} は未作成です。${next}`, {
       path: target.path,
       exists: false,
       section: section ?? null,

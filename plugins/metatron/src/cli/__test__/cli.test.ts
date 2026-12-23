@@ -732,6 +732,23 @@ test("AT6: 未作成の正本は init を案内し、移す候補があるとき
   )
 })
 
+test.skipIf(process.getuid?.() === 0)(
+  "AT8: 権限で読めない正本は、init を案内しない",
+  () => {
+    const root = mkTmp()
+    writeFile(root, "metatron.config.json", '{"version":1}')
+    const target = writeFile(root, "ARCHITECTURE.md", ARCHITECTURE)
+    fs.chmodSync(target, 0o000)
+    try {
+      expect(runCli(["get", "architecture"], root).json?.message).toBe(
+        `${target} を読めません。権限などを確かめてください。`
+      )
+    } finally {
+      fs.chmodSync(target, 0o644)
+    }
+  }
+)
+
 test("AT7: 移せない拡張子の候補は、未作成の案内に載せない", () => {
   const root = mkTmp()
   writeFile(

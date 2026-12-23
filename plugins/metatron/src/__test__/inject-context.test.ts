@@ -146,6 +146,7 @@ test("I1: 案内文の後に本文を注入し、CLI の絶対パスと更新・
   expect(content).toContain(
     "ARCHITECTURE の更新は、Skill ツールで metatron:updating-architecture を起動して行う。"
   )
+  expect(content).not.toContain("フォルダの文書の更新も")
   expect(content).toContain(
     "サブエージェントには SubagentStart hook が同じ本文を注入する。"
   )
@@ -455,6 +456,18 @@ test("I24: 引数のイベント名を使い、stdin を読めなくてもサブ
       "metatron-run metatron.mjs get"
     )
   }
+})
+
+test("I25b: フォルダの文書があるときだけ、その更新も同じスキルで行うと案内する", () => {
+  const root = project({
+    "ARCHITECTURE.md": ARCH,
+    "pkg/ARCHITECTURE.md": ARCH,
+    "metatron.config.json":
+      '{"version":1,"paths":{"architecture":["pkg/ARCHITECTURE.md"]}}'
+  })
+  expect(mustInject(root)).toContain(
+    "フォルダの文書の更新も、同じスキルで行う。"
+  )
 })
 
 test("I25: 正本を読めないときは理由を出し、init へ誘導しない", () => {

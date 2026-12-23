@@ -27,7 +27,7 @@ const ARCHITECTURE_TITLE = "# ARCHITECTURE"
  * 契約 §4-1 の 8 セクション。見出し名と順序を固定する。
  *
  * 規約は ARCHITECTURE で扱わない(境界は references/document-boundary.md)。
- * 乖離の検出が、無いセクションを見つけるのに使う。
+ * 乖離の検出は `scan.ts` の複製を使う。
  */
 export const ARCHITECTURE_HEADINGS = [
   "システム概要",
@@ -64,8 +64,6 @@ export function lineLimitWarning(lineCount: number): string | null {
   if (lineCount <= ARCHITECTURE_LINE_LIMIT) return null
   return `ARCHITECTURE が ${String(lineCount)} 行あり、目安の ${String(ARCHITECTURE_LINE_LIMIT)} 行を超えています。削れる内容(writing-discipline.md の「削れる内容」)を洗い出してください。`
 }
-
-export const DOMAINS_HEADING = "ドメインマップ"
 
 /** 契約 §1。旧マーカー `codiel:domains` は読まない。 */
 export const DOMAINS_MARKER = "metatron:domains"
@@ -186,8 +184,6 @@ export interface ArchitectureSection {
   headingLine: string
   /** 見出し行の行番号(0 始まり)。 */
   startLine: number
-  /** 末尾の空行を除いた本文の終端(排他的)。 */
-  contentEndLine: number
   /** セクションの終端(排他的)。次の見出し行、または EOF。 */
   endLine: number
   /** 見出し行を除く本文。原文のまま(末尾の空行を含む)。 */
@@ -201,7 +197,7 @@ export type ArchitectureError = "unclosed_fence"
 export interface ArchitectureDocument {
   /** 与えられた原文。 */
   text: string
-  /** 支配的な改行コード。書き戻すときはこれを使う。 */
+  /** 支配的な改行コード。 */
   eol: "\n" | "\r\n"
   /** 最初の `##` 見出しより前の区画(ファイルタイトルを含む)。原文のまま。 */
   preamble: string
@@ -242,19 +238,11 @@ export function parseArchitecture(text: string): ArchitectureDocument {
   for (let s = 0; s < starts.length; s++) {
     const startLine = starts[s]
     const endLine = s + 1 < starts.length ? starts[s + 1] : lines.length
-    let contentEndLine = endLine
-    while (
-      contentEndLine > startLine + 1 &&
-      lines[contentEndLine - 1].text.trim() === ""
-    ) {
-      contentEndLine--
-    }
     const body = joinRaw(lines, startLine + 1, endLine)
     sections.push({
       heading: headings[s],
       headingLine: lines[startLine].text,
       startLine,
-      contentEndLine,
       endLine,
       body,
       raw: lines[startLine].raw + body

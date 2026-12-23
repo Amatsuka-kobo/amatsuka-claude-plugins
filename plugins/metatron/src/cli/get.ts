@@ -160,7 +160,9 @@ export function runGetArchitecture(ctx: GetContext): void {
     emitReadFailure(
       command,
       "not_created",
-      `${target.path} は未作成です。${next}`,
+      file.warnings.length > 0
+        ? `${target.path} を読めません。権限などを確かめてください。`
+        : `${target.path} は未作成です。${next}`,
       {
         path: target.path,
         exists: false,
