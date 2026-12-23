@@ -89,6 +89,7 @@ triage の後の adjust では、何を直したいか、聞きたい点があ�
 | run の外の文書だけ(README など) | `pr` |
 | 新しい intent 草案 | `triage` |
 | intent の原文への、run に含めない追記と持ち越しの注記だけ | `continue` |
+| intent の frontmatter の `language` だけ | `continue` |
 | ファイルを変えていない(Issue の起票と会話だけ) | `continue` |
 
 ## intent 草案と run の外の文書

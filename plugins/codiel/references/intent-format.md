@@ -17,7 +17,7 @@
 | `status` | string | 必須 | `proposed` / `approved` / `in-progress` / `done` / `abandoned` / `withdrawn` のいずれか |
 | `run` | string | 必須(値は空でよい) | runId(= slug)。run を作るまでは空 |
 | `issue` | string | 任意 | issue の番号または URL |
-| `language` | string | 任意 | 出力の言語の BCP 47 のコード(`ja`・`en`・`pt-BR` など。大文字と小文字を区別しない)。決め方と書き方は `output-language.md` に従う |
+| `language` | string | 任意 | 出力の言語の BCP 47 のコード(`ja`・`en`・`pt-BR` など。大文字と小文字を区別しない)。日本語は地域を付けず `ja` と書く。決め方と書き方は `output-language.md` に従う |
 | `domains` | array | 任意 | 持続層の領域名。`domains: [frontend, data]` のように1行のフロー形式で書く |
 | `parent` | string | 任意 | サブ intent だけが書く。親 intent の slug |
 | `scale` | string | 任意 | サブ intent だけが書く。サブの規模で、`standard` か `light` |
@@ -190,6 +190,7 @@ Issue を入口にしたときは、本文全体から行の完全一致でマ�
 | `<!-- codiel:generated -->`(`<!-- intent:v2 -->` なし) | 本文全体を派生(現状調査の材料)として扱う | 人が書いたコメントを記録し、不足分を聞き取る |
 | なし | 人が書いたものとして、Issue 作成者を話者・Issue URL を出所にして原文に記録する | 本文と人のコメントを記録する |
 
+- 派生文は、本文の言語が出力の言語と違えば出力の言語に訳して引き継ぐ。原文は訳さない。
 - 見出しが訳された本文は、並び順と意味で13個のセクションに対応させる。対応を決められないときは、`<!-- codiel:generated -->` があれば本文全体を派生(現状調査の材料)として扱い、無ければマーカーが「なし」の行に従う。
 - 人が書いたコメント(bot と `<!-- codiel:generated -->` 付きを除く)は、本文のマーカーによらず話者と日付つきで原文に記録し、不要分の除外は承認ゲートでユーザーが選ぶ。
 
