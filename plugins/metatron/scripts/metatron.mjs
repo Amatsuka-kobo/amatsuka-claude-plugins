@@ -827,6 +827,11 @@ import path3 from "node:path";
 var CONFIG_FILENAME = "metatron.config.json";
 var SUPPORTED_VERSION = 1;
 var ARCHITECTURE_PATH = "ARCHITECTURE.md";
+var DOCUMENT_NAMES = [
+  ARCHITECTURE_PATH,
+  "CLAUDE.md",
+  "AGENTS.md"
+];
 var LEGACY_ARCHITECTURE_PATH = "docs/ARCHITECTURE.md";
 function isPlainObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -927,6 +932,17 @@ function resolveConfiguredPath(docRoot, raw, label, warnings) {
   }
   return absolute;
 }
+function isDocumentName(value) {
+  return DOCUMENT_NAMES.includes(value);
+}
+function resolveDocument(raw, warnings) {
+  if (raw === undefined)
+    return ARCHITECTURE_PATH;
+  if (isDocumentName(raw))
+    return raw;
+  warnings.push(`document の値(${JSON.stringify(raw)})は ${DOCUMENT_NAMES.join("・")} のどれでもないため、${ARCHITECTURE_PATH} を使います。`);
+  return ARCHITECTURE_PATH;
+}
 function resolveFolderArchitectures(docRoot, raw, warnings) {
   if (raw === undefined)
     return [];
@@ -957,7 +973,10 @@ function renamedFolders(docRoot, raw) {
     const absolute = resolveConfiguredPath(docRoot, item, "", []);
     if (absolute === null)
       continue;
-    if (path3.basename(absolute) === ARCHITECTURE_PATH)
+    const name = path3.basename(absolute);
+    if (name === ARCHITECTURE_PATH)
+      continue;
+    if (["claude.md", "agents.md"].includes(name.toLowerCase()))
       continue;
     if (!result.includes(absolute))
       result.push(absolute);
@@ -1013,15 +1032,15 @@ function resolveExcludeAgentTypes(source, warnings) {
   }
   return [...new Set(raw.map((v) => v.trim()))];
 }
-function buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes = [], renamed = []) {
-  const root = path3.resolve(docRoot, ARCHITECTURE_PATH);
-  const migrationCandidates = migrationWarning(docRoot, folders, warnings, renamed);
+function buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes = [], renamed = [], document = ARCHITECTURE_PATH) {
+  const migrationCandidates = document === ARCHITECTURE_PATH ? migrationWarning(docRoot, folders, warnings, renamed) : [];
   return {
     docRoot,
     configPath,
     configExists,
-    architecturePath: root,
-    architectureRelative: ARCHITECTURE_PATH,
+    document,
+    architecturePath: path3.resolve(docRoot, document),
+    architectureRelative: document,
     folderArchitecturePaths: folders,
     migrationCandidates,
     excludeAgentTypes,
@@ -1087,9 +1106,17 @@ function loadConfigInner(startDir) {
   if (pathsRaw !== undefined && paths === undefined) {
     warnings.push("paths がオブジェクトでないため、文書パスに既定値を使用します。");
   }
-  const folders = resolveFolderArchitectures(docRoot, paths?.architecture, warnings);
+  const document = resolveDocument(source?.document, warnings);
+  let foldersRaw = paths?.architecture;
+  if (document !== ARCHITECTURE_PATH) {
+    const empty = foldersRaw === undefined || foldersRaw === "" || Array.isArray(foldersRaw) && foldersRaw.length === 0;
+    if (!empty)
+      warnings.push(`document が ${document} のため、paths.architecture を無視します。`);
+    foldersRaw = undefined;
+  }
+  const folders = resolveFolderArchitectures(docRoot, foldersRaw, warnings);
   const excludeAgentTypes = resolveExcludeAgentTypes(source, warnings);
-  return buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes, renamedFolders(docRoot, paths?.architecture));
+  return buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes, renamedFolders(docRoot, foldersRaw), document);
 }
 function loadConfig(startDir) {
   try {
@@ -2855,6 +2882,7 @@ function runGetConfig(ctx) {
     docRoot: config.docRoot,
     configPath: config.configPath,
     configExists: config.configExists,
+    document: config.document,
     architecture: {
       path: config.architecturePath,
       relative: config.architectureRelative,
@@ -2937,7 +2965,7 @@ function runGetArchitecture(ctx) {
     return;
   }
   const lineCount = countArchitectureLines(file.text);
-  const lineWarning = lineLimitWarning(lineCount);
+  const lineWarning = config.document === ARCHITECTURE_PATH ? lineLimitWarning(lineCount) : null;
   if (lineWarning !== null) {
     warnings.push(lineWarning);
     noteWarnings([lineWarning]);

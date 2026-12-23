@@ -611,6 +611,69 @@ test("IC2: 設定ファイルの場所に切れた symlink があれば、作れ
 })
 
 // ---------------------------------------------------------------------------
+// document: 管理する文書の選択
+// ---------------------------------------------------------------------------
+
+test("DC1: paths.architecture に CLAUDE.md と書いても、move-architecture は移さない", () => {
+  const root = mkTmp()
+  const source = "# 指示\n\n- 決まり\n"
+  writeFile(
+    root,
+    "metatron.config.json",
+    '{ "version": 1, "paths": { "architecture": "CLAUDE.md" } }\n'
+  )
+  writeFile(root, "CLAUDE.md", source)
+  const moved = runCli(["move-architecture", "--from", "CLAUDE.md"], root)
+  expect(moved.status).not.toBe(0)
+  expect(moved.json).toMatchObject({ error: "not_a_candidate" })
+  expect(fs.readFileSync(path.join(root, "CLAUDE.md"), "utf8")).toBe(source)
+})
+
+test("DC2: 選んだ文書を読み、行数の目安は ARCHITECTURE.md のときだけ警告する", () => {
+  const root = mkTmp()
+  const text = `# 指示\n${"- 決まり\n".repeat(200)}`
+  writeFile(root, "CLAUDE.md", text)
+  writeFile(root, "ARCHITECTURE.md", text)
+  writeFile(
+    root,
+    "metatron.config.json",
+    '{"version":1,"document":"CLAUDE.md"}'
+  )
+  const config = runCli(["get", "config"], root).json as Record<string, unknown>
+  expect(config).toMatchObject({
+    document: "CLAUDE.md",
+    architecture: { relative: "CLAUDE.md", exists: true }
+  })
+  expect(runCli(["get", "architecture"], root).json).toMatchObject({
+    ok: true,
+    path: path.join(root, "CLAUDE.md"),
+    lineCount: 201,
+    warnings: []
+  })
+
+  writeFile(root, "metatron.config.json", '{"version":1}')
+  const architecture = runCli(["get", "architecture"], root).json as {
+    warnings: string[]
+  }
+  expect(architecture.warnings).toHaveLength(1)
+})
+
+test("DC3: CLAUDE.md が同じリポジトリの AGENTS.md へのリンクでも読む", () => {
+  const root = mkTmp()
+  writeFile(
+    root,
+    "metatron.config.json",
+    '{"version":1,"document":"CLAUDE.md"}'
+  )
+  writeFile(root, "AGENTS.md", "# 指示\n\n## 目印\n\n本文\n")
+  fs.symlinkSync("AGENTS.md", path.join(root, "CLAUDE.md"))
+  expect(runCli(["get", "architecture"], root).json).toMatchObject({
+    ok: true,
+    headings: ["目印"]
+  })
+})
+
+// ---------------------------------------------------------------------------
 // --architecture: フォルダの文書を対象にする
 // ---------------------------------------------------------------------------
 
