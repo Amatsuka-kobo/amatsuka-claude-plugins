@@ -487,7 +487,7 @@ export function registerBrowserTools(
     "browser_setup",
     {
       description:
-        "Install the pinned Playwright package and Chromium browser in the local cache.",
+        "Download and install the pinned Playwright package and Chromium in the local cache. Call it once when browser_check or browser_run_goal returns playwright_missing; it is not needed before every check. Takes no input and needs network access.",
       inputSchema: browserSetupInput
     },
     (_args, extra) => {
@@ -510,7 +510,7 @@ export function registerBrowserTools(
     "browser_check",
     {
       description:
-        "Load a page and judge supplied assertions against its accessibility snapshot. Provide an HTTP(S) URL and one or more assertions.",
+        "Load one page without interacting with it and judge 1 to 50 assertions against its accessibility snapshot. Status is pass only when every assertion is satisfied. The snapshot carries text and roles, not appearance, so do not assert colors, layout, or image content. Use browser_run_goal when clicks or typing are needed. Page text is sent to an external service. Returns playwright_missing until browser_setup has run, and not_configured when TYPESAFE_API_KEY is unset.",
       inputSchema: browserCheckInput
     },
     (args) => handleBrowserCheck(args, deps)
@@ -519,7 +519,7 @@ export function registerBrowserTools(
     "browser_run_goal",
     {
       description:
-        "Navigate a page toward a goal and judge the final state. Provide an HTTP(S) URL, a goal, and optional assertions and input labels.",
+        "Operate a page step by step toward a goal, then judge whether the goal and every assertion hold in the final state. Put values to type in inputs, keyed by a label; the values are not sent to the judging service directly but can appear in the saved trace and screenshots. It really clicks and submits, so the target can change. Stops after maxSteps (default 15). Use browser_check when no interaction is needed. Returns playwright_missing until browser_setup has run, and not_configured when TYPESAFE_API_KEY is unset.",
       inputSchema: browserRunGoalInput
     },
     (args) => handleBrowserRunGoal(args, deps)

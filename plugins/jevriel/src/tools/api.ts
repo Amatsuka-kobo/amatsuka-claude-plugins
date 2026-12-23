@@ -563,7 +563,7 @@ export function registerApiTools(server: McpServer, deps: ToolDeps): void {
     "api_check",
     {
       description:
-        "Send one HTTP request and judge the response against supplied assertions.",
+        "Send exactly one HTTP request and judge the response against 1 to 50 assertions. Status is pass only when every assertion is satisfied. The request is really sent, so a POST, PUT, PATCH, or DELETE changes the target. Use api_run_goal when several requests are needed. The response is sent to an external service for judging. Returns not_configured when TYPESAFE_API_KEY is unset.",
       inputSchema: apiCheckInput
     },
     (args) => handleApiCheck(args, deps)
@@ -572,7 +572,7 @@ export function registerApiTools(server: McpServer, deps: ToolDeps): void {
     "api_run_goal",
     {
       description:
-        "Choose HTTP requests to achieve a goal, then judge the responses. Supply a base URL, goal, and either request templates or an OpenAPI spec.",
+        "Pick and send HTTP requests one at a time toward a goal, then judge whether the goal and every assertion hold. baseUrl is always required, together with exactly one of requests (named templates) or spec (an OpenAPI document). With spec, call api_list_operations first to learn which inputs to supply; a missing one stops the run with missing_input. DELETE operations are left out of a spec unless include.methods names them, while POST, PUT, and PATCH are included and change the target. Stops after maxSteps (default 15). Returns not_configured when TYPESAFE_API_KEY is unset.",
       inputSchema: apiRunGoalInput
     },
     (args) => handleApiRunGoal(args, deps)
@@ -581,7 +581,7 @@ export function registerApiTools(server: McpServer, deps: ToolDeps): void {
     "api_list_operations",
     {
       description:
-        "List OpenAPI operations and suggested input keys before calling api_run_goal. Supply a spec path or URL and optional filters.",
+        "List the operations in an OpenAPI document, whether each is supported, and the input keys to supply. Use it before api_run_goal with spec to choose include filters and prepare inputs. It calls none of the listed operations, though a spec given as a URL is fetched, and it needs no API key. DELETE operations are left out unless include.methods names them.",
       inputSchema: apiListOperationsInput
     },
     (args) => handleApiListOperations(args, deps)

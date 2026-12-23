@@ -63,11 +63,22 @@ export const thresholdsSchema = z
     unsatisfied: z.number().gt(0).lt(1).default(0.2)
   })
   .default({ satisfied: 0.8, unsatisfied: 0.2 })
+  .describe(
+    "Probability cutoffs: at or above satisfied is satisfied, at or below unsatisfied is unsatisfied, anything between is uncertain."
+  )
 
 export const evidenceSchema = z
   .enum(["always", "on_failure", "none"])
   .default("always")
-export const nameSchema = z.string().optional()
+  .describe(
+    "When to keep evidence files under .jevriel/runs. Use on_failure or none when secrets are typed or sent."
+  )
+export const nameSchema = z
+  .string()
+  .optional()
+  .describe(
+    "Name of the feature or screen under test. Tests of the same URL share one evidence directory unless their names differ."
+  )
 
 export function resolveProjectDir(
   env: NodeJS.ProcessEnv,
