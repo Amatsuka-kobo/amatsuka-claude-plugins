@@ -31,7 +31,7 @@
 | `paths.architecture` | string または string の配列 | 無し | ルートとは別にフォルダごとに置く ARCHITECTURE のパス |
 | `injection.excludeAgentTypes` | string の配列 | `[]` | SubagentStart で本文を注入しないサブエージェントの `agent_type` |
 
-ARCHITECTURE の正本は、設定によらず常に `docRoot` 直下の `ARCHITECTURE.md` である。`paths.architecture` に挙げた文書は、正本と同じく直接編集を拒否する対象になる。
+ARCHITECTURE の正本は、設定によらず常に `docRoot` 直下の `ARCHITECTURE.md` である。
 
 `injection.excludeAgentTypes` が空でない文字列の配列でなければ、理由を `warnings` へ積んで空の一覧として扱う。各要素は前後の空白を除き、SubagentStart の入力の `agent_type` と大文字小文字を区別して完全一致で照合する。プラグインのエージェントは `<プラグイン名>:<エージェント名>` の形で書く。
 

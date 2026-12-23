@@ -146,10 +146,14 @@ test("I1: 案内文の後に本文を注入し、CLI の絶対パスと更新・
   expect(content).toContain(
     "ARCHITECTURE の更新は、Skill ツールで metatron:updating-architecture を起動して行う。"
   )
+  expect(content).not.toContain("フォルダの文書の更新も")
   expect(content).toContain(
     "サブエージェントには SubagentStart hook が同じ本文を注入する。"
   )
   expect(content).not.toContain("rules")
+  expect(content.replaceAll(CLI, "")).not.toMatch(
+    /拒否|直接編集|stage-|commit-|--input/
+  )
 })
 
 test("I16: ARCHITECTURE の有無に関わらず、置き場を決めるスキルの案内を 1 行出す", () => {
@@ -213,7 +217,8 @@ test("I8: SubagentStart では本文だけを注入し、CLI と更新の案内�
   const content = injectSubagent(root)
   if (content === null) throw new Error("何も出力されなかった")
   expect(content).toContain("ARCH-BODY")
-  expect(content).toContain("前提として読むだけにし、直接編集しない")
+  expect(content).toContain("前提として読み、更新が必要なら依頼元に報告する。")
+  expect(content).not.toMatch(/直接編集|metatron-run/)
   expect(content).not.toContain(`node "${CLI}" get architecture`)
   expect(content).not.toContain("updating-architecture")
   expect(content).not.toContain("placing-instructions")
@@ -451,6 +456,18 @@ test("I24: 引数のイベント名を使い、stdin を読めなくてもサブ
       "metatron-run metatron.mjs get"
     )
   }
+})
+
+test("I25b: フォルダの文書があるときだけ、その更新も同じスキルで行うと案内する", () => {
+  const root = project({
+    "ARCHITECTURE.md": ARCH,
+    "pkg/ARCHITECTURE.md": ARCH,
+    "metatron.config.json":
+      '{"version":1,"paths":{"architecture":["pkg/ARCHITECTURE.md"]}}'
+  })
+  expect(mustInject(root)).toContain(
+    "フォルダの文書の更新も、同じスキルで行う。"
+  )
 })
 
 test("I25: 正本を読めないときは理由を出し、init へ誘導しない", () => {

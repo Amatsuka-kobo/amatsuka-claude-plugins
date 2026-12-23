@@ -129,7 +129,6 @@ var SKIPPED_DIRECTORIES = new Set(["node_modules", ".git"]);
 
 // src/lib/architecture.ts
 var ARCHITECTURE_TITLE = "# ARCHITECTURE";
-var RETIRED_PSEUDO_KEYS = new Set(["overview"]);
 var UNCLOSED_FENCE_WARNING = "閉じていないコードフェンスがあります。未閉フェンス以降を 1 セクションとして扱いました。";
 function splitLines(text) {
   if (text === "")
@@ -207,16 +206,11 @@ function parseArchitecture(text) {
   for (let s = 0;s < starts.length; s++) {
     const startLine = starts[s];
     const endLine = s + 1 < starts.length ? starts[s + 1] : lines.length;
-    let contentEndLine = endLine;
-    while (contentEndLine > startLine + 1 && lines[contentEndLine - 1].text.trim() === "") {
-      contentEndLine--;
-    }
     const body = joinRaw(lines, startLine + 1, endLine);
     sections.push({
       heading: headings[s],
       headingLine: lines[startLine].text,
       startLine,
-      contentEndLine,
       endLine,
       body,
       raw: lines[startLine].raw + body
@@ -503,7 +497,6 @@ function buildConfig(docRoot, configPath, configExists, folders, warnings, exclu
     folderArchitecturePaths: folders,
     migrationCandidates,
     excludeAgentTypes,
-    protectedPaths: [root, ...folders],
     warnings
   };
 }
@@ -794,14 +787,16 @@ function cliLines(cli) {
   return [
     "全文取得は次の CLI を使う:",
     "  読む:     metatron-run metatron.mjs get architecture",
-    `metatron-run が見つからないときは、node "${cli}" get architecture で呼ぶ。`,
-    "※長い入力は一時ファイルへ書き、--input <path> で渡す(CLI の呼び出し規約)。"
+    `metatron-run が見つからないときは、node "${cli}" get architecture で呼ぶ。`
   ];
 }
-function updateLines() {
+function updateLines(hasFolders) {
   return [
     "ARCHITECTURE の更新は、Skill ツールで metatron:updating-architecture を起動して行う。",
-    "計画書に stage-* の手順が書かれていても、先にスキルを起動する。"
+    ...hasFolders ? [
+      "`paths.architecture` に挙げたフォルダの文書の更新も、同じスキルで行う。"
+    ] : [],
+    "計画書に ARCHITECTURE を直す手順が書かれていても、先にスキルを起動する。"
   ];
 }
 var PLACEMENT_LINE = "今後の振る舞いを残すとき(置き場を指定されたときを除き、頼まれたときも、自分で memory などに残そうとするときも)は、書く前に Skill ツールで metatron:placing-instructions を起動し、置き場を決める。";
@@ -843,7 +838,7 @@ function buildSessionStart(config, env) {
   if (!hasArchitecture) {
     lines.push(arch.unreadable ? `正本の ${config.architectureRelative} を読めない。権限などを確かめる。**\`/metatron:init\` で作り直さない。**` : config.migrationCandidates.length > 0 ? `正本の ${config.architectureRelative} がまだ無い。**新しく作らず、${config.migrationCandidates.join("・")} を \`/metatron:update\` で移す。**` : "このプロジェクトにはまだ ARCHITECTURE が無い。**`/metatron:init` で作成する。**", ...cliLines(cli));
   } else {
-    lines.push(`${config.architectureRelative} は metatron の管理下にあり、本文(上限を超えるときは短くしたもの)をこの案内の後に載せる。**直接編集は PreToolUse hook が拒否する。**`, ...cliLines(cli), ...updateLines(), "サブエージェントには SubagentStart hook が同じ本文を注入する。委譲の依頼文には、文書の原文も要約も書き写さない。");
+    lines.push(`${config.architectureRelative} は metatron の管理下にあり、本文(上限を超えるときは短くしたもの)をこの案内の後に載せる。`, ...cliLines(cli), ...updateLines(config.folderArchitecturePaths.length > 0), "サブエージェントには SubagentStart hook が同じ本文を注入する。委譲の依頼文には、文書の原文も要約も書き写さない。");
   }
   lines.push(PLACEMENT_LINE);
   const migration = migrationLines(config, hasArchitecture);
@@ -908,7 +903,7 @@ function buildSubagentStart(config, input, env) {
   const guide = [
     "# metatron: ARCHITECTURE",
     "",
-    "以下はプロジェクトの技術的前提である。前提として読むだけにし、直接編集しない。"
+    "以下はプロジェクトの技術的前提である。前提として読み、更新が必要なら依頼元に報告する。"
   ].join(`
 `);
   return fitToBudget(guide, config.architectureRelative, config.architecturePath, arch.doc);

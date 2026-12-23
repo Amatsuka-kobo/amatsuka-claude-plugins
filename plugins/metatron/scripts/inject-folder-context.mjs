@@ -313,7 +313,6 @@ function buildConfig(docRoot, configPath, configExists, folders, warnings, exclu
     folderArchitecturePaths: folders,
     migrationCandidates,
     excludeAgentTypes,
-    protectedPaths: [root, ...folders],
     warnings
   };
 }
@@ -431,7 +430,6 @@ var SKIPPED_DIRECTORIES = new Set(["node_modules", ".git"]);
 
 // src/lib/architecture.ts
 var ARCHITECTURE_TITLE = "# ARCHITECTURE";
-var RETIRED_PSEUDO_KEYS = new Set(["overview"]);
 var UNCLOSED_FENCE_WARNING = "閉じていないコードフェンスがあります。未閉フェンス以降を 1 セクションとして扱いました。";
 function splitLines(text) {
   if (text === "")
@@ -509,16 +507,11 @@ function parseArchitecture(text) {
   for (let s = 0;s < starts.length; s++) {
     const startLine = starts[s];
     const endLine = s + 1 < starts.length ? starts[s + 1] : lines.length;
-    let contentEndLine = endLine;
-    while (contentEndLine > startLine + 1 && lines[contentEndLine - 1].text.trim() === "") {
-      contentEndLine--;
-    }
     const body = joinRaw(lines, startLine + 1, endLine);
     sections.push({
       heading: headings[s],
       headingLine: lines[startLine].text,
       startLine,
-      contentEndLine,
       endLine,
       body,
       raw: lines[startLine].raw + body
@@ -1030,7 +1023,7 @@ function targetPaths(input, cwd) {
     return [];
   return [realpathDeepest(path4.resolve(cwd, raw))];
 }
-function buildFolderContext(config, absolutePaths, dir) {
+function buildFolderContext(config, absolutePaths, dir, subagent) {
   const reals = documentRealpaths(config);
   const docs = [
     ...new Set(absolutePaths.flatMap((p) => folderArchitecturesFor(config, p, reals)))
@@ -1057,7 +1050,7 @@ function buildFolderContext(config, absolutePaths, dir) {
       pending.push({ relative, absolute, doc: file.doc });
     }
     return {
-      content: pending.length === 0 ? null : render(pending),
+      content: pending.length === 0 ? null : render(pending, subagent),
       warnings
     };
   } catch (error) {
@@ -1066,16 +1059,17 @@ function buildFolderContext(config, absolutePaths, dir) {
     throw error;
   }
 }
-function guide(relative) {
+function guide(relative, subagent) {
+  const update = subagent ? "前提として読み、更新が必要なら依頼元に報告する。" : "更新は、Skill ツールで metatron:updating-architecture を起動して行う。";
   return [
     `# metatron: ${relative}`,
     "",
-    `以下は ${path4.posix.dirname(relative)}/ の技術的前提である。前提として読むだけにし、直接編集しない。`
+    `以下は ${path4.posix.dirname(relative)}/ の技術的前提である。${update}`
   ].join(`
 `);
 }
-function render(pending) {
-  const each = (budget) => pending.map((p) => fitToBudget(guide(p.relative), p.relative, p.absolute, p.doc, budget)).join(SEPARATOR);
+function render(pending, subagent) {
+  const each = (budget) => pending.map((p) => fitToBudget(guide(p.relative, subagent), p.relative, p.absolute, p.doc, budget)).join(SEPARATOR);
   const full = each(PLATFORM_MAX_CHARS);
   if (full.length <= PLATFORM_MAX_CHARS)
     return full;
@@ -1134,7 +1128,7 @@ try {
     if (targets.length > 0) {
       const excluded = typeof input.agent_id === "string" && input.agent_id !== "" && typeof input.agent_type === "string" && config.excludeAgentTypes.includes(input.agent_type);
       if (!excluded) {
-        const { content, warnings } = buildFolderContext(config, targets, dir);
+        const { content, warnings } = buildFolderContext(config, targets, dir, [input.agent_id, input.subagent_type].some((v) => typeof v === "string" && v !== ""));
         const warning = warnings.map((w) => `metatron: ${w}`).join(`
 `);
         if (content !== null || warning !== "")

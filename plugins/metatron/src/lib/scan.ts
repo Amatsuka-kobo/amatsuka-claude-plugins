@@ -27,8 +27,7 @@ import { pathInside, readRealFile, realFileInside } from "./inside-root.js"
  * 契約 §4-1 の 8 セクション。見出し名と順序を固定する。
  *
  * `architecture.ts` の `ARCHITECTURE_HEADINGS` の独立複製である。片方だけを
- * 変えると「stage-architecture は通るが diff-architecture が見落とす」非対称と、
- * `section_missing` の偽陽性が同時に起きる(設計書 §9-2・§9-4)。
+ * 変えると、`section_missing` の偽陽性が起きる(設計書 §9-2・§9-4)。
  */
 export const ARCHITECTURE_SECTIONS = [
   "システム概要",
@@ -43,17 +42,16 @@ export const ARCHITECTURE_SECTIONS = [
 
 /**
  * 廃止したセクションと、残っていたときの `legacy_section` の detail。
- * 見出しと移し先は `architecture.ts` の `LEGACY_HEADINGS` と対応させる。
  */
 export const LEGACY_SECTIONS: Readonly<Record<string, string>> = {
   レイヤー構造:
-    '## レイヤー構造 は 0.6.4 で廃止した旧見出しです。レイヤーと許される依存方向は ## ディレクトリ構成 へ、禁止する依存方向は ## 禁止事項 へ移し、旧見出しは stage-architecture の { "heading": "レイヤー構造", "remove": true } で削除します。',
+    "## レイヤー構造 は 0.6.4 で廃止した旧見出しです。レイヤーと許される依存方向は ## ディレクトリ構成 へ、禁止する依存方向は ## 禁止事項 へ移し、旧見出しを削除します。",
   ディレクトリ構成と責務:
-    '## ディレクトリ構成と責務 は 0.6.4 で廃止した旧見出しです。本文を ## ディレクトリ構成 へ移し、旧見出しは stage-architecture の { "heading": "ディレクトリ構成と責務", "remove": true } で削除します。',
+    "## ディレクトリ構成と責務 は 0.6.4 で廃止した旧見出しです。本文を ## ディレクトリ構成 へ移し、旧見出しを削除します。",
   保護パス:
-    '## 保護パス は 0.6.4 で廃止した旧見出しです。触らないパスは ## 禁止事項 へ、変更に慎重を要するパスは ## 変更時の追随 へ移し、旧見出しは stage-architecture の { "heading": "保護パス", "remove": true } で削除します。',
+    "## 保護パス は 0.6.4 で廃止した旧見出しです。触らないパスは ## 禁止事項 へ、変更に慎重を要するパスは ## 変更時の追随 へ移し、旧見出しを削除します。",
   "ADR 一覧":
-    '## ADR 一覧 が残っています。metatron は ADR 機能を廃止したため、このセクションを管理しません。本文を残すなら別のファイルへ写してから、stage-architecture の { "heading": "ADR 一覧", "remove": true } で削除できます。'
+    "## ADR 一覧 が残っています。metatron は ADR 機能を廃止したため、このセクションを管理しません。本文を残すなら別のファイルへ写してから、旧見出しを削除します。"
 }
 
 /**

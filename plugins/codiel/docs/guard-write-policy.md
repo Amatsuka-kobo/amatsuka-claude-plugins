@@ -65,7 +65,6 @@ guard-write の確認(ask)の分岐14個と拒否(deny)の分岐2個の一覧で
 
 - `plugins/codiel/src/hooks/guard-write.ts` の#3〜#16と、#2の拒否の文とコメントのうちrunの文書の確認に触れる箇所
 - `plugins/codiel/src/hooks/guard-bash.ts` の、config.jsonを守る理由にrunの文書の確認を挙げる拒否の文とコメント
-- `plugins/metatron/src/guard-docs.ts` の、codielのguard-writeが内部エラーで確認を返すと書いたコメント
 - `plugins/codiel/src/hooks/__test__/guard-write.*.test.ts` の、確認を期待するテスト
 - 設計書の、guard-writeが確認を返すという記述(§1の表の「役割別書き込み制御」、§4のテストの保護、§8のhookの表、持続層への書き込み、「hookがサブの文脈で確かめること」)
 - `skills/orchestrating-runs/references/sub-contract.md` の「hookが止めたとき」の確認の一覧

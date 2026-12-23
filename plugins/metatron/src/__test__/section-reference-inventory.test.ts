@@ -12,7 +12,6 @@
 import { expect, test } from "bun:test"
 import fs from "node:fs"
 import path from "node:path"
-import { ARCHITECTURE_HEADINGS } from "../lib/architecture.js"
 
 // plugins/metatron/src/__test__/ から 4 つ上がリポジトリルート。
 const REPO_ROOT = path.resolve(import.meta.dirname, "..", "..", "..", "..")
@@ -39,7 +38,18 @@ const inventory = JSON.parse(
   )
 ) as { entries: InventoryEntry[] }
 
-const TERMS: string[] = [...ARCHITECTURE_HEADINGS]
+// 見出しの一覧は、書式の文書の「セクション構成」にある1つ目の表から取る。
+const TERMS: string[] = (
+  fs
+    .readFileSync(
+      path.join(PLUGINS, SELF, "references", "architecture-format.md"),
+      "utf8"
+    )
+    .split(/^## /m)
+    .find((section) => section.startsWith("セクション構成")) ?? ""
+)
+  .split("\n")
+  .flatMap((line) => /^\| \d+ \| `## (.+?)` \|/.exec(line)?.[1] ?? [])
 
 function walkMd(dir: string, out: string[]): void {
   let entries: fs.Dirent[]
@@ -111,6 +121,10 @@ function referencesIn(text: string): string[] {
 function relativeOf(file: string): string {
   return path.relative(REPO_ROOT, file).split(path.sep).join("/")
 }
+
+test("V0: 書式の文書から見出しを 8 件取り出せる", () => {
+  expect(TERMS).toHaveLength(8)
+})
 
 test("V1: 登録簿に分類 A は存在しない(節名依存はゼロを維持する)", () => {
   expect(

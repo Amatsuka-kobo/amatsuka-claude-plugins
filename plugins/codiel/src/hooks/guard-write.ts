@@ -68,10 +68,8 @@ function hasDanglingLink(abs: string): boolean {
 
 // 実体パスへ解決する。**書き込み先とその親はまだ存在しないことがある**(新規作成)ため、
 // 実在する最も近い祖先を実体パスにして、残りの区間を付け直す。例外は投げない。
-// metatron の `src/guard-docs.ts` の `realpathOrParent` は親 1 つだけを解決する。ここは
-// 祖先まで辿る。持続層の初回の書き込み(`docs/intents/domains/` がまだ無い)でも、
-// 実体パスで返る repoRoot と座標系をそろえるためである。親が在るときの結果は同じになる。
-// 2 プラグイン(metatron と codiel)は互いのインストールパスを解決できないため、import しない。
+// 親 1 つだけでなく祖先まで辿る。持続層の初回の書き込み(`docs/intents/domains/` がまだ無い)でも、
+// 実体パスで返る repoRoot と座標系をそろえるためである。
 function realpathOrAncestor(abs: string): string {
   let dir = abs
   let rest = ""

@@ -84,10 +84,6 @@ test("C2: paths.architecture はフォルダごとの文書の一覧になり、
   expect(cfg.folderArchitecturePaths).toStrictEqual([
     path.join(dir, "documents", "ARCHITECTURE.md")
   ])
-  expect(cfg.protectedPaths).toStrictEqual([
-    path.join(dir, "ARCHITECTURE.md"),
-    path.join(dir, "documents", "ARCHITECTURE.md")
-  ])
   expect(cfg.warnings).toStrictEqual([])
 })
 
@@ -385,7 +381,6 @@ test("C18: paths.architecture はファイル名が ARCHITECTURE.md の要素だ
   expect(cfg.folderArchitecturePaths).toStrictEqual([
     path.join(dir, "pkg/ARCHITECTURE.md")
   ])
-  expect(cfg.protectedPaths).not.toContain(path.join(dir, "CLAUDE.md"))
   expect(cfg.warnings).toHaveLength(1)
   expect(cfg.warnings[0]).toContain("ファイル名")
 })

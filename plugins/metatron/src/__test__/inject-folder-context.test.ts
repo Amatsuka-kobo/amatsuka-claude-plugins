@@ -103,6 +103,25 @@ test("F1: フォルダの中のファイルを扱うと、外側から内側の�
   expect(text).toContain("SUB-BODY")
   expect(text.indexOf("PKG-BODY")).toBeLessThan(text.indexOf("SUB-BODY"))
   expect(text).not.toContain("ROOT-BODY")
+  expect(text).toContain(
+    "更新は、Skill ツールで metatron:updating-architecture を起動して行う。"
+  )
+  expect(text).not.toContain("直接編集")
+})
+
+test("F1b: サブエージェントには、更新の起動ではなく依頼元への報告を案内する", () => {
+  const root = project()
+  for (const who of [{ agent_id: "a1" }, { subagent_type: "general" }]) {
+    const text = String(
+      run(root, mkTmp("metatron-folder-data-"), {
+        ...read(path.join(root, "pkg/a.ts")),
+        ...who
+      })
+    )
+    expect(text).toContain("PKG-BODY")
+    expect(text).toContain("更新が必要なら依頼元に報告する。")
+    expect(text).not.toContain("metatron:updating-architecture")
+  }
 })
 
 test("F2: フォルダの外のファイル・パスの無い入力では何も出さない", () => {
