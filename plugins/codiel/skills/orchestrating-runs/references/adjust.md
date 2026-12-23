@@ -25,6 +25,7 @@ triage の後の adjust では、何を直したいか、聞きたい点があ�
 ## 会話の間
 
 - 人と会話し、頼まれた修正を run ブランチの作業ツリーで行い、`codiel(adjust): <要約> (<slug>)` でコミットする。
+- 振る舞いを変えたら、対応する仕様のディレクトリの `spec.md`・`cases.md` とテストも直す。
 - Issue は、`ticket-<state.ticket>.md` の「課題を起票する」が課題を起票するサービスなら、`<!-- codiel:generated -->` を含む本文で起票できる。
 - `git push` と PR の作成は、hook が拒む。adjust で入れたコミットは、`adjust-end` の検査を通した後にだけ出せる。
 - 使える `codiel-state` のコマンドは、`get`・`subs`・`sub-reset`・`sub-drop`・`sub-update`・`stop`・`adjust-end` と、サブの待ちを解く `resume --slug <slug> --sub <サブ>` である。`start-phase`・`pass-gate`・`complete-phase`・`skip-phase`・`mark-ask`・`wait-add` と、`--sub` を付けない `resume` は失敗する。人への問いは、`mark-ask` を挟まずに AskUserQuestion だけで聞く。
@@ -46,11 +47,11 @@ triage の後の adjust では、何を直したいか、聞きたい点があ�
 
 ## 終え方
 
-1. 変えたものを調べる。`state.adjust.startHead` から HEAD までのコミットと、作業ツリーの変更(`git diff --name-only <startHead>..HEAD`、`git status --short`)に、会話で決めたことを合わせる。
+1. 変えたものを調べる。`state.adjust.startHead` から HEAD までのコミットと、作業ツリーの変更(`git diff --name-only <startHead>..HEAD`、`git status --short`)に、会話で決めたことを合わせる。`docs/chat/` の会話記録は変えたものに数えず、手順4でもコミットも退避もせずに残す。
 2. 戻り先を決める。下の「戻り先の表」で、変えたものを最も早く作ったフェーズを選ぶ。変えたものが複数あれば、最も早い戻り先を選ぶ。表に無いものを変えたときは、同じ考え方でフェーズを選び、理由を添える。
    - 割り込みでは、最初の passed でないフェーズ(`SKIPPED` は passed に数える)より後ろへは戻れない。表の戻り先がそれより後ろなら、最初の passed でないフェーズを選ぶ。そのフェーズが `in_progress` なら、作業が最初からになることを人に伝える。
    - triage の後の adjust では、全フェーズが passed なので、この制限は無い。
-3. AskUserQuestion で戻り先を聞く。決めた戻り先を先頭に置いて「(推奨)」を付け、最初の passed でないフェーズ以前の、`mode` に合うフェーズと `continue` から選んでもらう。`finalize` と `adjust` は選択肢に出さない。変えたものが `continue` の行だけのときだけ、`continue` を推奨にする。
+3. AskUserQuestion で戻り先を聞く。決めた戻り先を先頭に置いて「(推奨)」を付け、最初の passed でないフェーズ以前の、`mode` に合うフェーズと `continue` から選んでもらう。`finalize` と `adjust` は選択肢に出さない。1問の選択肢は4件までなので、5件以上になるときは推奨と `continue` を含む4件を出し、残りの選べる戻り先を質問文に書いて「その他」で答えてもらう。変えたものが `continue` の行だけのときだけ、`continue` を推奨にする。
 4. `adjust-end` の直後は `mark-ask` が使えないので、確認をここで終える。
    - フェーズ名で戻すときは、コミットしていない変更をコミットするか退避するかを人に聞いて片付ける。未コミットの原文の追記は、コミットする。
    - 未コミットの E2E のレポートをコミットし、戻すフェーズの単位の worktree とブランチを消す。未マージのサブの worktree とブランチは残す。
@@ -81,7 +82,7 @@ triage の後の adjust では、何を直したいか、聞きたい点があ�
 | `spec.md`・`cases.md` | `test-spec` |
 | `dev-plan.md` | `dev-plan` |
 | テストのコード | `test-code` |
-| 製品のコード | `test-loop` |
+| 製品のコード。振る舞いの変更に合わせて直した `spec.md`・`cases.md` とテストを含む | `test-loop` |
 | Workflow モードの親で、マージ済みのサブの成果物(設計書・テスト仕様・テスト・製品のコード) | `test-loop`。親は design〜implement をモードに合わないフェーズとして通しているので、そこへは戻れない |
 | Workflow モードの親で、サブを作り直したい | `workflow`。直したい内容は新しいサブ intent にし、`sub-add` で足す。マージ済みのサブは作り直せない |
 | 持続層の文書(`docs/intents/domains/`・`docs/intents/design/`) | `intent-sync` |
@@ -105,5 +106,5 @@ triage の後の adjust では、何を直したいか、聞きたい点があ�
 state に `adjust` があるとき(セッションの切れ目や compaction の後)は、`resume` を呼ばずに adjust を続ける。人の判断待ちのフェーズが無い `awaiting_human` の run に `resume` を呼ぶと、失敗する。
 
 1. `codiel-state get --slug <slug>` で `adjust` を読む。
-2. `git log <startHead>..HEAD` と `git status --short` で、会話の間に変えたものを確かめる。
+2. `git log <startHead>..HEAD` と `git status --short` で、会話の間に変えたものを確かめる。`docs/chat/` の会話記録は変えたものに数えない。
 3. `from` と変えたものを人に示し、AskUserQuestion で「adjust の会話を続ける」「終え方に進む」を聞く。`continue` で戻った後に `running` の単位が残っていれば、「終え方」の手順6の表に従って出し直す。

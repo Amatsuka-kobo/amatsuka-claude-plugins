@@ -90,31 +90,11 @@ MR の本文とコメントでは、行頭が `/` の行を GitLab が操作の�
 
 ## PR にコメントする
 
-`glab mr note create <番号> --resolvable=false < <本文のファイル>` を実行する。`--resolvable=false` を省くと、解決するまで MR をマージできないスレッドになることがある。
-
-## レビューを投稿する
-
-投稿は、概要と行コメントで別の Bash の呼び出しにする。本文は `<!-- codiel:generated -->` を含むファイルで渡す。どちらも、出力の URL(`#note_<ID>` で終わる)を、そのコメントの URL とする。
-
-- 概要: `glab mr note create <番号> --resolvable=false < <概要のファイル>` を実行する。
-- 行コメント: review では push せず、`glab mr note create <番号> --file <所見の対象のパス> --line <行> < <行コメントのファイル>` で1件ずつ投稿する。行が MR の差分に無くて `not found in` で失敗した所見は、`--file` と `--line` を外し、本文の先頭に `<パス>:<行>` を書いて投稿する。
-
-## 所見に返信する
-
-対応・反論・再主張の本文を、1回1件ずつ投稿する。
-
-1. 所見のコメントの URL の `<ID>` から、スレッドの ID を次で読む。
-   ```
-   glab api --paginate "projects/<パス>/merge_requests/<番号>/discussions" --jq '.[]|select(any(.notes[];.id==<ID>))|.id'
-   ```
-2. `glab mr note create <番号> --reply <スレッドの ID> < <本文のファイル>` を実行する。
-3. 対応を返信したときは、`glab mr note resolve <番号> <スレッドの ID>` でスレッドを解決する。反論と再主張のスレッドは、人が読めるように残す。
-
-反論で URL が未記録なら、「PR にコメントする」で新規コメントにする。
+`glab mr note create <番号> --resolvable=false < <本文のファイル>` を実行する。`--resolvable=false` を省くと、解決するまで MR をマージできないスレッドになることがある。出力の URL(`#note_<ID>` で終わる)を、そのコメントの URL とする。
 
 ## PR をマージする
 
-`glab mr merge <番号> --yes --auto-merge=false` を、「push する」とは別の Bash の呼び出しで実行する。失敗したら `glab mr view <番号> -F json --jq .detailed_merge_status` を読み、`checking`・`unchecked`・`preparing` のどれかなら、GitLab がマージの可否を調べ終えるまで待ってから、もう一度実行する。`discussions_not_resolved` なら、未解決のスレッドの URL を示し、「codiel が投稿したスレッドを解決して続ける」「自分で解決してから続ける」「中止」を人に聞く。1つ目では、`<!-- codiel:generated -->` を含むスレッドだけを「所見に返信する」の3と同じコマンドで解決する。
+`glab mr merge <番号> --yes --auto-merge=false` を、「push する」とは別の Bash の呼び出しで実行する。失敗したら `glab mr view <番号> -F json --jq .detailed_merge_status` を読み、`checking`・`unchecked`・`preparing` のどれかなら、GitLab がマージの可否を調べ終えるまで待ってから、もう一度実行する。`discussions_not_resolved` なら、未解決のスレッドの URL を示し、「自分で解決してから続ける」「中止」を人に聞く。
 
 ## PR を閉じる
 

@@ -40,13 +40,11 @@ Claude Code 本体は実行環境を同梱しないため、未導入の場合�
 
 対象プロジェクトに Codiel ハーネスを初期化します。
 `.codiel/config.json`(testsDir・runsDir・連携するサービス)と `.gitignore` の Codiel 用の行、
-`CLAUDE.md` の `## Codiel` セクション(置き場の地図と運用の規律)、
 `.codiel/` 配下のディレクトリを用意します。`.gitignore` に足す行は差分を示して承認を得てから書きます。
-既存ファイルへの変更は不足分の追記を基本とし、次の 6 つだけを承認を得てから行うため、再実行は安全です。
+既存ファイルへの変更は不足分の追記を基本とし、次の 5 つだけを承認を得てから行うため、再実行は安全です。
 
-- `## Codiel` セクションが同梱の文面と違うときの置き換え
-- 旧セクション「## Codiel ハーネス運用ルール」の取り除き
-- 以前のバージョンが置いた `.claude/rules/codiel.md` の削除。`## Codiel` セクションが同梱の文面と一致しているときだけ聞きます
+- 以前のバージョンが `CLAUDE.md` に書いた `## Codiel` と `## Codiel ハーネス運用ルール` の削除
+- 以前のバージョンが置いた `.claude/rules/codiel.md` の削除
 - 以前のバージョンが書いた設定の撤去(「以前の版からの移行」の 1.4 の項目を参照)
 - `.codiel/config.json` が構文不正で読めないときの、問題箇所と修正案を示した該当キーだけの修復
 - `.codiel/config.json` の `ticket`・`vcs`・`ticketProject`・`hosts` に使えない値があるときの修正
@@ -89,7 +87,6 @@ fix-loop で採った修正判断と、run の中で人に聞かず決めた判�
 
 1.1.3 で、ADR 候補と GOTCHAS 候補を廃止しました。1.1.2 以前から使っているプロジェクトでは、次の点に注意してください。
 
-- `/codiel:init` をもう一度実行し、`CLAUDE.md` の `## Codiel` を新しい文面に更新してください。
 - 環境変数 `AMATSUKA_METATRON_ENABLE_ADR` と `AMATSUKA_METATRON_ENABLE_GOTCHAS` は読まれません。
 - 領域ファイルに残る `## GOTCHAS 候補` と、手元の `reports/gotcha-candidates.md`・`reports/adr-candidates.md` は
   読まれません。残したい記録は、手で `## 失敗の記録` へ移してください。書式は `references/intent-format.md` の
@@ -137,7 +134,8 @@ run があれば自動的に再開します。人の確認を待って `awaiting
                  (PR の無いサービスでは push だけ、連携しない run では記録だけ)
 [review]         application(画面・API・スキーマ・インフラの変更があるとき)+ 毎回選ぶ doc/security を並列
                  にレビュー(どれにも当たらない変更パスがあるときだけ generic を足す)、所見を統合
-                 (PR か課題にも投稿。連携しない run は投稿しない)
+                 (PR か課題にも、レビュー1回と修正報告1回を
+                 1件ずつのコメントで投稿。連携しない run は投稿しない)
 [fix-loop]       review の所見は重大度によらずすべて直し、再レビューの所見は critical・high を直す
                  → 回帰テスト → 再レビュー。再レビューに critical・high が無くなるまで反復
                  (所見が 0 件なら skip)
@@ -359,7 +357,7 @@ Workflow の中のエージェントは、利用者と対話できません。�
 - テストの仕様とテストコード(`<testsDir>/`)
 - E2E のレポートの `results.json`・`summary.md`・`failure.md`
 
-共有しないのは次の置き場です。`.gitignore` の行で外すのは `.codiel/runs/`・`.codiel/reports/` と E2E のレポートの画像などで、
+共有しないのは次の置き場です。`.gitignore` の行で外すのは `.codiel/runs`・`.codiel/reports` と E2E のレポートの画像などで、
 `.codiel/worktrees/` は run の最初の worktree の作成時に `.git/info/exclude` へ加わります。
 
 - `.codiel/runs/`(run ごとの state・作業の単位の brief と報告・各回のテスト結果とレビュー所見)
@@ -376,7 +374,19 @@ Workflow の中のエージェントは、利用者と対話できません。�
 `/codiel:init` をやり直すと、足りない行が足されます。
 `/codiel:init` の成果物は run の外のファイルなので、コミットは利用者が行ってください。
 
-1.1 へ上げたら、`/codiel:init` をやり直してください。`CLAUDE.md` の `## Codiel` が同梱の文面と違えば差分を示して置き換えるかを聞き、GitHub のリポジトリで `codiel` ラベルが無ければ作るかを聞きます。置き換えなくても run は止まらず、設計資料も intent-sync で書かれます。ただし、run の外で作業する AI に設計資料の置き場(`docs/intents/design/`)と、それを intent-sync の外で書き換えない規則が伝わりません。
+1.5.1 から、`/codiel:init` は `CLAUDE.md` に `## Codiel` を書きません。run に必要な規則は、run が読むスキルにあります。以前のバージョンが書いた `## Codiel` は残っていても run を始められます。`/codiel:init` をやり直すと、`.claude/rules/codiel.md` と合わせて消すかを聞きます。
+run の外で作業する AI には、次の規則が伝わらなくなります。続けて守らせたいプロジェクトでは、`CLAUDE.md` に自分で書いてください。見出しは `## Codiel` 以外にします。`## Codiel` にすると、`/codiel:init` のたびに消すかを聞かれます。
+
+- 振る舞いを変えたら、`<testsDir>` の `spec.md` と `cases.md` も直す
+- `docs/intents/domains/` と `docs/intents/design/` を、intent-sync の外で書き換えない
+- マージした変更で障害が起きたら、incident として申告する
+
+1.5.1 から、`/codiel:init` が `.gitignore` に足す行は `.codiel/runs` と `.codiel/reports` です(以前は末尾に `/` がありました)。
+`/` 付きの行は git がシンボリックリンクに当てないので、この2つをリンクにしても git に載らないようにしました。
+リンクにしていなければ、`/` 付きの行のままで使えます。リンクにしたプロジェクトに `/` 付きの行しか無いと、
+`/codiel:run` が止まって `/codiel:init` を案内します。
+
+1.1 へ上げたら、`/codiel:init` をやり直してください。GitHub のリポジトリで `codiel` ラベルが無ければ、作るかを聞きます。
 
 1.0.x では修正のループに 5 回の上限があり、超えると run が `awaiting_human` で止まりました。1.1 では上限を外したので、そのように止まった run は `/codiel:run` で再開すると、そのまま修正を続けます。上限が無いので、修正が収束しない run は、人が止めるまで続きます。
 
@@ -397,7 +407,6 @@ Workflow の中のエージェントは、利用者と対話できません。�
 
 - 1.3 で始めた実行中の run は、移行の操作なしで 1.4 で続けられます。state に残る古い項目は読み飛ばされます。1.3 で Raguel の判定の待ちになっていた run は、`/codiel:run` で再開すると、再開の前に続けるか中止するかを聞かれます。1.3 で Raguel の STOP によって止めた run も、ほかの止めた run と同じく `/codiel:run` で再開でき、人の承認を求められません。
 - `/codiel:init` を実行すると、`.codiel/config.json` の `raguel` キーと `raguel.config.yaml` を消すかを聞かれます。断ると残りますが、codiel は読みません。run が active・awaiting_human の間は `raguel` キーを残すので、消すときは run を終えてからやり直してください。
-- `CLAUDE.md` の `## Codiel` の文面が変わりました。同じ `/codiel:init` で差分を取り込んでください。取り込まなくても run は止まらず、`/codiel:run` が違いがあることを1回知らせます。
 - `TYPESAFE_API_KEY` は、codiel では使いません。
 - GitHub のほかに GitLab・Backlog・Cloudflare Artifacts と連携できるようになりました。設定を書かないプロジェクトは、1.3 までと同じに GitHub を自動で見分けます。
 - Raguel MCP の登録は無くなりました(`raguel-mcp/` と `.mcp.json` を削除しました)。サブの担当に当てる Agent 定義の `tools` に `mcp__plugin_codiel_raguel` で始まるツールを入れていたときは、外してください。
@@ -500,7 +509,7 @@ NG があってもコード修正の単位は始めず、結果を `.codiel/repo
 
 1. このプラグインを Claude Code にインストールします(marketplace 経由、または `--plugin-dir` で直接指定)。
 2. 対象プロジェクトのルートで `/codiel:init` を実行します。対話に答えると、
-   `CLAUDE.md` / `.codiel/config.json` / `.gitignore` の Codiel 用の行 /
+   `.codiel/config.json` / `.gitignore` の Codiel 用の行 /
    `.codiel/` 配下のディレクトリが用意されます。
 3. `/codiel:run [<Issue番号> | <IssueのURL> | <intentパス> | <やりたいこと>]` で run を開始します。未初期化のまま `/codiel:run` を実行した場合は
    `/codiel:init` の実行を案内して終了します(フェイルクローズド)。

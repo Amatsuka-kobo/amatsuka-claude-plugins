@@ -168,7 +168,7 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
                レビューの単位を作る(並列に進めてよい)。application に当たらず、
                doc の担当でもない変更パスがあるときだけ generic を足す。intent の原文(`## ASIS` / `## TOBE`)の要望が未達なら
                severity high、持続層の制約に反していても、この diff が誤動作や既存の振る舞いの回帰を起こしていても high とする。所見を統合し、
-               PR に投稿し(artifacts は課題にコメントし、none は投稿しない)、
+               概要と全所見を1件のコメントで PR に投稿し(artifacts は課題にコメントし、none は投稿しない)、
                severity(critical / high / medium / low)を付ける
    ▼
 [fix-loop]     review フェーズの review-<m>.md の所見は重大度によらずすべて直し、再レビューの
@@ -177,7 +177,7 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
                再レビューに critical/high が無ければ終える(上限は置かない。
                4 ラウンド以上は 2 ラウンドごとに「行き詰まりの打開」の新しい単位にする)
                不採用にした critical/high は反論を記録して反論済み一覧に加え、不採用にした
-               medium/low は triage へ持ち越す
+               medium/low は triage へ持ち越す。対応・反論・再主張は、レビュー1回につき1件のコメントで報告する
                レビューで所見が重大度によらず 0 件なら fix-loop は開始せず
                `codiel-state skip-phase fix-loop --slug <slug> --reason ...` でスキップする
                ▶ 採用した所見がすべて直り、採否が未決の critical/high が無くなったら `pass-gate`
@@ -281,7 +281,7 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
 - 取り込み済みの run の課題を、PR のマージで閉じない構成では codiel が閉じる(§18)。
 - **incident(マージした変更で実害が出た場合)は自動検知できない**ため、人間が明示的に申告したときに
   `record-outcome --outcome incident` を記録する。記録の直後に、`- 由来: incident` の失敗の記録を手元へ書き、
-  次の intent-sync が持続層へ写す(§9)。CLAUDE.md の `## Codiel` に申告の運用ルールを書く(§9)。
+  次の intent-sync が持続層へ写す(§9)。
 
 ## 3. 成果物と state 管理
 
@@ -327,8 +327,10 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
     subs/<サブ>/            # Workflow モードのサブごとの state・steps・reports(§13)
 ```
 
-- `.codiel/runs/` と `.codiel/reports/` の行、E2E のレポートの `results.json`・`summary.md`・`failure.md` を戻す 4 行は、
+- `.codiel/runs` と `.codiel/reports` の行、E2E のレポートの `results.json`・`summary.md`・`failure.md` を戻す 4 行は、
   `/codiel:init` が承認を得て `.gitignore` に足す。`.codiel/runs/` の下のファイルはコミットしない。
+  末尾に `/` を付けないのは、`/` 付きの行を git がシンボリックリンクに当てないためである(Issue #758)。
+  1.5.0 までの `/` 付きの行は、パスがリンクでないときだけ満たすとみなす。
   pr の前の確認で run の外のファイルが残っていたら、コミットも退避もせずに残したまま進む。
 - intent 文書は run の文書の外、`docs/intents/` に置く。state の `intent` フィールド
   (repoRoot 相対パス)が指す。
@@ -946,15 +948,12 @@ dev-plan のドメインも同じ考え方である。hooks はエージェン�
 初期化する: `.codiel/` 配下のディレクトリは同スキルが呼ぶ `scripts/install-harness.sh` が
 機械的に配置する(`.codiel/config.json` は無ければ既定の 2 つのキーで作る)。以前のバージョンが残した旧設定は、
 承認を得て消す(§18)。`.gitignore` には `codiel-state gitignore` の `missing` の行を、差分を示して
-承認を得てから足す。置き場の地図と運用の規律は、
-`CLAUDE.example.md` の「## Codiel」セクションを固定文言のまま CLAUDE.md に追記する。既存の「## Codiel」が
-同梱の文面と違えば、差分を示して承認を得て置き換える。旧セクション「## Codiel ハーネス運用ルール」があれば
-承認を得て取り除く。以前のバージョンが置いた `.claude/rules/codiel.md` は、「## Codiel」が同梱の文面と一致しているときだけ、
-承認を得て消す(置き換えを断られたまま消すと、規律の置き場が無くなる)。
+承認を得てから足す。以前のバージョンが書いた CLAUDE.md の「## Codiel」「## Codiel ハーネス運用ルール」と
+`.claude/rules/codiel.md` は、承認を得て消す。
 ARCHITECTURE は `/codiel:init` の対象ではない。ドメインマップの生成は metatron が行う。codiel は
 ドメインマップを作らない。
 GOTCHAS は `/codiel:init` の対象ではない。codiel は台帳を作らない。
-`/codiel:run` は資産配置を行わず、B + C + D が揃っていることを初期化済みと判定する。B は `CLAUDE.md` に行全体が(前後の空白を除き)`## Codiel` と一致する行があること。`/codiel:init` の B は、これに加えて「## Codiel」セクションが同梱の文面と一致し、`.claude/rules/codiel.md` が無いことを見る。C は `.codiel/config.json` が JSON のオブジェクトとして読めること。`/codiel:init` の C は、これに加えて旧設定が無いことを見る(§18)。D は `.codiel/runs` / `.codiel/reports` の 2 ディレクトリが存在し、`codiel-state gitignore` の `missing` が空であること。D は `/codiel:run` と `/codiel:init` で同じ条件にする。テストの仕様の置き場と run の文書の置き場(`testsDir`・`runsDir`)は、キーが無くても既定値(`docs/codiel/tests`・`docs/codiel/runs`)で動くため、C の判定には含めない。連携するサービス(`ticket`・`vcs`)も、キーが無ければ自動判定で動くため、`/codiel:run` は見ない。`/codiel:init` だけが、キーが無ければサービスを聞く。いずれかが揃っていないときは未初期化として、欠けた項目を名指しして `/codiel:init` を案内して終了する。
+`/codiel:run` は資産配置を行わず、C + D が揃っていることを初期化済みと判定する。`/codiel:init` は、これに加えて B(以前のバージョンが書いた CLAUDE.md のセクションと `.claude/rules/codiel.md` が無いこと)を見る。C は `.codiel/config.json` が JSON のオブジェクトとして読めること。`/codiel:init` の C は、これに加えて旧設定が無いことを見る(§18)。D は `.codiel/runs` / `.codiel/reports` の 2 ディレクトリが存在し、`codiel-state gitignore` の `missing` が空であること。D は `/codiel:run` と `/codiel:init` で同じ条件にする。テストの仕様の置き場と run の文書の置き場(`testsDir`・`runsDir`)は、キーが無くても既定値(`docs/codiel/tests`・`docs/codiel/runs`)で動くため、C の判定には含めない。連携するサービス(`ticket`・`vcs`)も、キーが無ければ自動判定で動くため、`/codiel:run` は見ない。`/codiel:init` だけが、キーが無ければサービスを聞く。いずれかが揃っていないときは未初期化として、欠けた項目を名指しして `/codiel:init` を案内して終了する。
 
 以下 2 節の見出しは既定パスであり、`metatron.config.json` で変更されうる。
 本節が記す ARCHITECTURE の節構成と GOTCHAS のエントリ書式は執筆当時の設計であり、
@@ -1050,34 +1049,19 @@ K12 の直後の codiel は、run の中で起きた失敗を何も残さなか�
 上げる必要があるので、既存の表を使い、取り消し方は理由の列に入れる。Workflow モードのサブの判断は親 intent に
 まとめ、論点の頭にサブの slug を付ける。
 
-### CLAUDE.md の `## Codiel`(← `CLAUDE.example.md`)
+### CLAUDE.md に `## Codiel` を書かない理由
 
-置き場の地図・入口のコマンド・Codiel ハーネスを適切に運用するための決まりを、1 つのセクションに置く。
-1.1.7 までは決まりを `.claude/rules/codiel.md`(`paths` の指定なし)に分けていた(決定 70)。`paths` の指定の無い
-rules も毎セッション読み込まれるので分ける利点が無く、地図と内容が重なっていたため、CLAUDE.md に統一した
-(2026-12-04 ユーザー判断、Issue #116)。固定文言は `CLAUDE.example.md` の「## Codiel」セクションを参照。
+1.5.0 までは、置き場の地図・コマンド・運用の決まりを、`CLAUDE.example.md` の固定文言のまま対象プロジェクトの
+`CLAUDE.md` に書いていた。1.1.7 までは、決まりを `.claude/rules/codiel.md` に分けていた(決定 70、Issue #116 で統一)。
+1.5.1 でこの追記を廃止した(2026-12-22 ユーザー判断、Issue #760)。
 
-ARCHITECTURE は metatron の資産であり、codiel はこれに触れないので、このセクションにも書かない。
-metatron が有る環境では、その存在と扱い方は CLAUDE.md の @メンションと SessionStart の案内文を通して伝わる。
+毎セッション読み込まれるのに、内容のほとんどが run で読むスキル・`codiel-state` の出力・hook と重なっていたためである。
+重なっていなかったのは「持続層を intent-sync の外で書き換えない」だけで、`orchestrating-runs` の §2.1 へ移した。
+adjust はテスト仕様のフェーズを通らないので、テスト仕様を合わせて直す規則を `references/adjust.md` に書いた。
+作業の単位には、契約の「`docs/intents/` の文書は書き換えない」で伝える。
 
-置き場の地図: intent 文書・持続層・run の状態・テスト仕様書の置き場と、
-起動するコマンド(`/codiel:run`・`/codiel:init`・`/codiel:test`)を示す。
-
-文書の扱い:
-
-- intent 文書(`docs/intents/`)の原文のセクション(`## ASIS` / `## TOBE`)はユーザーの言葉のまま
-  にし、要約・書き換えをせず、日付・話者・出所つきで末尾に追記する
-- 持続層(`docs/intents/domains/`・`docs/intents/design/`)は intent-sync フェーズでだけ書き換える。例外は、finalize で失敗の記録と
-  見送った所見を書き足すことである
-- テスト仕様書(`<testsDir>/`)は機能の一部。機能を変えたら仕様書とケースも更新する
-
-規則:
-
-- run から渡された前提を使う
-- `.codiel/runs/**/state.json` を直接編集しない(codiel-state 経由のみ。別名でのコピー→上書きなどで迂回しない)
-- マージ・リリース後の障害やリグレッションの原因が、Codiel の run を通った変更にあると分かったら、
-  人間(または気づいたエージェント)は incident として明示的に申告する(自動では検知できない。
-  申告を受けたら `codiel-state record-outcome --outcome incident` で記録する)
+run の外で作業する AI には、テスト仕様の追随・持続層の書き換えの制限・incident の申告が伝わらなくなる。
+Codiel を使わない作業まで縛る規則なので、代わりの仕組みは置かない。必要なプロジェクトは自分の `CLAUDE.md` に書く。
 
 ARCHITECTURE / GOTCHAS を読む規律と、失敗を台帳へ記録する手順は、codiel のどこにも置かない(K12)。
 失敗は持続層の `## 失敗の記録` に残す(「失敗の記録を持続層に残す理由」)。
@@ -1139,7 +1123,6 @@ plugins/codiel/
     DESIGN.md                 # 本書
     skill-flowcharts.md       # スキルのプロセスフローチャート(§6)
     format-change-checklist.md
-  CLAUDE.example.md
 ```
 
 ## 11. 実装マイルストーン(案)
@@ -1350,7 +1333,7 @@ GitHub リポジトリを持たないプロジェクトで何も残らない。�
 - adjust は triage と finalize の間のフェーズで、ゲートを持たない。`adjust-start` で入り、`adjust-end` で出る。`start-phase`・`complete-phase`・`skip-phase` では出入りできない。
 - adjust の間、run の `status` は `awaiting_human` で、run 全体の項目 `adjust`(`from`・`fromRunStatus`・`fromPhaseStatus`・`startHead`・`startTree`・`at`)で見分ける。
 - 入るのは、triage の後(state の `adjustEnabled` が false の run を除く。§3)と、どのフェーズの途中でもユーザーの発言で割り込んだときである。割り込みの合図はスキルの文面で見分け、hook は足していない。
-- 終えるとき、AI が変えたものから戻り先を提案し、人が決める。`continue` は、割り込みなら割り込む前の status に戻り、triage の後の adjust なら finalize へ進む。`continue` の条件は、`startHead..HEAD` で変わったファイルが run の intent 文書だけで、作業ツリーが `startTree` から変わっていないことである。
+- 終えるとき、AI が変えたものから戻り先を提案し、人が決める。`continue` は、割り込みなら割り込む前の status に戻り、triage の後の adjust なら finalize へ進む。`continue` の条件は、`startHead..HEAD` で変わったファイルが run の intent 文書だけで、作業ツリーが `startTree` から変わっていないことである。作業ツリーの比較では、intent 文書・codiel の置き場・`docs/chat/` の会話記録を数えない(#755)。
 - adjust の間は、`gh issue create` を許し、`git push` と PR の作成を拒む。adjust の途中で止めた run(`adjustBaseHead` を持つ stopped の run)があるときも、その run を再開して `adjust-end` を通すまで、宛先を問わずプロジェクト全体の push と PR の作成を拒み、別の slug の run の `init` と `reopen` も失敗させる(#438)。宛先を読んで照らす方式は、シェルの書き方で迂回できたため使わない。止めた adjust の run 自身の `reopen` は解除の手段なので通す。捨てるときは `reopen --to <adjust 以外>` の後に `stop` で止め、`adjustBaseHead` を消す。副作用として、止めた run を脇に置いたまま無関係な push をすることはできない。state.json を読めない run(直下の state.json を持つもの)も、止めた adjust の run かを確かめられないので同じに数える(#440)。
 - adjust の間に使える `codiel-state` のコマンドは、`get`・`subs`・`sub-reset`・`sub-drop`・`sub-update`・`stop`・`adjust-end` などに限る。
 
@@ -1384,7 +1367,7 @@ GitHub リポジトリを持たないプロジェクトで何も残らない。�
 
 - 承認の前にドラフトをファイルへ書き、会話には目的・要求・受け入れ基準の要点とパスだけを示す。承認は AskUserQuestion で取る。規定の正本は `references/intent-common.md` の「承認前のドラフト」である。
 - 置き場は、確定先にファイルが無く run も無いときだけ確定先(`status: proposed`)である。既存の intent から始めたとき・v1 からの昇格・再開・adjust は `.codiel/runs/<slug>/intent-drafts/` に書き、既存の intent 文書を承認まで書き換えない。
-- 再開と adjust で `.codiel/runs/` を選んだのは、`reopen` と `adjust-end` の中の rewind が、`.codiel/runs/`・`.codiel/reports/`・`.codiel/worktrees/` の外の未コミットの変更で失敗するためである。
+- 再開と adjust で `.codiel/runs/` を選んだのは、`reopen` と `adjust-end` の中の rewind が、`.codiel/runs/`・`.codiel/reports/`・`.codiel/worktrees/`・`docs/chat/` の外の未コミットの変更で失敗するためである。
 - 中止のときは、このセッションが新しく作ったドラフトと Issue 本文のファイルだけを消す。1.3 までの「何も書いていない」保証は、「何も残さない」に置き換えた。
 - Workflow モードの Issue 本文も、`.codiel/runs/<親>/issue-drafts/` に書いて要点とパスを示す。標準の run の起票は gh-utility の issue-craft が本文の全文を示す形のままにした。codiel 側から issue-craft の持ち込みモードの提示を変えられないためである。
 - §12 にあった「起票は外部公開なので常に全文提示と明示承認を要する」は、承認の時点でファイルを開けば全文を読めることで満たすと読み替えた。この規則は 1.5.0 で外した。
@@ -1480,6 +1463,12 @@ run の外のファイルの扱い(pr フェーズの開始時)・持続層の�
 - 課題は finalize で閉じず、結末の同期で取り込みを確かめた後に閉じる。finalize の時点では PR がマージされておらず、却下されることもある。
 - state は課題の置き場(`ticketProject`・`ticketHost`)を run の作成時に記録する。`set-integration` が写し直すのは、`ticket` が変わったときと、課題を記録していないときだけである。途中で設定が変わったときに、別のプロジェクトの同じ番号の課題を閉じないためである。
 - 課題とコードが別のサービスか別のプロジェクトにあるときは、PR の本文に課題の URL だけを書く。
+
+### レビューと修正報告を1件ずつのコメントにまとめた(#762)
+
+1.5.0 までは、所見・対応・反論・再主張を1件ずつ別のコメントで投稿していた。所見10件をすべて直すと21件のコメントが並び、人のコメントが埋もれるので、レビュー1回と修正報告1回を1件ずつにした。所見の場所は、行コメントの代わりに本文の `- 対象:` で示す。GitHub の1回のレビューに行コメントを束ねる案は、PR に所見の数だけコメントが並ぶので採らなかった。
+
+投稿は、どのサービスでも「PR にコメントする」で行う。GitLab では、解決するまでマージを止めるスレッドを codiel が作らなくなった。
 
 ### /codiel:init の移行
 

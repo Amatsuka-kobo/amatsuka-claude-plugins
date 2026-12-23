@@ -131,6 +131,16 @@ function gitCurrentBranch(dir) {
     return null;
   }
 }
+function gitPrefix(dir) {
+  try {
+    return execFileSync("git", ["-C", dir, "rev-parse", "--show-prefix"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"]
+    }).replace(/\r?\n$/, "");
+  } catch {
+    return null;
+  }
+}
 function gitDirtyPaths(dir) {
   try {
     const out = execFileSync("git", ["-C", dir, "status", "--porcelain=v1", "-z", "--untracked-files=all"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
@@ -1035,13 +1045,13 @@ function configDir(cfg, key, fallback) {
     throw new Error(`${key} に .. のセグメントは使えません: ${v}`);
   return normalizeRel(v);
 }
+var CODIEL_IGNORED = [".codiel/runs", ".codiel/reports"];
 function gitignoreLines(testsDir) {
   const base = normalizeRel(testsDir);
   const prefix = base === "." ? "" : `${base}/`;
   const reports = `${prefix}e2e/**/reports/[0-9]*-*`;
   return [
-    ".codiel/runs/",
-    ".codiel/reports/",
+    ...CODIEL_IGNORED,
     `${reports}/**`,
     `!${reports}/results.json`,
     `!${reports}/summary.md`,
@@ -1051,7 +1061,8 @@ function gitignoreLines(testsDir) {
 function missingGitignoreLines(codielRoot, required) {
   const file = path3.join(codielRoot, ".gitignore");
   const present = new Set(fs3.existsSync(file) ? fs3.readFileSync(file, "utf8").split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== "" && !l.startsWith("#")) : []);
-  return required.filter((l) => !present.has(l));
+  const isLink = (rel) => fs3.lstatSync(path3.join(codielRoot, rel), { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
+  return required.filter((l) => !present.has(l) && !(CODIEL_IGNORED.includes(l) && present.has(`${l}/`) && !isLink(l)));
 }
 function parseArgs(argv) {
   const pos = [];
@@ -1587,10 +1598,11 @@ var STEP_DIR_PREFIXES = {
   "test-code": ["test-code-"],
   "test-loop": ["test-loop-"]
 };
-var CODIEL_LOCAL_DIRS = [
+var UNCOUNTED_DIRS = [
   ".codiel/runs/",
   ".codiel/reports/",
-  ".codiel/worktrees/"
+  ".codiel/worktrees/",
+  "docs/chat/"
 ];
 var ADJUST_ALLOWED = new Set([
   "get",
@@ -1612,7 +1624,7 @@ function intentDocsOf(st) {
 }
 function adjustSkips(st) {
   const docs = intentDocsOf(st);
-  return (relTop, relDir) => docs.has(relTop) || relDir !== null && CODIEL_LOCAL_DIRS.some((d) => relDir.startsWith(d));
+  return (relTop, relDir) => docs.has(relTop) || relDir !== null && UNCOUNTED_DIRS.some((d) => relDir.startsWith(d));
 }
 function beginAdjust(root, st, startHead) {
   const stage = st.phases.triage?.status === "passed" && st.phases.adjust?.status === "pending";
@@ -1701,9 +1713,10 @@ function rewindRun(root, run, to, opts) {
       fail(`今のブランチ(${current ?? "なし"})が run のブランチ(${st.branch})と違います。git switch ${st.branch} してから呼んでください`);
   }
   const dirty = gitDirtyPaths(root);
-  if (dirty === null)
+  const prefix = gitPrefix(root);
+  if (dirty === null || prefix === null)
     fail("コミットしていない変更を読めません(git status が失敗した)");
-  const extra = (dirty ?? []).filter((p) => !CODIEL_LOCAL_DIRS.some((d) => p.startsWith(d)) && !opts.ignorePaths.includes(p));
+  const extra = (dirty ?? []).filter((p) => !UNCOUNTED_DIRS.some((d) => p.startsWith(`${prefix}${d}`)) && !opts.ignorePaths.includes(p));
   if (extra.length > 0)
     fail(`コミットしていない変更があります: ${extra.join(", ")}。コミットするか片付けてから呼んでください`);
   const stageIdx = STAGES.findIndex((s) => s.includes(to));

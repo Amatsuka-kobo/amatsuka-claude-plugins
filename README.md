@@ -159,7 +159,7 @@ agy plugin install https://github.com/Amatsuka-kobo/amatsuka-claude-plugins/tree
 
 変更ごとの intent とは別に、領域ごとの持続層(`docs/intents/domains/<領域>.md`)に目的と意図的な制約を残し、次の run の聞き取り・設計・レビューの前提にします。runの変更で古くなった持続層の記述は改訂・削除し、intentとdiscussの記録から判断できないときは人の承認を得ます。run で決まった設計は、データモデル・API 一覧・画面遷移などの種別ごとに `docs/intents/design/` の設計資料へ残します。basic-design の設計資料があるプロジェクトでは、`docs/intents/design/` の代わりに basic-design の成果物を更新します。課題とコードは、GitHub・GitLab・Backlog のどれにも置けます。課題とコードを別々のサービスに置くことも、コードを Cloudflare Artifacts に置くこともできます。どのサービスとも連携せずに、手元だけで進めることもできます。
 
-Codiel を使って開発するには、`/codiel:init` でCodiel のルールなどが記載された CLAUDE.md、Codiel 専用の設定ファイル、.gitignore などの最低限のハーネスを構築することが前提になります。
+Codiel を使って開発するには、`/codiel:init` で Codiel 専用の設定ファイル、.gitignore などの最低限のハーネスを構築することが前提になります。
 
 `/codiel:run` で開発を始めます。Issue の番号(Backlog では課題キー)か URL、前回の run で作成された intent 文書のパス、やりたいことを書いた文を渡すことができます。文を渡すと、その文を原文として聞き取りを始めます。何も渡さない場合、何を達成したいか(TOBE)と、現在何が問題か(ASIS)の聞き取りが発生します。Issue の内容と聞き取りの内容から Intent 文書としてユーザーがこの run を通して何をしたいかを最初に確定させます。Intent 文書のドラフトは先にファイルへ書き、会話には要点とパスだけを示して承認を取ります。Claude が自分の判断で `/codiel:run` を起動し、依頼が README や設計書のような文書の作成・編集だけのときは、run を作らずに抜けて直接直します。
 
@@ -169,7 +169,7 @@ run が止まっても、同じ state のまま `/codiel:run` で戻り先のフ
 
 `/codiel:run --workflow` で始めると、1つの要望を複数のサブ intent に分け、サブごとの設計・実装・レビューを Claude Code の Workflow ツールで並列に進めます。依存の無いサブは同時に進み、レビューを終えたサブから親ブランチへ入ります。すべてのサブが入った後に、親ブランチで全体のテストを行い、レビューします。PR のあるサービスと連携する run では、サブごとの PR と親 PR を作ります。
 
-各フェーズの成果物は、人の承認と最後のレビューで確かめます。intent・discuss は人が承認し、design はレビューし、コードは review フェーズの4観点と fix-loop で確かめます。秘密情報の混入と取り消せない操作は、security 観点が差分の文脈を読んで所見にします。
+各フェーズの成果物は、人の承認と最後のレビューで確かめます。intent・discuss は人が承認し、design はレビューし、コードは review フェーズの4観点と fix-loop で確かめます。秘密情報の混入と取り消せない操作は、security 観点が差分の文脈を読んで所見にします。レビューの所見と修正の報告は、レビュー1回につき1件ずつのコメントにまとめてPRに投稿します。
 
 runが順調に進む間に人が関わるのは、intentの承認・discuss・ベースブランチへのマージの3つです。それ以外の判断はClaudeが決め、選んだ案と理由を `.codiel/runs/<slug>/reports/decisions.md` に残します。レビューの所見を直すかどうかと、直さなかった所見をIssueに起票するかどうかもClaudeが決め、レビューの記録に残します。作業者が判断できずに返した問いなどは、先にアドバイザーのサブエージェントへ相談し、intentとdiscussの記録から答えが出ないときに人へ質問します。中断したrunの再開や、認証切れのように人の操作が必要な失敗でも確認します。確認する場面の一覧は [`plugins/codiel/README.md`](./plugins/codiel/README.md) の「人に確認する場面」にあります。
 

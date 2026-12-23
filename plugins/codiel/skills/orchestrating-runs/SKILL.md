@@ -80,13 +80,12 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
    | `backlog` | `hosts.backlog` があり、`bee.authenticated` が `true` である。`vcs` が `backlog` のときは、`remoteService` も `backlog` で、`GIT_TERMINAL_PROMPT=0 git ls-remote origin` も成功する。`ticket` が `backlog` のときは、`remoteService` が `backlog` か、`ticketProject` が非 null でもある |
    | `artifacts` | `remoteService` が `artifacts` で、`vcs-artifacts.md` の「使えないとき」のどの行にも当たらない |
 
-   サービスの操作は、`<plugin-root>/references/services/ticket-<ticket>.md` と `vcs-<vcs>.md` の見出しの名前で呼ぶ。課題(Issue)と、課題の `codiel`・`story`・`subtask` ラベルの操作は `ticket` のファイル、push・PR・レビューの投稿・結末の同期と、PR の `codiel` ラベルの操作は `vcs` のファイルである。2つの値は違うことがある。見出しの下が「行わない」の操作は行わず、その結果を前提にする手順(人への質問・記録)も行わない。読む時点は、§2「手順ファイルと読む時点」に従う。
+   サービスの操作は、`<plugin-root>/references/services/ticket-<ticket>.md` と `vcs-<vcs>.md` の見出しの名前で呼ぶ。課題(Issue)と、課題の `codiel`・`story`・`subtask` ラベルの操作は `ticket` のファイル、push・PR・コメントの投稿・結末の同期と、PR の `codiel` ラベルの操作は `vcs` のファイルである。2つの値は違うことがある。見出しの下が「行わない」の操作は行わず、その結果を前提にする手順(人への質問・記録)も行わない。読む時点は、§2「手順ファイルと読む時点」に従う。
 
-4. 初期化の外形を B・C・D の3点で確認する。
+4. 初期化の外形を C・D の2点で確認する。
 
    | 記号 | 確認対象 | 揃っている条件 |
    | --- | --- | --- |
-   | B | `CLAUDE.md` | 前後の空白を除き行全体が `## Codiel` と一致する行がある |
    | C | `.codiel/config.json` | JSON オブジェクトとして読める |
    | D | `.codiel/runs`・`.codiel/reports`・`.gitignore` | 2ディレクトリが存在し、`codiel-state gitignore` の `missing` が空である |
 
@@ -95,7 +94,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 
    | # | 条件 | 判断 |
    | --- | --- | --- |
-   | 1 | B・C・D のいずれかが欠けている | 欠けた項目(C は読めない `.codiel/config.json`、D は不足している `.gitignore` の行)を名指しし、`/codiel:init` を案内して止める |
+   | 1 | C・D のいずれかが欠けている | 欠けた項目(C は読めない `.codiel/config.json`、D は不足している `.gitignore` の行)を名指しし、`/codiel:init` を案内して止める |
    | 2 | `state.domainMode` が `mapped` なのに再開時に `unreadable !== null` | 止めてユーザーに確認する(暗黙にモードを変えない) |
    | 3 | `state.domainMode` の記録がある(行2以外) | 記録された値で開始・続行する(`unscoped` ならマップが読めても維持する) |
    | 4 | `unreadable === null` | `mapped` で開始する |
@@ -110,7 +109,6 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
    - 同じ出力の `stoppedAdjustRuns`(adjust の途中で止めた run)か `unreadableRuns`(state を読めない run)が空でなければ、聞き取りや intent の書き込みの前に確かめる。どちらかがあるうちは、プロジェクト全体の push と PR の作成が止まり、別の run の `init` も失敗する。
      - 入口の intent パスの frontmatter `run` が、`stoppedAdjustRuns` のどれかの slug と一致するときは、この確認では止めずに §1 へ進む。止まった run の再開は、§1 の既存の経路(`capturing-intent` の手順1)が行う。`state.intent` だけが一致するときは、`capturing-intent` の `references/active-run-check.md` の手順1と同じに、再開するかを人に確かめる。
      - それ以外は run を作らずに止まる。`stoppedAdjustRuns` の run には、slug・intent パス・止めた時点のフェーズを示し、その run を intent のパスで `/codiel:run` して再開し `adjust-end` で adjust を終えるか、捨てるなら `codiel-state reopen --slug <slug> --to <adjust 以外のフェーズ>` の後に `stop` で止めるよう案内する。`unreadableRuns` の run には、その run の state を人が直すかディレクトリを片付けるよう案内する。どちらにするかは人が決め、オーケストレーターは自分で `reopen` を呼ばない。
-9. 対象プロジェクトの CLAUDE.md の `## Codiel` セクション(`## Codiel` の行から次の `## ` 見出しの直前か末尾まで)を、CR と空行の差を除いて `<plugin-root>/CLAUDE.example.md` の同じセクションと比べる。違えば、`/codiel:init` で同梱の文面へ更新できることを1回知らせ、run は止めない。
 
 ## 1. run の解決
 
@@ -201,7 +199,7 @@ intent・discuss・design・triage は手順ファイルを持たず、フェー
 | `references/resume.md` | run を再開するとき |
 | `references/advisor.md` | 手順がアドバイザーサブエージェントへの相談を指示したとき |
 | `<plugin-root>/references/services/ticket-<ticket>.md` | 課題の操作を見出しの名前で呼ぶ手順に入る前。`<ticket>` は `state.ticket`(state がまだ無い intent フェーズでは §0 手順3の値) |
-| `<plugin-root>/references/services/vcs-<vcs>.md` | push・PR・レビューの投稿・マージ・結末の同期を見出しの名前で呼ぶ手順に入る前。`<vcs>` は `state.vcs`(結末の同期では対象の run の `state.vcs`) |
+| `<plugin-root>/references/services/vcs-<vcs>.md` | push・PR・コメントの投稿・マージ・結末の同期を見出しの名前で呼ぶ手順に入る前。`<vcs>` は `state.vcs`(結末の同期では対象の run の `state.vcs`) |
 
 手順ファイルは次の4時点で読む。
 
@@ -228,7 +226,11 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
 - workflow フェーズでオーケストレーターが行うコミット(intent の `status` の更新、サブのブランチの取り込み)は、`references/phase-workflow.md` に従う。
 - コード系フェーズ(workflow・test-code・implement・test-loop・fix-loop)では、作業者(オーケストレーター自身の場合を含む)が作業ブランチ(並列は worktree ブランチ、直列は run ブランチ)にコミットする。オーケストレーターが別に行うコミットは worktree の `git merge --no-ff`、E2E レポートのコミット(`references/e2e.md`)、および下の確認義務の補完コミットに限る。`pass-gate` は通した時点の HEAD を `passedHead` に記録するので、コード系フェーズの成果物と E2E レポートは `pass-gate` の前にコミットしておく。run と無関係なファイル(会話記録など)は run ブランチへコミットしない。`pass-gate` 後は次の `start-phase` までコミットしない(`start-phase` が `passedHead` と HEAD の一致を検査する)。
 - `agenda.md`・`discussion.md`・`design.md`・`dev-plan.md` は `<repoRoot>/<runsDir>/<slug>/` に置き、契約の入出力にはその絶対パスを渡す。戻したフェーズは同じパスを上書きし、前の文書は `git log -p -- <runsDir>/<slug>/<ファイル名>` で読む。
-- `.codiel/runs/` 配下(`state.json`・`steps/`・`waits/`・`reports/`)と、`reports/` に Write で書く投稿本文(`pr-body.md`・`review-body-<m>.md` など)はコミットしない。報告ファイル(`report.md`・`test-run-<n>.md` など)は `references/delegation-env.md` の表の置き場にオーケストレーターが書く。
+- 持続層の文書(`docs/intents/domains/`・`docs/intents/design/`)は、intent-sync で書き換える。ほかの時点で書いてよいのは、オーケストレーターが次のどれかを行うときだけである。
+  - fix-loop で、これらの文書を指す所見を直す。
+  - finalize で、領域ファイルの `## 失敗の記録` と `## 見送った所見` に記録する。
+  - adjust で、人が求めた変更をする。
+- `.codiel/runs/` 配下(`state.json`・`steps/`・`waits/`・`reports/`)と、`reports/` に Write で書く投稿本文(`pr-body.md`・`review-post-<m>.md` など)はコミットしない。報告ファイル(`report.md`・`test-run-<n>.md` など)は `references/delegation-env.md` の表の置き場にオーケストレーターが書く。
 - 確認義務: `pr` フェーズを始める前に `git status --short` を確認する。
   - run の成果物(作業者の変更、run 文書、intent、E2E レポートの `results.json` と md)が未コミットなら `pr` を開始せず、E2E レポートは自分でコミットし、他は委譲先の続きを起こしてコミットさせる(起こせないときと自分で作業した単位は自分でコミットする)。
   - それ以外(`.codiel/config.json`・`.gitignore`・`CLAUDE.md`・利用者ファイル・判別不能なファイル)は run の外のファイルとしてコミットも退避もせず、残したまま `pr` を開始する。残ったファイルは finalize の結果レポートに一覧する。
@@ -310,7 +312,7 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
 - 修正の単位で回帰が収束せず止めたときは `result: done` とし、残った失敗を報告に書く。
 ```
 
-書いてよい範囲にはすべての単位共通の「intent 文書は書き換えず、原文の追加が要るときはオーケストレーターへ報告する」に加え、種類ごとの条項を入れる。
+書いてよい範囲にはすべての単位共通の「`docs/intents/` の文書は書き換えず、原文の追加が要るときはオーケストレーターへ報告する」に加え、種類ごとの条項を入れる。
 
 - 読み取りだけの単位: ファイルを変更せず報告だけを返す(レビュー所見や NG テストは `result: done` で返す)。
 - test-spec: `<testsDir>/<仕様のディレクトリ>/` の `spec.md` と `cases.md` に限る。
