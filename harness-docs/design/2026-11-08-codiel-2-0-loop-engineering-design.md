@@ -2,9 +2,13 @@
 
 - 日付: 2026-11-08
 - 対象: plugins/codiel
-- バージョン: 1.2.0 → 2.0.0(メジャー。ユーザーが確認済み)。実装中は 2.0.0-dev とする。1.2 が未リリースなら 1.2.0-dev から上げる。予定表の表記は「Cosiel 2.0」で、Codiel 2.0 と確かめた
+- バージョン: 1.5.1 → 2.0.0(メジャー。ユーザーが確認済み)。実装中は 2.0.0-dev とする。予定表の表記は「Cosiel 2.0」で、Codiel 2.0 と確かめた
 - 前提: 1.1 の設計書(`harness-docs/design/2026-11-08-codiel-1-1-executor-neutral-and-design-layer-design.md`)、1.2 の設計書(`harness-docs/design/2026-11-08-codiel-1-2-workflow-modes-design.md`)、両プラグインとの食い違い(`harness-docs/design/2026-11-08-agent-policy-better-agentics-gaps-for-codiel.md`)。ADR-014。共有ワークスペースの設計書(`harness-docs/design/2026-12-22-codiel-2-0-shared-workspace-design.md`。以下「ワークスペースの設計書」)
 - 前提の設計書にある Raguel・Jev・Auto Ask の記述は、1.4.0 の廃止(`plugins/codiel/docs/DESIGN.md` の 18 章)より後の内容に読み替える
+- 現行の挙動は、2026-12-23 に 1.5.1 のコードと手順書に合わせた。1.1・1.2 の設計書と食い違うときは、この設計書が示すコードと手順書を正とする
+- プラグインのファイルのパスは、特に書かなければ `plugins/codiel/` からの相対で書く。ファイル名だけの `phase-workflow.md`・`sub-contract.md`・`advisor.md`・`outcome-sync.md` は `skills/orchestrating-runs/references/` に、`intent-common.md` は `references/` にある
+- 「1.2 の Workflow」は、`workflows/implement-subs.js` と `workflows/review-fix-subs.js` を指す
+- 課題の操作は `ticket` の設定、push・PR・マージは `vcs` の設定で決まる。「」で示すその操作の名前は、`references/services/ticket-<ticket>.md` と `references/services/vcs-<vcs>.md` の見出しである。見出しが「行わない」と書くサービスでは、その操作を飛ばす
 
 ## 0. 決まったこと
 
@@ -101,10 +105,10 @@ Epic のセッション(バックグラウンド。Epic ごとに 1 つ。Epic �
   - ストーリーごとの論点と、ユーザーが決めた内容(D7)
   - その Loop だけの止まる条件(D3)
 - ユーザーがマップを承認したら、その範囲のストーリーは intent の承認を省き、discuss はマップで決めた内容を使う(D7)。
-- マップの承認を、その Epic の中の起票・ラベルの付与・Epic の範囲内のストーリーとタスクの追加の承認として扱う。`references/intent-common.md:15` の「外部から見える操作は、ユーザーの明示承認を得るまで行わない」を、Loop ではこの形で満たすと改める。
-- github モードでは、承認の後に Epic Issue とストーリー Issue を起票し、Sub-issues でつなぐ。つなぐ手順は 1.2 の 2.5 と同じにする。
-- ラベルは、Epic Issue に `codiel` と `epic`、ストーリー Issue に `codiel` と `story`、サブ Issue に `codiel` と `subtask` を付ける(D17)。`epic` のラベルが無ければ、`codiel:init` か起票の前に作るかを聞く(1.2 の 2.5 と同じ扱い)。
-- 人が作った既存の Epic Issue から始めるときは、その番号を `/codiel:loop <Epic Issue の番号>` で渡す(github モードだけ)。
+- マップの承認を、その Epic の中の起票・ラベルの付与・Epic の範囲内のストーリーとタスクの追加の承認として扱う。`intent-common.md` の冒頭が求める、起票とラベル付与の明示承認を、Loop ではこの形で満たすと改める。
+- 承認の後に、Epic Issue とストーリー Issue を「課題を起票する」で起票し、「親子をつなぐ」でつなぐ。起票とつなぎの順は、`intent-common.md` の「親 Issue とサブ Issue の起票とつなぎ」と同じにする。
+- ラベルは、Epic Issue に `codiel` と `epic`、ストーリー Issue に `codiel` と `story`、サブ Issue に `codiel` と `subtask` を付ける(D17)。`epic` のラベルが無ければ、`codiel:init` か起票の前に作るかを聞く(`intent-common.md` の、`story`・`subtask` のラベルが無いときと同じ扱い)。
+- 人が作った既存の Epic Issue から始めるときは、その番号を `/codiel:loop <Epic Issue の番号>` で渡す。「子の課題と依存を読む」が「行わない」のサービスでは受けない。
   - Epic Issue に `codiel` と `epic` が無ければ、聞かずに足す。
   - 配下のサブ Issue をストーリーの案として取り込み、ストーリーマッピングの材料にする。既定はすべてを取り込み、ユーザーが外すものを選べる。
   - 取り込むものに `codiel` と `story` が無ければ、マップの承認後に足す。外したものにはラベルを付けない。
@@ -119,7 +123,7 @@ Epic のセッション(バックグラウンド。Epic ごとに 1 つ。Epic �
 ( cd <Epic の worktree> && CODIEL_LOOP_SESSION=1 claude --bg --name codiel-epic-<Epic の slug> --permission-mode auto "/codiel:run --loop <Epic 文書のパス>" )
 ```
 
-- Epic の worktree は `.codiel/worktrees/<a>/<b>` の形の外に置く。hook がストーリーやサブの worktree と取り違えないためである(現行の `WORKTREE_REL_RE`。`guard-write.ts:47`)。メインのチェックアウトへの解決は 4.1 のとおり `findMainRoot` を広げて行う。
+- Epic の worktree は `.codiel/worktrees/<a>/<b>` の形の外に置く。hook がストーリーやサブの worktree と取り違えないためである(`src/hooks/guard-write.ts` の `WORKTREE_REL_RE`)。メインのチェックアウトへの解決は 4.1 のとおり `findMainRoot` を広げて行う。
 - Epic のセッションがストーリーやサブの worktree を作るときは、メインのチェックアウトを基準にした絶対パス(`<メイン>/.codiel/worktrees/<Epic>/<ストーリー>` など)を使う。Epic のセッションの `cwd` は Epic の worktree なので、相対パスを指定すると、Epic の worktree の中に入れ子で作られてしまう。試験では、Epic の worktree の中で起動したセッションが、メインの下の `.codiel/worktrees/` に worktree を作って書き込めた(1.1)。
 - 許可モードは `auto` に固定する(D12)。
 
@@ -149,42 +153,42 @@ Epic のセッション(バックグラウンド。Epic ごとに 1 つ。Epic �
 
 ### 4.1 run を作業ツリーに結びつけ、作業ツリーごとに active な run を 1 つにする
 
-- `codiel-state` のルートは、1.1 のとおり全コマンドで `findMainRoot` で解決する。`.codiel/runs/` はメインのチェックアウトにだけ置く。
-- ただし現行の `findMainRoot`(`src/hooks/lib.ts:641,654-659`)は、パスが `/.codiel/worktrees/` を含むときだけ、その手前をメインとして返す。含まなければ `findProjectRoot`(`:630-638`)に回り、`.codiel/` がある最も近い祖先で止まる。`.codiel/config.json` は git で共有されるので、Epic の worktree の checkout にも `.codiel/` があり、探索は Epic の worktree 自身で止まる。そこで次を改める。
-  - `findMainRoot` の正規表現を、`/.codiel/worktrees/` に加えて `/.codiel/epics/` も含むときに、その手前を返す形にする。
-  - guard-write は、`.codiel/epics/<slug>/` の下への書き込みを、Epic の worktree のルートを基準に判定する。`WORKTREE_REL_RE` とは別の正規表現を足し、Epic の worktree の中の相対パスを取り直す。現行の worktree の扱い(`guard-write.ts:47,320`)と同じく、`.codiel/` の免除(`:362,452,509`)で素通りさせない。一方、メインの `.codiel/runs/<Epic>/try-<n>/` の下(`waits/`)への書き込みは、従来どおり `:509` の免除で通す。
-- 文脈が圧縮された後に読み直す手順(`skills/orchestrating-runs/SKILL.md:232-234`)では、要約に slug が無いときに `get --active` を呼び、2 件以上なら人に確かめている。Loop では Epic が複数動くので、`get --active` に作業ツリーで絞る引数を足し、Epic のセッションは自分の `cwd` の作業ツリーに結びついた run を読む。人には確かめない。
-- 別の Epic は別のセッションで同時に動くので、「リポジトリ全体で active な run は 1 つ」の制限(`src/codiel-state.ts:892-903`)を、「作業ツリーごとに active な run は 1 つ」に改める。
+- `codiel-state` のルートは、全コマンドで `findMainRoot` で解決する(`src/codiel-state-cli.ts`)。`.codiel/runs/` はメインのチェックアウトにだけ置く。メインのチェックアウトは、全体のセッションを始めた作業ツリーを指す。
+- ただし現行の `findMainRoot`(`src/hooks/lib.ts`)は、パスが `/.codiel/worktrees/` を含むとき(`CODIEL_WORKTREES_RE`)だけ、その手前をメインとして返す。含まなければ `findProjectRoot` に回り、`.codiel/` がある最も近い祖先で止まる。`.codiel/config.json` は git で共有されるので、Epic の worktree の checkout にも `.codiel/` があり、探索は Epic の worktree 自身で止まる。そこで次を改める。
+  - `CODIEL_WORKTREES_RE` を、`/.codiel/worktrees/` に加えて `/.codiel/epics/` も含むときに、その手前を返す形にする。
+  - guard-write は、`.codiel/epics/<slug>/` の下への書き込みを、Epic の worktree のルートを基準に判定する。`WORKTREE_REL_RE` とは別の正規表現を足し、Epic の worktree の中の相対パスを取り直す。現行の worktree の扱いと同じく、中のファイルを `.codiel/` の下のファイルとみなして素通りさせない(現行の `.codiel/` の免除は、intent-sync・pr・review・triage・finalize のフェーズにある)。一方、メインの `.codiel/runs/<Epic>/` の下(`waits/`)への書き込みは、従来どおり通す。
+- 文脈が圧縮された後に読み直す手順(`skills/orchestrating-runs/SKILL.md` の「手順ファイルと読む時点」)では、要約に slug が無いときに `get --active` を呼び、`active` か `awaiting_human` の run が 0 件か 2 件以上なら人に確かめている。Loop では Epic が複数動くので、`get --active` に作業ツリーで絞る引数を足し、Epic のセッションは自分の `cwd` の作業ツリーに結びついた run を読む。人には確かめない。
+- 別の Epic は別のセッションで同時に動くので、「リポジトリ全体で active な run は 1 つ」の制限(`src/codiel-state.ts` の `init` と `reopen` が、別の slug の `active` か `awaiting_human` の run を見て断る)を、「作業ツリーごとに active な run は 1 つ」に改める。
   - state に、run を始めた作業ツリーのルートのパス(`worktreeRoot`)を記録する。
-  - `init` は、同じ作業ツリーに active な run があるときだけ断る。
+  - `init` と `reopen` は、同じ作業ツリーに `active` か `awaiting_human` の別の run があるときだけ断る。
 - hook は、次の順で判定に使う state を選ぶ。
   1. 書き込み先のパスか、コマンドの作業ディレクトリの候補(`cd` の行き先・サブシェルの `cd`・`git -C`)を見る。それが、ある run の進みの表に記録した worktree の下なら、そのストーリーかサブの state を使う。
   2. それ以外は、hook の入力の `cwd` から作業ツリーのルートを求め、`worktreeRoot` がそのルートと一致する run を使う。Epic のセッションでは、Epic の worktree が `worktreeRoot` である。
   3. どれにも当たらなければ、run は無いものとして扱う。
-- 作業ツリーの照合は実体パスで行う。`init` は `worktreeRoot` を実体パスで記録し、hook も `cwd` を `realpathOrAncestor` で実体にしてから照合する(guard-write の worktree の照合と同じ。`guard-write.ts:312-321`)。symlink を含む作業ディレクトリで照合が外れ、run が無いものとして扱われるのを防ぐ。
+- 作業ツリーの照合は実体パスで行う。`init` は `worktreeRoot` を実体パスで記録し、hook も `cwd` を `realpathOrAncestor` で実体にしてから照合する(guard-write の worktree の照合と同じ)。symlink を含む作業ディレクトリで照合が外れ、run が無いものとして扱われるのを防ぐ。
 - `CODIEL_LOOP_SESSION=1` か、`cwd` が `.codiel/epics/` の下なのに 3 に落ちたときは、run が無いものとして通さず、4.8 と同じく `deny` と理由にする。
 - stop-guard も、入力の `cwd` が属する作業ツリーの run だけを見る。メインセッションでは `cwd` が `cd` に追随するので、Epic のセッションは自分の worktree の外へ単独の `cd` をしない(サブシェルか `git -C` を使う)。
-- 1.2 までの run は、`worktreeRoot` がメインのチェックアウトである run として、そのまま動く。`worktreeRoot` の無い state は、メインのチェックアウトの run と見なす。
+- 1.x の run は、`worktreeRoot` がメインのチェックアウトである run として、そのまま動く。`worktreeRoot` の無い state は、メインのチェックアウトの run と見なす。
 
 ### 4.2 Epic の run の形
 
 - Epic の run は 1 つのブランチ(Epic のブランチ)を持ち、ストーリーの成果はそこへマージする。
 - Epic の run は、`init --epic <Epic 文書のパス> --slug <Epic の slug>` で作る。intent の無い run とする。
   - `mode` は `loop`、`branch` は `codiel/epic-<Epic の slug>`、`worktreeRoot` は Epic の worktree とする。
-  - Epic 文書のパスは `docs/intents/epics/<slug>.md` で、現行の `--intent` の形の検査(`codiel-state.ts:862-866`)は当てない。
-  - 現行の `init` は、try-1 で `codiel/<slug>` のブランチが既にあれば失敗する(`codiel-state.ts:953-956`)。Epic のブランチは全体のセッションが先に作る(3.3)ので、`--epic` のときはこの検査を反転させ、`codiel/epic-<slug>` が存在することを求める。
+  - Epic 文書のパスは `docs/intents/epics/<slug>.md` で、現行の `--intent` の形の検査(`src/codiel-state.ts` の `INTENT_PATH_RE`)は当てない。
+  - 現行の `init` は、`codiel/<slug>` のブランチが既にあれば失敗する(`gitBranchExists`)。Epic のブランチは全体のセッションが先に作る(3.3)ので、`--epic` のときはこの検査を反転させ、`codiel/epic-<slug>` が存在することを求める。
 - Epic の run は、ステージ表に足す新しいゲート無しのフェーズ `loop` だけを使い、ほかのフェーズは `SKIPPED` で作る。
-  - `loop` は discuss と `workflow` の間に足す。`loop` の `stage` は 3、`workflow` は 4 となり、design 以降はさらに 1 ずつ大きくなる。
-  - 標準の run と Workflow モードの親 run では、`loop` を `SKIPPED` で作る。`readState` は、欠けた `loop` のキーを `SKIPPED` で補う。
+  - `loop` は、`STAGES` の discuss と `workflow` の間に足す。
+  - `mode` が `loop` でない run と、ストーリー・サブの state では、`loop` を `SKIPPED` で作る(`MODE_SKIPPED`)。`readState` は、欠けた `loop` のキーを `SKIPPED` で補う。
 - Epic の run は PR を作らない。全ストーリーが終わったら(4.9)、`complete-phase loop` の後に `close --reason loop-complete` で `awaiting_outcome` にする。結末は、Epic のブランチがベースブランチへ入るか却下されたときに決まる(4.9)。
-  - 現行の `close` は、`branch` が null、intent が passed、それ以外のフェーズが pending であることを求める(`codiel-state.ts:1439-1452`)。`mode: loop` の run では、これらの代わりに `loop` が passed であることを求める分岐を足す。
+  - 現行の `close` は、`branch` が null、intent が passed、それ以外のフェーズが pending(モードで飛ばしたものを除く)であることを求め、run を `completed` にする。`mode: loop` の run では、これらの代わりに `loop` が passed であることを求め、`awaiting_outcome` にする分岐を足す。
 - Epic の state には、ストーリーごとの進みの表、`#質問` に載せた質問の議題の番号(4.6)、チェックポイントの写し(4.5)を置く。
 
 ### 4.3 ストーリーとサブ intent は Epic の run の中の state として持つ
 
 | 単位 | state の置き場 |
 | --- | --- |
-| Epic | `.codiel/runs/<Epic>/try-<n>/state.json` |
+| Epic | `.codiel/runs/<Epic>/state.json` |
 | ストーリー | `.../stories/<ストーリー>/state.json` |
 | サブ intent | `.../stories/<ストーリー>/subs/<サブ>/state.json` |
 
@@ -196,19 +200,19 @@ Epic のセッション(バックグラウンド。Epic ごとに 1 つ。Epic �
 | state の置き場 | メインのチェックアウト | メインのチェックアウト |
 | HEAD の照合と差分 | ストーリーの worktree | サブの worktree |
 | 文書の置き場 | `<runsDir>/<Epic>/<ストーリー>/` | `<runsDir>/<Epic>/<ストーリー>/<サブ>/` |
-| 連続性の検査で `workflow` の開始に許すコミット | `<runsDir>/<Epic>/<ストーリー>/agenda.md`・`discussion.md` | — |
+| 連続性の検査で `workflow` の開始に許すコミット | `<runsDir>/<Epic>/<ストーリー>/agenda.md`・`discussion.md` と、ストーリーとサブの intent 文書 | — |
 
 - worktree とブランチ:
   - ストーリー: worktree `.codiel/worktrees/<Epic>/<ストーリー>`、ブランチ `codiel/<ストーリー>`(Epic のブランチから。D6)
-  - サブ: worktree `.codiel/worktrees/<Epic>/<ストーリー>--<サブ>`、ブランチ `codiel/<ストーリー>--<サブ>`(1.2 のとおり、ストーリーのブランチから切り、ストーリーのブランチへマージする)
+  - サブ: worktree `.codiel/worktrees/<Epic>/<ストーリー>--<サブ>`、ブランチ `codiel/<ストーリー>--<サブ>`(ストーリーのブランチから切り、ストーリーのブランチへマージする)。現行の `codiel-state` は、サブの worktree を `.codiel/worktrees/<run>/<サブ>` に、サブのブランチを `codiel/<run>--<サブ>` に、親ブランチを `codiel/<run>` に固定し、guard-bash も親ブランチを同じ名前に固定しているので、ストーリーを親とする形に改める(7 章)
   - ストーリーの slug は、既存の `codiel/<slug>` のブランチと重ならないものにする。作るときに確かめる。
-- Epic の state の進みの表には、ストーリーごとの番号・slug・worktree・ブランチ・PR の URL・進みを記録する。進みは、未着手 / 実行中 / マージ待ち / マージ済み / 人の判断待ち / 保留 / 非対応 / 中止 のどれかとする。サブの進みはストーリーの state の表に置く(1.2 の 3.2)。
+- Epic の state の進みの表には、ストーリーごとの番号・slug・worktree・ブランチ・PR の URL・進みを記録する。進みは、未着手 / 実行中 / マージ待ち / マージ済み / 人の判断待ち / 保留 / 非対応 / 中止 のどれかとする。サブの進みはストーリーの state の表に置く(表の項目は `phase-workflow.md` の「記号と語」)。
 - 書き手は、表ごとに 1 体に限る。
   - Epic の state(ストーリーの進みの表・`#質問` の議題の番号・チェックポイントの写し)を書くのは、Epic のセッションだけである。
   - ストーリーの state とサブの進みの表を書くのは、そのストーリーの Workflow が動いている間は、Workflow の中のストーリーの担当エージェントだけである。1.2 で「Workflow の外のオーケストレーター」が書く表を、Loop ではストーリーの担当エージェントが書く。
   - ストーリーの Workflow が動いている間、Epic のセッションはそのストーリーとサブの state を書かない。動いていない間だけ、`resume` などで書く。
   - ストーリーの担当エージェントは、質問をそのストーリーのチャンネルの議題に書き、議題の担当者を Epic のセッションにする。`#質問` に載せるのは、Epic のセッションだけである(4.6)。
-- hook と guard-github-mcp は、進みの表に記録した worktree のパスとブランチ名から、ストーリーとサブの state を引く。
+- hook は、進みの表に記録した worktree のパスとブランチ名から、ストーリーとサブの state を引く。
 - ストーリーのやり直しは、新設の `codiel-state story-reset --story <slug> --from <フェーズ>` で行う。1.2 の `sub-reset` と同じ形で、前の state を `archive/` に残す。
 
 ### 4.4 ストーリーごとに Workflow を起動し、並列に進める
@@ -228,35 +232,35 @@ Epic のセッションは、次のサイクルを、全ストーリーが終わ
 
 | 工程 | 内容 |
 | --- | --- |
-| intent の起票 | ストーリーの担当エージェントが、分解の聞き取りを行わない Workflow Intents で、ストーリーの親 intent とサブ intent を作る。入力はストーリーマップと Epic の原文である。サブの規模もここで決める。Epic Issue から取り込んだストーリーに、`codiel` と `subtask` が付いたサブ Issue があれば、その分け方を使い、無ければ分解する。github モードではサブ Issue を `codiel` と `subtask` を付けて起票し、つなぐ(1.2 の 2.5)。ストーリーのブランチにコミットする |
+| intent の起票 | ストーリーの担当エージェントが、`skills/capturing-intent/references/workflow-intents.md` の「親 Issue の番号から始める」と同じく分解の聞き取りを行わずに、ストーリーの親 intent とサブ intent を作る。入力はストーリーマップと Epic の原文である。サブの規模もここで決める。Epic Issue から取り込んだストーリーに、`codiel` と `subtask` が付いたサブ Issue があれば、その分け方を使い、無ければ分解する。サブ Issue は `codiel` と `subtask` を付けて起票し、つなぐ(3.2 と同じ手順)。ストーリーのブランチにコミットする |
 | discuss | ストーリーマップで決めた論点と決定を、ストーリーの `discussion.md` に写す。途中で出た論点は、質問として記録し(4.6)、このストーリーの Workflow を `awaiting-human` で終える。相談と人への確認は Epic のセッションが行う(D7) |
-| workflow | 1.2 の 3.5〜3.8 のサイクルを、スクリプトの中で回す。実装とレビューと修正は、1.2 の Workflow を `workflow()` の子として呼ぶ。1.2 でオーケストレーターが行う仕事(マージ・`sub-reset`・進みの表の更新)は、スクリプトが起動するストーリーの担当エージェントが行う。サブが人の判断を待つときは、そのサブを質問として記録し、独立したサブは進める。進められるサブが無くなったら、Workflow を `awaiting-human` で終える |
+| workflow | `phase-workflow.md` の「サイクル」を、スクリプトの中で回す。実装とレビューと修正は、1.2 の Workflow を `workflow()` の子として呼ぶ。同じ手順書でオーケストレーターが行う仕事(worktree の用意・レビューの準備・マージ・ブランチの作り直し・進みの表の更新)は、スクリプトが起動するストーリーの担当エージェントが行う。サブが人の判断を待つときは、そのサブを質問として記録し、独立したサブは進める。進められるサブが無くなったら、Workflow を `awaiting-human` で終える |
 | 後工程 | ストーリーの担当エージェントが、test-loop → intent-sync → pr → review → fix-loop → triage → finalize を進める。review の観点ごとのレビュアーは、スクリプトが並列に起動する |
 
-- 1.2 の Workflow は子からさらに子を呼ばないので、子としてそのまま使える。Workflow の子の中からは、さらに子を呼べない。
-- 1.2 の規則のうち「メインの作業ツリー」を基準にするもの(親ブランチの fetch と fast-forward と local のマージ、テストの保護、`workflow-` の待ちの間の書き込みの制限)は、Loop では「ストーリーの worktree」と読み替える。ストーリーのブランチは、ストーリーの worktree にチェックアウトされているためである。メインのチェックアウトは利用者のもので、Loop は触らない。
-- ストーリーに当てる 1.2 の規則の「ベースブランチ」は、Loop では「Epic のブランチ」と読み替える。ストーリーの親 PR のマージ先と、後工程の差分の起点に当てる。ストーリーの finalize では、ストーリー自身の worktree とブランチを残す。マージ(4.5)で使うためである。
-- ストーリーの intent の工程と、Loop の triage・チェックポイントでの起票は、run の中で行う。現行の hook は `gh issue create` を triage でだけ許す(`src/hooks/lib.ts:50-54`)。そこで次のように改める。
-  - フェーズの許可: `ghPostPhaseProblem` に `mode` を渡し、判定に使う state がストーリーの intent フェーズか、Epic の run の `loop` フェーズのときも許す。guard-bash と guard-github-mcp は同じ関数を使うので、フェーズの許可は 1 箇所の変更で両方に効く。
-  - ラベルの検査: `ghPostPhaseProblem` はコマンドの引数を見ない(`lib.ts:43-46`)ので、1.1 の 3.2 と同じく各 hook に置く(guard-bash は `gh` の引数、guard-github-mcp は `labels` の引数)。Loop の run(`mode: loop`)では `gh issue create` にも `codiel` を求め、標準の run の triage では求めない。
+- 1.2 の Workflow は子からさらに子を呼ばないので、入れ子の深さの点では子として使える。ただし、サブの state と報告の置き場がストーリーの下になる(4.3)ので、ストーリーを `args` と `sub-contract.md` のコマンドの形に加える(7 章)。Workflow の子の中からは、さらに子を呼べない。
+- Workflow モードの規則のうち「メインの作業ツリー」を基準にするもの(「親ブランチを取り込む」、手元でマージするサービスでの「PR をマージする」、テストの保護)は、Loop では「ストーリーの worktree」と読み替える。ストーリーのブランチは、ストーリーの worktree にチェックアウトされているためである。メインのチェックアウトは利用者のもので、Loop は触らない。
+- ストーリーに当てる Workflow モードの規則の「ベースブランチ」は、Loop では「Epic のブランチ」と読み替える。ストーリーの親 PR のマージ先と、後工程の差分の起点に当てる。GitHub の「PR を作る」の親の run は、マージ先を渡さず既定のブランチに向けるので、`--base <state.baseBranch>` を加える。ストーリーの finalize では、ストーリー自身の worktree とブランチを残す。マージ(4.5)で使うためである。
+- ストーリーの intent の工程と、Loop の triage・チェックポイントでの起票は、run の中で行う。
+  - フェーズの許可: 現行の `ghPostPhaseProblem`(`src/hooks/lib.ts`)は PR の作成だけを判定し、Issue の作成はどのフェーズでも拒まないので、変えない。
+  - ラベルの検査: 現行の guard-bash は `gh pr create` にだけ `codiel` を求める(`hasCodielLabel`)。Loop の run(4.8 の対象と同じ)では `gh issue create` にも `codiel` を求め、標準の run と Workflow モードの run では求めない。
 - 子の Workflow と親の Workflow は、同時 16 エージェントの上限を共有する。
-- ストーリーの Workflow も、1.2 の 3.4 と同じ委譲の指定を `args` で受け取る。役割は、1.2 の 3 つ(サブの担当・レビュー・修正)にストーリーの担当を足した 4 つとする。子の 1.2 の Workflow には、1.2 の 3 つの役割の分をそのまま渡す。サブはストーリーの Workflow の中で作るので、サブごとの上書きは渡さない。
+- ストーリーの Workflow も、`phase-workflow.md` の「Workflow の起動と待ち」と同じ委譲の指定を `args` で受け取る。役割は、1.2 の 3 つ(サブの担当・レビュー・修正)にストーリーの担当を足した 4 つとする。子の 1.2 の Workflow には、1.2 の 3 つの役割の分をそのまま渡す。サブはストーリーの Workflow の中で作るので、サブごとの上書きは渡さない。
   - ストーリーの担当の指定は、intent の起票・マージと、ストーリーの親 PR の後工程(test-loop〜finalize)を担うエージェントに当てる。後工程の観点ごとのレビュアーには、レビューの指定を当てる。サブの review と fix-loop は、子の 1.2 の Workflow がレビューと修正の指定で進める。
-  - ストーリーの担当の契約にも、1.2 の 3.4 と同じく、任せる判断とその材料を明記する(1.1 の D10)。
+  - ストーリーの担当の契約にも、`sub-contract.md` の「任される判断」と同じく、任せる判断とその材料を明記する。
     - 任せる判断: サブへの分解と規模、マージのコンフリクトの解消、後工程の判断(test-loop の修正、intent-sync での設計資料の更新と種別の判定、fix-loop の所見の採否と直し方、triage の起票の文面)
     - 材料: ストーリーマップと Epic の原文。コンフリクトの解消と後工程では、サブとストーリーの intent・設計書・テスト・差分と、review の所見を加える
     - 決めずに返すもの: 任せた範囲の外の判断と担い手が進められない作業(`undecided`)、担い手が引き受けない作業(`declined`)、D2 の場面か止まる条件に当たる箇所(4.8)。サブの新しい画面名は、子の 1.2 の Workflow のサブの担当が決めて進む
-    - 決めずに返す経路に乗せないもの: Epic の範囲外のストーリー(D4)は、ストーリーを止めずに Epic を対象にした質問にする(4.6)。解消できないコンフリクトは、1.2 の 3.8 の選択肢(implement でやり直す・中止)で質問にする
-    - 作業として明記する外部への操作: ストーリーのブランチの push、サブのブランチの push、サブ PR のマージ(`gh pr merge`)、既存の PR の本文の更新(`gh pr edit`)、画像のアップロード(1.2 の 3.4)、ストーリーの親 PR の作成(マージ先は Epic のブランチ)、親 PR への所見と返信の投稿、triage での PR へのコメント、サブ Issue と triage の Issue の起票、サブ Issue のつなぎ
-  - 決めずに返す場面は、1.2 の 3.6 と同じく state に触れずに返す。
+    - 決めずに返す経路に乗せないもの: Epic の範囲外のストーリー(D4)は、ストーリーを止めずに Epic を対象にした質問にする(4.6)。サブをストーリーのブランチへ入れるときのコンフリクトは、質問にせず、`phase-workflow.md` の「マージ」に従う(解消できなければ implement からやり直し、テスト仕様か記録済みのテストなら fix-loop に戻す)
+    - 作業として明記する外部への操作: ストーリーのブランチの push、サブのブランチの push、サブ PR のマージ、既存の PR の本文の更新、画像のアップロード、ストーリーの親 PR の作成(マージ先は Epic のブランチ)、親 PR への所見と返信の投稿、triage での PR へのコメント、サブ Issue と triage の Issue の起票、サブ Issue のつなぎ
+  - 決めずに返す場面は、サブの担当の `undecided`・`declined` と同じく、state に触れずに返す。
     - ストーリーの担当が返すときは、ストーリーの Workflow を `undecided` か `declined` で終える。Epic のセッションが 4.6 のとおりアドバイザーサブエージェントに相談し、記録から答えが出なければ、質問を記録してストーリーの進みを人の判断待ちにする。
     - 子の 1.2 の Workflow からサブの `undecided` か `declined` が返ったときは、ストーリーの担当がそのサブの質問を記録し、サブの進みを人の判断待ちにする。例外として、テストの期待結果が変わる決定を理由に、議題の番号を添えて返ったサブは、人に聞かずに design から作り直す(ワークスペースの設計書の 4.4)。
     - どちらも、ストーリーとサブの state に `mark-ask` を記録しない。
 - 担当同士の相談、決まらない議題を裁く調停役、マージの前に未反映の決定を拾う手順は、ワークスペースの設計書の 4 章に従う。
 - ストーリーの state を書くのは、ある時点でそのストーリーを担当する 1 体だけとする。
 - ストーリーの親 intent の `## ASIS` と `## TOBE` には、Epic 文書の原文を要約せずに写し、出所の行(「出所: Epic 文書 `<パス>` の原文」と日付・話者)を添える。マッピングの会話にそのストーリーについてのユーザーの言葉があれば、それも話者と日付を添えて記録する。原文はストーリーの intent の中で完結させる。サブ intent は 1.2 のとおり親(ストーリー)を参照する。
-- triage では、medium と low の所見を、そのストーリーの配下のタスクとして起票する(github では `codiel` と `subtask` を付けたサブ Issue、local では intent の草案)。Loop が対応するタスクなので、1.1 の triage と違い `codiel` を付ける。Loop の run の中の `gh issue create` に `codiel` が無ければ、hook が拒否する。マップの承認を起票の承認として扱う(3.2)。AI が起票したことが分かる印を付け、人が非対応にできるようにする。
-- AI が Epic の範囲内で新しいストーリーが必要だと判断したときも、同じくマップの承認で足し、印を付ける。範囲外なら 4.6 の質問にする(D4)。
+- triage では、medium と low の所見を、そのストーリーの配下のタスクとして起票する(`codiel` と `subtask` を付けたサブ Issue。課題を起票しないサービスでは intent の草案)。Loop が対応するタスクなので、標準の run の triage と違い `codiel` を付ける。Loop の run の中の `gh issue create` に `codiel` が無ければ、hook が拒否する。起票するかは、標準の run と同じく人に聞かずに決める(`skills/filing-followup-issues/SKILL.md`)。AI が起票したことが分かる印を付け、人が非対応にできるようにする。
+- AI が Epic の範囲内で新しいストーリーが必要だと判断したときも、マップの承認を起票の承認として扱って足し(3.2)、印を付ける。範囲外なら 4.6 の質問にする(D4)。
 - ストーリーの finalize の後、進みを「マージ待ち」にする。
 
 ### 4.5 チェックポイントで人の変化とマージを取り込み、止まらずに反映する
@@ -264,23 +268,23 @@ Epic のセッションは、次のサイクルを、全ストーリーが終わ
 - チェックポイントは、各サイクルの始め(4.4 の手順 1)とする。動いている Workflow は止めない。
 - 手順:
   1. Epic の worktree に、人が直接書き換えた未コミットの Epic 文書があれば、「人の変更」としてコミットする。
-  2. github モードでは、リモートの Epic のブランチを fetch してマージする。Epic 文書が衝突したら、人の変更を正とせずに質問(4.6)にして、その回の取り込みを見送る。
+  2. リモートの Epic のブランチを fetch してマージする。リモートに Epic のブランチを置かないサービス(「push する」が「行わない」)では飛ばす。Epic 文書が衝突したら、人の変更を正とせずに質問(4.6)にして、その回の取り込みを見送る。
   3. `#質問` に書かれた答えを取り込む(4.6)。全体のセッションから受けた指示(3.5)と、利用者がビューアーから投稿した要望のうち Epic のセッションが反映するもの(ワークスペースの設計書の 7 章)を、Epic 文書に書く。
-  4. Epic 文書と、github モードでは Epic Issue 配下の Issue とラベルを読み、Epic の state の写しと比べて変化を見つける。Loop 自身が加えた変更は state に記録しておき、人の変化と区別する。github モードで読む Issue は、`codiel` ラベルが付いたものだけに限る。
+  4. Epic 文書と、Epic Issue 配下の Issue とラベル(「子の課題と依存を読む」が「行わない」のサービスでは Epic 文書だけ)を読み、Epic の state の写しと比べて変化を見つける。Loop 自身が加えた変更は state に記録しておき、人の変化と区別する。読む Issue は、`codiel` ラベルが付いたものだけに限る。
      - ストーリーの追加: Epic Issue のサブ Issue で、`codiel` と `story` が付いたもの。
      - タスクの追加: ストーリー Issue のサブ Issue で、`codiel` と `subtask` が付いたもの。
      - `codiel` が付いていない Issue は、Epic Issue の配下にあっても取り込まない。全体のセッションで進み具合を報告するときに、取り込まなかった Issue の番号だけを示す。
   5. fix-loop を通し、Workflow が動いていないストーリーの、未反映の決定を拾う(ワークスペースの設計書の 4.5)。その後、マージ待ちのストーリーを、1 件ずつ Epic のブランチへマージする。
-     - マージ済みかを先に確かめる。github モードでは `gh pr view`、local モードでは `git merge-base --is-ancestor <ストーリーのブランチ> <Epic のブランチ>` で確かめる。PR がマージされずに閉じられていれば(`state` が `CLOSED`)、質問(4.6)にし、進みを「人の判断待ち」にする。選択肢は「PR を開き直してマージする」と「中止」とする。
-     - 未マージなら、ストーリーの worktree で Epic のブランチ(github モードでは fetch したリモートのもの)を取り込み、コンフリクトを解消して、記録された全テストとプロジェクトの test コマンドを実行する。
+     - マージ済みかを先に確かめる。サービスの上でマージするとき(GitHub・GitLab)は「PR の状態を読む」、手元でマージするときは `git merge-base --is-ancestor <ストーリーのブランチ> <Epic のブランチ>` で確かめる。PR がマージされずに閉じられていれば、質問(4.6)にし、進みを「人の判断待ち」にする。選択肢は「PR を開き直してマージする」と「中止」とする。
+     - 未マージなら、ストーリーの worktree で Epic のブランチ(「親ブランチを取り込む」が示す参照)を取り込み、コンフリクトを解消して、記録された全テストとプロジェクトの test コマンドを実行する。
      - テストが失敗したら、`story-reset --from fix-loop` の後に進みを「実行中」に戻し、次のサイクルで fix-loop から進める。
      - 解消できないコンフリクトは、相談(4.6)で答えが出なければ質問にし、進みを「人の判断待ち」にする。選択肢は「作り直す」と「中止」とする。「作り直す」では、Epic のブランチの新しい HEAD からストーリーのブランチを切り直し、intent と discuss のコミットを載せ、`story-reset --from workflow` でやり直す。
-       - ブランチは末尾に `-r<m>` を付けた新しい名前で切る。古い PR は閉じ、進みの表のブランチを書き換え、PR の URL を空に戻す。
+       - ブランチは、サブの作り直しと同じく、末尾に `.r<m>` を付けた新しい名前で切る。古い PR は「PR を閉じる」で閉じ、進みの表のブランチを書き換え、PR の URL を空に戻す。
        - `--from workflow` の `story-reset` は、サブの進みをすべて「未着手」に戻し、サブの state を `archive/` へ移す。サブの worktree とブランチも片付ける。サブの成果は切り直したブランチに残らないためである。
      - 記録済みのテストのファイルでコンフリクトしたときは、解消せずに質問にし、進みを「人の判断待ち」にする(4.8 のテストの保護と揃える)。
-     - テストが通ったら、github モードではストーリーのブランチを push して `gh pr merge --merge` でマージし、Epic の worktree でリモートの Epic のブランチを取り込む。`gh pr merge` が失敗したら(必須チェック・ブランチ保護など)、理由を添えて質問にし、進みを「人の判断待ち」にする。local モードでは Epic の worktree で `git merge --no-ff <ストーリーのブランチ>` する。
+     - テストが通ったら、「push する」でストーリーのブランチを push し、「PR をマージする」でマージしてから、手順 2 と同じに、リモートの Epic のブランチを Epic の worktree に取り込む。手順 1・2 のコミットがまだ push されておらず、手元とリモートが分かれていることがあるので、「親ブランチを取り込む」の `--ff-only` は付けない。手元でマージするサービスでは、Epic の worktree で行う。マージが失敗したら(必須チェック・ブランチ保護など)、理由を添えて質問にし、進みを「人の判断待ち」にする。
      - マージ済みになったら、進みを「マージ済み」にし、ストーリーの worktree とブランチを片付ける。結末はここでは記録しない(4.9)。
-  6. Epic 文書の変更をコミットし、github モードでは Epic のブランチを push する。
+  6. Epic 文書の変更をコミットし、「push する」で Epic のブランチを push する。
 - 変化ごとの扱いは次のとおりである。D5 の 4 種類(ストーリーの追加・タスクの追加・優先度の変更・非対応)と、受け入れ基準の変更と、中止では、ほかのストーリーを止めない。D3 の「そこで止まらせる」状態だけが、意図して止まる。
 
 | 変化 | 扱い |
@@ -300,24 +304,24 @@ Epic のセッションは、次のサイクルを、全ストーリーが終わ
   2. そのストーリーの Workflow が戻った後に、`story-reset --from intent` を呼び、進みを「実行中」に戻す。state が `awaiting_human` なら、先に `resume` する。`--from intent` は、`--from workflow` と違い、サブの state と進みを残す。
   3. 次のサイクルの Workflow で、ストーリーの担当が、変更を親 intent の原文の末尾に足し、派生文とサブ intent を見直す。見直し方は、現行の `skills/capturing-intent/references/workflow-intents.md` の「adjust で intent に戻す」と同じとする。ただし、その手順が人に聞く箇所(聞き取り・分解の確認・承認)は、人が変更を指示しているので聞かず、変更と今のサブの分け方から決める。決められない点は質問として返す(4.6)。
   4. 内容が変わるサブは、未マージなら design から作り直し、マージ済みなら変更の分を新しいサブとして加える。内容が変わらないサブは、そのまま使う。要らなくなったサブを外すときは、そのサブの未反映の決定を先に回す(ワークスペースの設計書の 3.2)。
-- 人が Loop の状態を変える手段は、全体のセッションへの指示(推奨)、github モードの Issue とラベル、Epic 文書の直接の編集(Epic の worktree の中か、リモートの Epic のブランチ)、ビューアーからの投稿(ワークスペースの設計書の 7 章)の 4 つである。Epic のセッションが答えか保留の解除だけを待つ間は、Issue・ラベル・Epic 文書の変化を読まない(4.7)。この間の変化は、次のチェックポイントで取り込む。すぐに反映させるには、全体のセッションかビューアーで伝える。
+- 人が Loop の状態を変える手段は、全体のセッションへの指示(推奨)、Issue とラベル(課題を使うとき)、Epic 文書の直接の編集(Epic の worktree の中か、リモートの Epic のブランチ)、ビューアーからの投稿(ワークスペースの設計書の 7 章)の 4 つである。Epic のセッションが答えか保留の解除だけを待つ間は、Issue・ラベル・Epic 文書の変化を読まない(4.7)。この間の変化は、次のチェックポイントで取り込む。すぐに反映させるには、全体のセッションかビューアーで伝える。
 - 予定表の「IntentやIssueの状態」のうち、intent の状態は Epic 文書のストーリーとタスクの一覧で表す。intent の frontmatter の `status` には、Loop の状態を書かない。マージ前のストーリーの intent はストーリーのブランチにしか無く、着手前のストーリーにはまだ intent が無いためである。
 
 ### 4.6 人に聞く内容は `#質問` に載せ、手すきになって待つ
 
 - 質問は、共有ワークスペースの `#質問` の議題を正とする。議題には、対象(Epic / ストーリー / サブ)・種類・質問・選択肢と帰結を書く。書き方と答えの受け方は、ワークスペースの設計書の 6 章に従う。Epic の state には、議題の番号だけを置く。
 - 対象がストーリーかサブなら、その state を `mark-ask` で `awaiting_human` にする。決めずに返した場面(`undecided`・`declined`。4.4)と、マージ待ちのストーリーの質問(4.5)では state に記録せず、進みだけを人の判断待ちにする。後者の state は `awaiting_outcome` で、`mark-ask` を受け付けない。対象が Epic(範囲外のストーリーなど)なら、Epic の run は active のままにする。
-- 途中で出た論点(D7)は、`#質問` に載せる前に、Epic のセッションがアドバイザーサブエージェントに相談する。委譲先の決め方・見る記録・答えの形は、通常の run と同じ手順(`plugins/codiel/skills/orchestrating-runs/references/advisor.md`)に従う。途中で出た論点に当たるのは、discuss の論点、担当エージェントが人の確認を求めて返した質問、`undecided`、`declined`、`failed` の 2 回目、解消できないコンフリクトである。渡すのは、質問と、intent と discuss の記録のパスである。
+- 途中で出た論点(D7)は、`#質問` に載せる前に、Epic のセッションがアドバイザーサブエージェントに相談する。委譲先の決め方・見る記録・答えの形は、通常の run と同じ手順(`advisor.md`)に従う。途中で出た論点に当たるのは、discuss の論点、担当エージェントが人の確認を求めて返した質問、`undecided`、`declined`、`failed` の 2 回目、ストーリーを Epic のブランチへ入れるときの解消できないコンフリクトである。渡すのは、質問と、intent と discuss の記録のパスである。
   - 記録から答えが出たら、答えと根拠の箇所を、ストーリーのチャンネルの議題に決定として書き、`#質問` には載せず、人の答えを受けた場合と同じ手順で続ける。Epic のセッションが `mark-ask` する論点では、相談で答えが出なかったときだけ `mark-ask` し、答えが出たときは `resume` を呼ばない。
   - 記録から答えが出ない論点は、`#質問` に載せて人に聞く。
-  - D2 の場面か止まる条件(4.8)に当たる論点は、相談せずに `#質問` に載せる。
+  - D2 の場面か止まる条件(4.8)に当たる論点と、`advisor.md` が相談しないと定める質問(認証切れなど人の操作でしか直らない失敗、原文の要望を変える判断など)は、相談せずに `#質問` に載せる。
 - 人に聞く場面:
   - D2 の 6 つの場面と、その Loop だけの止まる条件(4.8)
   - 途中で出た論点のうち、相談しても記録から答えが出なかったもの(D7)
   - Epic の範囲外のストーリー(D4)、マージされずに閉じられたストーリーの PR(4.5)、Epic 文書の衝突(4.5)
   - 運用方針が人の判断を求めたとき(委譲先の選定の失敗、委譲先の起動のエラーなど)。運用方針は、人のいないセッションでの人への聞き方を、この `#質問` に委ねる
-- 答えが書かれたら(3.4)、Epic のセッションはそれを読んで続きを進める。該当するストーリーの Workflow が動いている間は、ストーリーとサブの state を書かない(4.3)。Workflow が戻った後に、該当する state を `resume` して、次のサイクルで続きから進める。マージ待ちのストーリーの質問では `resume` せず、「作り直す」なら 4.5 の手順でやり直し、マージを続けるなら進みを「マージ待ち」に戻す。決めずに返した場面で「判断を示して続ける」なら、判断を次のサイクルの `args` で渡す。「委譲の指定を変えて続ける」なら、Loop にはサブごとの上書きが無いので、そのストーリーの次のサイクルの `args` で、断ったか失敗した役割の指定を置き換える。新しい指定は Epic のセッションが運用方針に従って選び直し、人が示したときはそれを使う。運用方針が選び直せる候補を持たず、指定を返さないときは、その役割の指定を渡さずに既定の担い手で続け、質問にしない。置き換えた指定はストーリーの state に役割ごとに記録し、セッションを立て直したときもそれを使う。続けるときは、そのストーリーの進みを「実行中」に戻す。サブから続けるときは、サブの進みも「実行中」に戻す。決めずに返した場面の選択肢は 1.2 の 3.6 と同じとし、「判断を示して続ける」は担い手が質問を返したときだけ出す。決めずに返した場面(`undecided`・`declined`)から続けるときは、state を `resume` せず、次のサイクルで止まった場所から着手させる。`failed` の 2 回目と利用上限の質問(4.7)から続けるときは、`mark-ask` した state を `resume` して `in_progress` に戻してから着手させる。`pass-gate` はフェーズが `in_progress` であることを求めるためである(`codiel-state.ts:1116-1117`)。
-- 中止を選ばれたときは、そのストーリーの部分だけを止め、進みを「中止」にする。Epic の run は止めない。決めずに返した場面の中止は、1.2 と同じく理由を `ask-aborted` としてストーリーの state に記録する。1.2 では親 run ごと止めたが、Loop ではストーリーが親に当たるためである。
+- 答えが書かれたら(3.4)、Epic のセッションはそれを読んで続きを進める。該当するストーリーの Workflow が動いている間は、ストーリーとサブの state を書かない(4.3)。Workflow が戻った後に、該当する state を `resume` して、次のサイクルで続きから進める。マージ待ちのストーリーの質問では `resume` せず、「作り直す」なら 4.5 の手順でやり直し、マージを続けるなら進みを「マージ待ち」に戻す。決めずに返した場面で「判断か対応を示して続ける」なら、判断を次のサイクルの `args` で渡す。「委譲先を変えて続ける」なら、Loop にはサブごとの上書きが無いので、そのストーリーの次のサイクルの `args` で、断ったか失敗した役割の指定を置き換える。新しい指定は Epic のセッションが運用方針に従って選び直し、人が示したときはそれを使う。運用方針が選び直せる候補を持たず、指定を返さないときは、その役割の指定を渡さずに既定の担い手で続け、質問にしない。置き換えた指定はストーリーの state に役割ごとに記録し、セッションを立て直したときもそれを使う。続けるときは、そのストーリーの進みを「実行中」に戻す。サブから続けるときは、サブの進みも「実行中」に戻す。決めずに返した場面と `failed` の選択肢は、`phase-workflow.md` の「人への確認」と同じとする。決めずに返した場面(`undecided`・`declined`)から続けるときは、state を `resume` せず、次のサイクルで止まった場所から着手させる。`failed` の 2 回目と利用上限の質問(4.7)から続けるときは、`mark-ask` した state を `resume` して `in_progress` に戻してから着手させる。`pass-gate` はフェーズが `in_progress` であることを求めるためである。
+- 中止を選ばれたときは、そのストーリーの部分だけを止め、進みを「中止」にする。Epic の run は止めない。中止の理由は、`phase-workflow.md` の「中止」と同じく、決めずに返した場面では `ask-aborted`、`failed` の後では `attempts-exceeded` としてストーリーの state に記録する。Workflow モードでは親 run ごと止めるが、Loop ではストーリーが親に当たるためである。
 - 中止したストーリーは、ユーザーが全体のセッションで再開を指示したときだけ、`story-reset` で作り直して再開する。
 
 ### 4.7 待つことしかないときは、待ちを記録してターンを終える
@@ -329,22 +333,25 @@ Epic のセッションは、次のサイクルを、全ストーリーが終わ
   - 全体のセッションからの SendMessage(指示・立て直しの依頼)。
   - ストーリーの Workflow の完了の通知。
 - セッションのプロセスが止まるか再起動すると、動いていた Workflow は続かない(agent-view.md・workflows.md)。Epic のセッションは、起こされるたびに、`workflow` の種類の待ちに対応する Workflow がまだ動いているかを、自分のセッションのタスクの一覧で確かめる。動いていなければ、ストーリーとサブの state から続きの Workflow を起動し直す(同じセッションの中なら `resumeFromRunId` を使う)。`workflow` の待ちが残るのに Epic のセッションが動いていないことは、全体のセッションの `wait` が停止として知らせる(ワークスペースの設計書の 5.5)。全体のセッションは、3.4 のとおりに起こすか、立て直しを SendMessage で依頼する。
-- バックグラウンドセッションでは、利用上限に当たったとき Workflow は待たず、当たったエージェントが失敗する(workflows.md の「When a run hits your usage limit」)。1 回のストーリーの Workflow で、複数のサブが同時に `failed`(`agent()` が null)になったときは、利用上限を疑う。1.2 の `failed` のやり直しの回数に数えず、そのストーリーを人の判断待ちにして「利用上限で止まった可能性がある。再開するか」を質問にする。この質問の後の再開でも複数のサブが同時に `failed` になったら、利用上限ではなく委譲の指定を疑い、1.2 の 2 回目の `failed` として扱う。
+- バックグラウンドセッションでは、利用上限に当たったとき Workflow は待たず、当たったエージェントが失敗する(workflows.md の「When a run hits your usage limit」)。1 回のストーリーの Workflow で、複数のサブが同時に `failed`(`agent()` が null)になったときは、利用上限を疑う。`failed` のやり直しの回数(進みの表の `failures`)に数えず、そのストーリーを人の判断待ちにして「利用上限で止まった可能性がある。再開するか」を質問にする。この質問の後の再開でも複数のサブが同時に `failed` になったら、利用上限ではなく委譲の指定を疑い、2 回目の `failed` として扱う。
 
 ### 4.8 止まる場面の検知と、Loop の hook は `ask` を出さないこと
 
 **Loop の run では、hook は `ask` を出さず、`deny` と理由を返す**。auto モードでも hook の `ask` は許可の確認に送られ(1.2 の表)、人のいない Epic のセッションが止まるためである。
 
-- 対象は、判定に使う state の `mode` が `loop` の run(Epic・ストーリー・サブ)である。1.1 と 1.2 の run の `ask` は変えない。
+- 対象は、`mode` が `loop` の Epic の run と、その下のストーリーとサブである。ストーリーとサブの state 自身の `mode` は `loop` ではない(4.3)ので、属する Epic の run の `mode` で決める。標準の run と Workflow モードの run の `ask` は変えない。
 - 理由の文には、「この操作には人の判断が必要である。質問を記録して(4.6)、次の作業へ進む」旨を書く。Claude は `deny` の理由を読めるので、質問を記録できる。
-- 1.2 の「テストのファイルへの書き込みは ask」「`workflow-` の待ちの間はメインの `.codiel/` の外を ask」も、Loop では同じく `deny` と理由になる。
-- hook の入力の JSON を読めなかったときは `cwd` も分からないので、環境変数だけで Loop かどうかを決める。
-- hook が state を読めなかったときや `.codiel/config.json` が不正なときの安全側の `ask`(`guard-write.ts:384-388,407-411,511-516`、`guard-bash.ts:1237-1242`、`guard-github-mcp.ts:58-63`)は、`mode` を読む前に出る。そこで Loop かどうかを state に依らずに決める。全体のセッションが Epic のセッションを起動するときに環境変数 `CODIEL_LOOP_SESSION=1` を渡し(hook はセッションの子プロセスとして環境変数を受け継ぐ)、加えて `cwd` が `.codiel/epics/` の下かを見る。どちらかに当たれば、これらの経路でも `deny` にする。
+- 現行で `ask` を返すのは、`src/hooks/guard-bash.ts` の次の 3 箇所だけである。`src/hooks/guard-write.ts` は、テストのファイルへの書き込みも、サブの state を読めないときも、テストを保護するフェーズで `.codiel/config.json` が不正なときも、既に `deny` を返す。run 自身の state を読めないとき、フェーズの判定ではその run を無いものとして扱い(Loop では 4.1 の規則で `deny` にする)、guard-bash は push と PR の作成を拒む(14 章)。
+  - `workflow` フェーズの間に、push か PR の操作に見える行を、確かに起動と読めないとき
+  - サブの state を読めないとき
+  - 内部エラー(hook の入力の JSON を読めないときを含む)
+- 前の 2 つは run を選んだ後に出るので、その `mode` で決める。
+- 内部エラーの `ask` は、`mode` を読む前にも出る。そこで Loop かどうかを state に依らずに決める。全体のセッションが Epic のセッションを起動するときに環境変数 `CODIEL_LOOP_SESSION=1` を渡し(hook はセッションの子プロセスとして環境変数を受け継ぐ)、加えて `cwd` が `.codiel/epics/` の下かを見る。どちらかに当たれば `deny` にする。JSON を読めなかったときは `cwd` も分からないので、環境変数だけで決める。
 
 止まる場面は、次のように検知する。
 
-- 担い手が design と dev-plan を書くとき、作業の契約(1.1)の求めに応じて、D2 の場面に当たる箇所を理由付きで列挙する。1.1 の作業の契約に、この項目を足す。
-- 当たる箇所を見つけた担い手は、そのフェーズを通さずに質問として返す(1.2 の 3.6)。
+- 担い手が design と dev-plan を書くとき、作業の契約の求めに応じて、D2 の場面に当たる箇所を理由付きで列挙する。Loop で design と dev-plan を書くのはサブの担当なので、`sub-contract.md` の「サブの担当」に、この項目を足す。
+- 当たる箇所を見つけた担い手は、そのフェーズを通さずに質問として返す(`undecided`)。
 - その Loop だけの止まる条件(Epic 文書の該当のセクション)は、条件の文を作業の契約に渡し、同じ列挙で判定する。
 - Bash で行う取り消せない操作(force push など)は、現行の guard-bash が拒否する。
 - 秘密情報と破壊的な操作は、review の security 観点も差分で確かめる。
@@ -353,30 +360,37 @@ Epic のセッションは、次のサイクルを、全ストーリーが終わ
 ### 4.9 Loop の完了
 
 - 全ストーリーの進みが、マージ済みか非対応か中止になったとき、未反映の決定、反映待ちの答え、未回答の質問のどれも残っていないことを確かめてから、Epic の `loop` フェーズを閉じ、`close --reason loop-complete` で Epic の run を終える。答えの要らなくなった質問は取り下げ、ほかの未回答の質問は 4.7 のとおり答えを待つ。run を閉じて Epic のセッションを片付けると、答えを反映する者がいなくなるためである。
-- 全体のセッションは、`wait` の終わりで完了を知る。閉じていた間の完了は、始め直したときに受け取る(3.4)。Epic のセッションが確かめてから run を閉じるまでの間に、決定か答えが書かれることがある。全体のセッションは、残ったものが無いかを読み直し、あれば完了の報告に載せて、新しい Epic で扱うかをユーザーに聞く。github モードでは Epic のブランチをベースブランチへ入れる PR を出し、その URL を `set-pr-url` で Epic の state の `pr.url` に記録し(結末の同期が PR を引くために使う)、Epic のセッションを片付ける(`claude rm`)。
-- Epic の PR の本文には、Epic Issue と、マージ済みのストーリーとそのサブの Issue の `Closes #<番号>` を書く。ストーリーの PR は既定のブランチに入らず、Issue を閉じないためである。
+- 全体のセッションは、`wait` の終わりで完了を知る。閉じていた間の完了は、始め直したときに受け取る(3.4)。Epic のセッションが確かめてから run を閉じるまでの間に、決定か答えが書かれることがある。全体のセッションは、残ったものが無いかを読み直し、あれば完了の報告に載せて、新しい Epic で扱うかをユーザーに聞く。PR を作るサービスでは、Epic のブランチをベースブランチへ入れる PR を出し、その URL を `set-pr-url` で Epic の state の `pr.url` に記録し(結末の同期が PR を引くために使う)、Epic のセッションを片付ける(`claude rm`)。
+- Epic の PR の本文には、Epic Issue と、マージ済みのストーリーとそのサブの Issue を、「PR の本文に書く課題」の書き方(コードと課題が同じ GitHub のリポジトリにあれば `Closes #<番号>`)で書く。ストーリーの PR は既定のブランチに入らず、Issue を閉じないためである。
 - 結末は、`/codiel:run` の起動時の同期(`outcome-sync.md`)で、Epic のブランチがベースブランチへ入ったかを確かめて記録する。Epic の run と、マージ済みのストーリーとそのサブに、同じ結末を記録する。
-- マージのうち人が行うのは、Epic のブランチをベースブランチへ入れる PR のマージだけである。local モードでは PR を作らず、人が Epic のブランチをベースブランチへマージする。
+- マージのうち人が行うのは、Epic のブランチをベースブランチへ入れる PR のマージだけである。PR を作らないサービスでは、人が Epic のブランチをベースブランチへマージする。
 
 ## 7. 現行コードとの接点と変更
 
 | 対象 | 現行の挙動 | 2.0 での変更 |
 | --- | --- | --- |
-| `src/codiel-state.ts` の `init`(`:855-962`) | `--intent` が必須で `docs/intents/` 直下に限る。`branch` は `codiel/<slug>` で、try-1 で既にあれば失敗する。リポジトリ全体で active な run は 1 つ | `--epic` で intent の無い Epic の run を作る。`branch` は `codiel/epic-<slug>` で、既にあることを求める。作業ツリーごとに 1 つにする。`worktreeRoot` を実体パスで記録する |
-| `STAGES`・`readState` | 1.2 で `workflow` を足した表 | `loop` を `workflow` の前に足す。欠けたキーを `SKIPPED` で補う |
-| `findActiveRun`(`:363-377`) | updatedAt が最新の 1 件 | `cwd` の作業ツリーに結びついた run を返す(4.1) |
-| `close`(`:1439-1452`) | `branch` が null、intent が passed、ほかのフェーズが pending のときだけ終える | `mode: loop` では `loop` が passed であることを求める分岐を足し、`--reason loop-complete` で `awaiting_outcome` にする |
-| `get --active` と読み直しの手順(`skills/orchestrating-runs/SKILL.md:232-234`) | 2 件以上なら人に確かめる | 作業ツリーで絞る引数を足し、Epic のセッションは自分の作業ツリーの run を読む |
-| `src/hooks/lib.ts` の `findMainRoot`(`:641,654-659`)と `findProjectRoot`(`:630-638`) | `/.codiel/worktrees/` を含むときだけ手前をメインとする | `/.codiel/epics/` も含める(4.1) |
-| `src/hooks/lib.ts` の `ghPostPhaseProblem`(`:46-59`) | Issue の作成は triage だけ | ストーリーの intent フェーズと、Epic の `loop` フェーズでも許し、`codiel` ラベルを求める(4.4) |
-| hook の安全側の `ask`(`guard-write.ts:384-388,407-411,511-516`、`guard-bash.ts:1237-1242`、`guard-github-mcp.ts:58-63`) | state を読めないときに `ask` | `CODIEL_LOOP_SESSION=1` か `cwd` が `.codiel/epics/` の下なら `deny`(4.8) |
-| `mark-ask`・`resume`・`set-domain`・`wait-*` | run 全体 | `--story`(と `--sub`)で対象を絞る。`wait-add` に種類を足す |
-| `pr.url` の記録 | `pr` フェーズの `pass-gate --pr-url` だけ | `set-pr-url --slug <Epic> --pr-url <URL>` を足し、`mode: loop` で `awaiting_outcome` の run にだけ許す(4.9) |
-| `pass-gate`(`:1113-1200`) | `--sub` でサブを指す | `--story` の基準(4.3) |
-| 新設 | — | `--epic`・`--story`・`story-reset`・進みの表・`#質問` の議題の番号・`worktreeRoot`。ストーリーの state に、中止の理由と、役割ごとに渡した委譲の指定(置き換えたものを含む。1.2 の 3.4 と同じ控え)の欄を置き、`stop --story` で中止の理由を記録する(4.6) |
-| `src/hooks/stop-guard.ts`・`guard-write.ts`・`guard-bash.ts`・`guard-github-mcp.ts`・`lib.ts` | run を 1 つ選んで判定する。`ask` を返す | 4.1 の順で state を選ぶ。`mode: loop` では `ask` を `deny` と理由に変える(4.8)。`loop` フェーズでは、Epic のブランチの push、Epic 文書への書き込み、マージ待ちのストーリーのブランチの push、Epic のブランチへ出したストーリーの PR のマージ、Epic のブランチの取り込みを許す。ストーリーの worktree への書き込みはストーリーの state で判定し、進みがマージ待ちなら、記録済みのテストを除いてコンフリクトを解消する書き込みを許す。ストーリーのブランチの PR を進みの表から引く |
+| `src/codiel-state.ts` の `init`・`reopen` | `init` は `--intent` が必須で `docs/intents/` 直下に限る。`branch` は `codiel/<slug>` で、既にあれば失敗する。どちらも、別の slug の `active` か `awaiting_human` の run があれば断る | `--epic` で intent の無い Epic の run を作る。`branch` は `codiel/epic-<slug>` で、既にあることを求める。断るのを、同じ作業ツリーの run に限る。`worktreeRoot` を実体パスで記録する |
+| `STAGES`・`MODE_SKIPPED`・`readState` | 15 個のステージの表と、モードごとに飛ばすフェーズの表。`readState` は、欠けた `workflow` と `adjust` を補う | `loop` を `workflow` の前に足す。`mode` に `loop` を足す。欠けた `loop` のキーを `SKIPPED` で補う |
+| `UNCOUNTED_DIRS` | `.codiel/runs/`・`.codiel/reports/`・`.codiel/worktrees/`・`docs/chat/` を、作業ツリーの変更に数えない | `.codiel/epics/` を足す |
+| `findActiveRun` | updatedAt が最新の 1 件 | `cwd` の作業ツリーに結びついた run を返す(4.1) |
+| `close` | `branch` が null、intent が passed、ほかのフェーズが pending(モードで飛ばしたものを除く)のときだけ、run を `completed` にする | `mode: loop` では `loop` が passed であることを求める分岐を足し、`--reason loop-complete` で `awaiting_outcome` にする |
+| `get --active` と読み直しの手順(`skills/orchestrating-runs/SKILL.md` の「手順ファイルと読む時点」) | `active` か `awaiting_human` の run が 0 件か 2 件以上なら人に確かめる | 作業ツリーで絞る引数を足し、Epic のセッションは自分の作業ツリーの run を読む |
+| `src/hooks/lib.ts` の `findMainRoot`(`CODIEL_WORKTREES_RE`)と `findProjectRoot` | `/.codiel/worktrees/` を含むときだけ手前をメインとする | `/.codiel/epics/` も含める(4.1) |
+| `src/hooks/guard-bash.ts` の `codiel` ラベルの検査(`hasCodielLabel`) | `gh pr create` だけに求める。Issue の作成は、フェーズでもラベルでも拒まない | `mode: loop` では `gh issue create` にも求める(4.4) |
+| `src/hooks/guard-bash.ts` の内部エラーの `ask` | hook の入力の JSON を読めないときなど、想定外の例外で `ask` | `CODIEL_LOOP_SESSION=1` か `cwd` が `.codiel/epics/` の下なら `deny`(4.8) |
+| `mark-ask`・`resume`・`wait-*` | `mark-ask` と `resume` は run か `--sub` のサブ、`wait-*` は run 全体 | `--story`(と `--sub`)で対象を絞る。`wait-add` に種類を足す |
+| サブの worktree・ブランチ・親ブランチ(`sub-add`・`sub-update`・`sub-reset`) | `.codiel/worktrees/<run>/<サブ>`、`codiel/<run>--<サブ>`、`codiel/<run>` に固定 | `--story` では、4.3 の worktree とブランチと、進みの表に記録したストーリーのブランチを使う |
+| `src/hooks/guard-bash.ts` の親ブランチ | `workflow` フェーズの push と PR の base を、`codiel/<run>` を親として判定する | ストーリーのブランチを親として判定する |
+| `src/hooks/lib.ts` の `subForPath` | `mode` が `workflow` の run の進みの表だけから、サブを引く | Epic の run の進みの表から、ストーリーとサブを引く(4.1) |
+| `src/hooks/guard-bash.ts` の `rm` の保護 | `.claude/worktrees` と `.codiel/worktrees` を worktree の置き場として守る | `.codiel/epics` も守る |
+| `workflows/implement-subs.js`・`review-fix-subs.js` と `sub-contract.md` | 親の slug とブランチを受け取り(ストーリーは受け取らない)、`--slug <親> --sub <サブ>` でサブの state を指す | ストーリーを受け取り、`--story` と、ストーリーの下の報告の置き場を使う |
+| `record-outcome` | run だけを受け、`--sub` を受けない | マージ済みのストーリーとそのサブにも記録できるようにする(4.9) |
+| `pr.url` の記録 | `pr` フェーズの `complete-phase pr --pr-url` だけ | `set-pr-url --slug <Epic> --pr-url <URL>` を足し、`mode: loop` で `awaiting_outcome` の run にだけ許す(4.9) |
+| `pass-gate` | `--sub` でサブを指す | `--story` の基準(4.3) |
+| 新設 | — | `--epic`・`--story`・`story-reset`・進みの表・`#質問` の議題の番号・`worktreeRoot`。ストーリーの state に、中止の理由と、役割ごとに渡した委譲の指定(置き換えたものを含む。サブの進みの表の `delegation` と同じ控え)の欄を置き、`stop --story` で中止の理由を記録する(4.6) |
+| `src/hooks/stop-guard.ts`・`guard-write.ts`・`guard-bash.ts`・`lib.ts` | run を 1 つ選んで判定する。`ask` を返すのは guard-bash だけ | 4.1 の順で state を選ぶ。`mode: loop` では guard-bash の `ask` を `deny` と理由に変える(4.8)。`loop` フェーズでは、Epic のブランチの push、Epic 文書への書き込み、マージ待ちのストーリーのブランチの push、Epic のブランチへ出したストーリーの PR のマージ、Epic のブランチの取り込みを許す。ストーリーの worktree への書き込みはストーリーの state で判定し、進みがマージ待ちなら、記録済みのテストを除いてコンフリクトを解消する書き込みを許す。ストーリーのブランチの PR を進みの表から引く |
 | `skills/orchestrating-runs/references/outcome-sync.md` | トップレベルの run だけを同期する | Loop では、Epic の run の結末を、マージ済みのストーリーとそのサブにも記録する(4.9) |
-| `references/intent-common.md:15` | 外部から見える操作は明示承認の後 | Loop ではマップの承認で満たすと書き足す |
+| `references/intent-common.md` の冒頭 | 起票とラベルの付与は、triage の起票を除いて明示承認の後 | Loop ではマップの承認で満たすと書き足す |
 
 ## 8. 私の判断
 
@@ -392,7 +406,7 @@ Epic のセッションは、次のサイクルを、全ストーリーが終わ
 | J6 | Loop の run では hook の `ask` を `deny` と理由に変える | auto モードでも hook の `ask` は許可の確認に送られ、人のいないセッションが止まる。`deny` の理由は Claude に見えるので、質問の記録へ回せる |
 | J7 | ストーリーごとに Workflow を起動し、同時に動かす数を設定で抑える | 1 つの Workflow で全ストーリーを回すと、1 つのストーリーの質問が Workflow の終わりまで全体のセッションへ届かない |
 | J8 | ストーリーの intent に Epic の原文を写す | Epic 文書は Loop の途中で書き換わる。原文を写せば、起票した時点の原文とストーリーの intent の中で照合できる |
-| J9 | Loop の状態は Epic 文書の一覧(と github のラベル)で管理し、intent の frontmatter には書かない | マージ前のストーリーの intent はストーリーのブランチにしか無く、着手前のストーリーには intent が無い |
+| J9 | Loop の状態は Epic 文書の一覧(と Issue のラベル)で管理し、intent の frontmatter には書かない | マージ前のストーリーの intent はストーリーのブランチにしか無く、着手前のストーリーには intent が無い |
 | J10 | 全体のセッションは Epic 文書を書かず、指示を Epic のセッションへ伝える | Epic 文書を書くのを Epic のセッションだけにして、書き換えの衝突を避ける |
 | J11 | ストーリーの中止は、そのストーリーだけを止め、再開はユーザーの指示で `story-reset` する | 1 つのストーリーの中止で、独立した他のストーリーまで止めない |
 | J15 | 非対応にしたストーリーのブランチは残し、worktree だけを片付ける | ラベル 1 つで未マージの作業を消さない |
@@ -421,9 +435,9 @@ Epic のセッションは、次のサイクルを、全ストーリーが終わ
 
 | 層 | 対象 |
 | --- | --- |
-| 指示層 | `commands/loop.md`(新設。全体のセッション)、`commands/run.md`(`--loop`)、全体のセッションのスキルと Epic のセッションのスキル(新設。名前はビルダーが決める)、`skills/orchestrating-runs/`(論点の相談と、`references/outcome-sync.md`)、`skills/capturing-intent/`、`skills/facilitating-design-discussions/`・`skills/preparing-design-agendas/`(ストーリーマップで決めた論点と、途中で出た論点の扱い)、`skills/filing-followup-issues/`(Loop の triage) |
-| 同梱スクリプト | `workflows/story.js`(新設) |
-| 参照層 | `references/intent-format.md`(Epic 文書の書式・ストーリーの intent の原文の写し方。`docs/format-change-checklist.md` を追随させる)、`references/intent-common.md`(Loop の起票の承認)、1.1 の作業の契約(止まる場面の列挙) |
+| 指示層 | `commands/loop.md`(新設。全体のセッション)、`commands/run.md`(`--loop`)、全体のセッションのスキルと Epic のセッションのスキル(新設。名前はビルダーが決める)、`skills/orchestrating-runs/`(論点の相談と、`outcome-sync.md` と、`sub-contract.md` の止まる場面の列挙とコマンドの形)、`skills/initializing-harness/`(`epic` のラベル)、`skills/capturing-intent/`、`skills/facilitating-design-discussions/`・`skills/preparing-design-agendas/`(ストーリーマップで決めた論点と、途中で出た論点の扱い)、`skills/filing-followup-issues/`(Loop の triage) |
+| 同梱スクリプト | `workflows/story.js`(新設)、`workflows/implement-subs.js`・`workflows/review-fix-subs.js`(ストーリーの受け取り) |
+| 参照層 | `references/intent-format.md`(Epic 文書の書式・ストーリーの intent の原文の写し方。`docs/format-change-checklist.md` を追随させる)、`references/intent-common.md`(Loop の起票の承認)、`references/services/`(`epic` のラベルの作成、メインの作業ツリーの読み替え、GitHub の親 PR のマージ先) |
 | 実装層 | 7 章の表のとおり |
 | 共有ワークスペース | ワークスペースの設計書の 11 章のとおり |
 | プロジェクトの設定 | `.codiel/config.json` の `loop.maxParallelStories` と `workspace.viewer`(新しいキー) |
@@ -434,7 +448,7 @@ Epic のセッションは、次のサイクルを、全ストーリーが終わ
 
 ## 11. 確かめる事項
 
-実装計画の最初に、次を確かめる小さな試作(スパイク)を置く。1.2 の設計書の 8 章の項目も前提に含む。記号は 1.2 の項目と区別するため `2.0-S<番号>` とする。
+実装計画の最初に、次を確かめる小さな試作(スパイク)を置く。Workflow の性質のうち確かめ終えたものは、`docs/DESIGN.md` の 13 章の「実装の前に確かめたこと」にある。記号は 1.2 の項目と区別するため `2.0-S<番号>` とする。
 
 | 記号 | 確かめること | 結果が想定と違うときの扱い |
 | --- | --- | --- |
@@ -454,9 +468,9 @@ Epic のセッションは、次のサイクルを、全ストーリーが終わ
 - バックグラウンドセッションは利用上限に当たっても待たないので、上限に当たるとストーリーが人の判断待ちに溜まる(4.7)。
 - ストーリーを中止すると、再開は `story-reset` によるやり直しになる。
 - Loop では委譲の指定をサブごとに変えられず、役割ごとの指定がすべてのサブに当たる(4.4)。役割の定義が書き込みか Bash を持たないと、全サブが同時に `failed` になり、4.7 の判定が 1 回目は利用上限と取り違える。
-- ストーリーとサブを並列に進めるので、ストーリーとサブをまたいでテストが同時に走り、ポートや DB を取り合いうる(1.2 の 9 章と同じ。並列のストーリーの数だけ増える)。
+- ストーリーとサブを並列に進めるので、ストーリーとサブをまたいでテストが同時に走り、ポートや DB を取り合いうる(`README.md` の「Workflow モードの限界」と同じ。並列のストーリーの数だけ増える)。
 - 全体のセッションが開かれておらず、ビューアーの投稿も有効にしていない間は、質問に答える手段が無いので、該当するストーリーは待ち続ける。
-- 修正のループには上限が無い(1.1 の D11)。人のいない Epic のセッションで止める仕組みも足さない。そのため、critical・high の所見や NG のケースが出続けると、そのストーリーの Workflow は終わらず、修正の費用が増え続ける。
+- 修正のループには上限が無い(`docs/DESIGN.md` の 13 章の「レビューと修正」)。人のいない Epic のセッションで止める仕組みも足さない。そのため、critical・high の所見や NG のケースが出続けると、そのストーリーの Workflow は終わらず、修正の費用が増え続ける。
 
 ## 13. ビルダーに任せること
 
@@ -467,9 +481,15 @@ Epic のセッションは、次のサイクルを、全ストーリーが終わ
 
 ## 14. 実装計画で詰める事項
 
-2026-11-09 の再レビューで残った所見である。実装計画で現行のコードとスキルに当てて詰める。
+実装計画で現行のコードとスキルに当てて詰める。最初の項目は 2026-11-09 の再レビューで残った所見、ほかは 2026-12-23 に 1.5.1 のコードと照らして見つかった点である。
 
-- ストーリーの Workflow の戻り値の形。1.2 の 3.4 の戻り値(結果を返した役割を含む)に当たるものが 2.0 に無い。役割には「ストーリーの担当」を含め、ストーリーの担当が null(`failed`)のときもどの役割かが残る形にする。4.6 の「断ったか失敗した役割の指定を置き換える」は、これに依る。
+- ストーリーの Workflow の戻り値の形。`phase-workflow.md` の「戻り値の扱い」が受ける戻り値(結果を返した役割を含む)に当たるものが 2.0 に無い。役割には「ストーリーの担当」を含め、ストーリーの担当が null(`failed`)のときもどの役割かが残る形にする。4.6 の「断ったか失敗した役割の指定を置き換える」は、これに依る。
+- ストーリーの後工程(4.4)の進め方。現行の intent-sync と finalize はアドバイザーへ相談するが、Workflow の中のエージェントは Agent を起動できず、`report`・`findings` などで始まる名前の `.md` を Write で書けない(`docs/DESIGN.md` の 13 章)。`sub-contract.md` には、intent-sync・triage・finalize の読み替えも無い。また、現行の 2 つの手順は、受け入れ基準の変更と、原文と派生文の食い違いを、人より先にアドバイザーへ相談する。4.8 はどちらもユーザーの意図を変える判断(D2)として検知するので、Loop では相談せずに `#質問` に載せる。
+- ストーリーの adjust フェーズ(D7)。adjust は人と話す場で、`finalize` は、adjust が passed か、state の `adjustEnabled` が false であることを求める。`adjustEnabled` は、`init` が環境変数 `AMATSUKA_CODIEL_ENABLE_ADJUST_PHASE` から決める。
+- adjust の途中で止めた run の影響。その run が 1 つでもあると、プロジェクト全体で、`init`・別の run の `reopen`・push・PR の作成が断られ、動いている Epic もすべて止まる。state を読めない run があるときも同じである(`init` と `reopen` は `stoppedAdjustProblem`、push と PR の作成は guard-bash が呼ぶ `stoppedAdjustRuns`)。
+- 対応中のストーリーへのサブの追加(D5・4.5)。`sub-add` は、`workflow` フェーズが pending の間だけ使えるので、今のままでは対応中のストーリーに足せない。
+- サービスごとの差(D1・D17)。GitLab は通常の Issue を Issue の子にできず、Backlog は設定によって孫の課題を作れないので、Epic・ストーリー・サブの 3 階層をつなげないことがある。hook のラベルの検査は `gh` のコマンドだけに当たる。
+- 結末の同期で課題を閉じる範囲。`outcome-sync.md` は、run とそのサブの課題だけを閉じる。
 
 ## 出典
 
