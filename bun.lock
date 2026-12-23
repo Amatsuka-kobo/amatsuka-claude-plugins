@@ -56,7 +56,7 @@
     },
     "plugins/gh-utility": {
       "name": "gh-utility-scripts",
-      "version": "0.6.2-dev",
+      "version": "0.6.3-dev",
     },
     "plugins/guidepost": {
       "name": "guidepost-scripts",
