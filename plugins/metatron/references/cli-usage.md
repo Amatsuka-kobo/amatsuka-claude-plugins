@@ -15,7 +15,7 @@ metatron-run metatron.mjs <subcommand> [options]
 | `get domains` | 読 | `metatron:domains` を構造化したもの。読めないときは理由 |
 | `scan` | 読 | コードベース解析の事実 |
 | `diff-architecture` | 読 | `scan` と現行 ARCHITECTURE の乖離候補(`findings`)と、技術スタックとコマンドの定義が置かれうるファイルの一覧(`sources`)。見出しが書式のどの役割に当たるかと、無いセクションは判定しない |
-| `init-config` | 書 | `metatron.config.json` が無ければ `{ "version": 1 }` で作る。作ったか(`configCreated`)を返す |
+| `init-config [--document <名前>]` | 書 | `metatron.config.json` が無ければ作り、`--document` があれば管理する文書を設定する。作ったか(`configCreated`)、書いたか(`written`)、管理する文書(`document`)を返す |
 | `move-architecture --from <path>` | 書 | 承認後に移す候補の文書を正本の `ARCHITECTURE.md` へ移す。`paths.architecture` に挙げていた文書なら、そこから外したか(`configUpdated`)も返す |
 | `check` | 検査 | ARCHITECTURE の `metatron:checks` の定義を実行し、違反(`violations`)を返す。終了コードで結果を返す |
 
@@ -45,9 +45,12 @@ metatron-run metatron.mjs <subcommand> [options]
 
 ### init-config
 
-オプションを取らない。
+`--document` に管理する文書の名前(`ARCHITECTURE.md`・`CLAUDE.md`・`AGENTS.md`)を渡す。省いてもよい。
 
-- `metatron.config.json` が無いときだけ `{ "version": 1 }` で作る。既存の設定は上書きしない。
+- `metatron.config.json` が無いときは `{ "version": 1 }` で作り、`--document` の値があれば加える。
+- 設定があるときは、`--document` の値だけを書き、ほかのキーと字下げを保つ。`--document` を省くか、既に同じ値なら書き換えない。
+- 3つの名前のほかの値は `invalid_option` で拒否される。
+- 設定がJSONとして読めない、トップレベルがオブジェクトでない、`version` が未知、実体がリポジトリの外にあるときは `invalid_config` で拒否される。設定を直してからやり直す。
 - codiel はこのファイルの有無で metatron の利用を判定する。
 
 ### move-architecture

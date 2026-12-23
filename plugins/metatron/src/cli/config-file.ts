@@ -1,11 +1,18 @@
-// `init-config`: metatron.config.json が無ければ最小の設定を作る。
+// `init-config`: metatron.config.json が無ければ最小の設定を作り、--document があればその値を書く。
 // `move-architecture`: 移動を促す警告の候補(get config の migrationCandidates)を正本の
 // ARCHITECTURE.md へ移し、paths.architecture に挙げていればそこから外す。
 
 import fs from "node:fs"
 import path from "node:path"
 import { writeFileAtomic } from "../lib/atomic-write.js"
-import { loadConfig, readConfigText } from "../lib/config.js"
+import {
+  DOCUMENT_NAMES,
+  type DocumentName,
+  isDocumentName,
+  loadConfig,
+  readConfigText,
+  SUPPORTED_VERSION
+} from "../lib/config.js"
 import { pathInside, realFileInside } from "../lib/inside-root.js"
 import { stringFlag } from "./args.js"
 import { outsideDocumentMessage } from "./input.js"
@@ -23,32 +30,92 @@ export interface ConfigFileContext {
 }
 
 // codiel は metatron.config.json の有無で metatron の利用を判定する。既定のまま使う
-// プロジェクトにも目印を残すため、無ければ最小の設定を作る。既存の設定は上書きしない。
+// プロジェクトにも目印を残すため、無ければ最小の設定を作る。既存の設定は、--document を
+// 渡されたときだけ document を書き換える。
 export function runInitConfig(ctx: ConfigFileContext): void {
   const command = "init-config"
-  const config = loadConfig(ctx.cwd)
-  noteWarnings(config.warnings)
-  let configCreated: boolean
-  try {
-    configCreated = createConfigIfMissing(config.configPath)
-  } catch (error) {
-    emitWriteFailure(command, "write_failed", messageOf(error), {
-      written: false
-    })
+  const document = stringFlag(ctx.flags, "document")
+  if (document !== undefined && !isDocumentName(document)) {
+    emitWriteFailure(
+      command,
+      "invalid_option",
+      `--document には ${DOCUMENT_NAMES.join("・")} のどれかを渡してください(受領: ${JSON.stringify(document)})。`,
+      { written: false },
+      EXIT_USAGE
+    )
     return
   }
+  const { configPath, docRoot } = loadConfig(ctx.cwd)
+  let configCreated: boolean
+  let configUpdated = false
+  try {
+    configCreated = createConfigIfMissing(configPath, document)
+    if (!configCreated && document !== undefined)
+      configUpdated = writeDocument(configPath, docRoot, document)
+  } catch (error) {
+    emitWriteFailure(
+      command,
+      error instanceof InvalidConfigError ? "invalid_config" : "write_failed",
+      messageOf(error),
+      { written: false }
+    )
+    return
+  }
+  // 書いた後の設定で読み直す。書く前の警告と document を返さない。
+  const after = loadConfig(ctx.cwd)
+  noteWarnings(after.warnings)
   emitResult(command, {
     ok: true,
-    written: configCreated,
-    configPath: config.configPath,
+    written: configCreated || configUpdated,
+    configPath,
     configCreated,
-    warnings: config.warnings
+    document: after.document,
+    warnings: after.warnings
   })
+}
+
+class InvalidConfigError extends Error {}
+
+// 既存の設定の document だけを書き換える。書き換えたら true、既に同じ値なら false を返す。
+function writeDocument(
+  configPath: string,
+  docRoot: string,
+  document: DocumentName
+): boolean {
+  let raw: string
+  let parsed: unknown
+  try {
+    raw = readConfigText(configPath, docRoot)
+    parsed = JSON.parse(raw)
+  } catch {
+    throw new InvalidConfigError(
+      `${configPath} を JSON として読めないか、実体がそのフォルダの中の通常のファイルでないため、書き換えません。中身を直してからやり直してください。`
+    )
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
+    throw new InvalidConfigError(
+      `${configPath} のトップレベルがオブジェクトでないため、書き換えません。中身を直してからやり直してください。`
+    )
+  const source = parsed as Record<string, unknown>
+  if (source.version !== undefined && source.version !== SUPPORTED_VERSION)
+    throw new InvalidConfigError(
+      `${configPath} の version(${JSON.stringify(source.version)})が未知のため、書き換えません。metatron を更新するか、version を ${SUPPORTED_VERSION} に直してからやり直してください。`
+    )
+  if (source.document === document) return false
+  source.document = document
+  writeFileAtomic(
+    configPath,
+    `${JSON.stringify(source, null, indentOf(raw))}\n`
+  )
+  return true
 }
 
 // 作れたら true、既にあれば false を返す。作った後の書き込みに失敗したら、作ったファイルを消して投げる。
 // 同名の何か(切れた symlink など)があって読めないときは、作れないものとして投げる。
-export function createConfigIfMissing(configPath: string): boolean {
+export function createConfigIfMissing(
+  configPath: string,
+  document?: DocumentName
+): boolean {
   let fd: number
   try {
     fd = fs.openSync(configPath, "wx")
@@ -60,7 +127,8 @@ export function createConfigIfMissing(configPath: string): boolean {
     )
   }
   try {
-    fs.writeFileSync(fd, '{\n  "version": 1\n}\n')
+    const body = { version: SUPPORTED_VERSION, document }
+    fs.writeFileSync(fd, `${JSON.stringify(body, null, 2)}\n`)
   } catch (error) {
     try {
       fs.closeSync(fd)

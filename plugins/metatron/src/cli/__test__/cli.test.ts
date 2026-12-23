@@ -673,6 +673,99 @@ test("DC3: CLAUDE.md が同じリポジトリの AGENTS.md へのリンクでも
   })
 })
 
+const configPathOf = (root: string): string =>
+  path.join(root, "metatron.config.json")
+
+test("IC3: init-config --document は、設定が無ければ document を書いて作る", () => {
+  const root = mkTmp()
+  fs.mkdirSync(path.join(root, ".git"))
+  const r = runCli(["init-config", "--document", "CLAUDE.md"], root)
+  expect(r.status).toBe(0)
+  expect(r.json).toMatchObject({
+    configCreated: true,
+    written: true,
+    document: "CLAUDE.md"
+  })
+  expect(JSON.parse(fs.readFileSync(configPathOf(root), "utf8"))).toStrictEqual(
+    { version: 1, document: "CLAUDE.md" }
+  )
+})
+
+test("IC4: init-config --document は、ほかのキーと字下げを保って document だけを加える", () => {
+  const root = mkTmp()
+  const body =
+    '{\n\t"$schema": "x",\n\t"version": 1,\n\t"injection": {\n\t\t"excludeAgentTypes": [\n\t\t\t"Explore"\n\t\t]\n\t},\n\t"paths": {\n\t\t"architecture": "a/ARCHITECTURE.md"\n\t}'
+  writeFile(root, "metatron.config.json", `${body}\n}\n`)
+  const r = runCli(["init-config", "--document", "AGENTS.md"], root)
+  expect(r.status).toBe(0)
+  expect(r.json).toMatchObject({
+    configCreated: false,
+    written: true,
+    document: "AGENTS.md",
+    warnings: [
+      "document が AGENTS.md のため、paths.architecture を無視します。"
+    ]
+  })
+  expect(fs.readFileSync(configPathOf(root), "utf8")).toBe(
+    `${body},\n\t"document": "AGENTS.md"\n}\n`
+  )
+})
+
+test("IC5: init-config --document は、既に同じ値なら書き換えない", () => {
+  const root = mkTmp()
+  const body = '{"document":"CLAUDE.md",   "version":1}'
+  writeFile(root, "metatron.config.json", body)
+  const r = runCli(["init-config", "--document", "CLAUDE.md"], root)
+  expect(r.status).toBe(0)
+  expect(r.json).toMatchObject({ written: false, document: "CLAUDE.md" })
+  expect(fs.readFileSync(configPathOf(root), "utf8")).toBe(body)
+})
+
+test("IC6: init-config --document は、3 つの名前のほかを invalid_option で拒否する", () => {
+  for (const name of ["README.md", "claude.md"]) {
+    const root = mkTmp()
+    fs.mkdirSync(path.join(root, ".git"))
+    const r = runCli(["init-config", "--document", name], root)
+    expect(r.status, name).toBe(2)
+    expect(r.json, name).toMatchObject({ error: "invalid_option" })
+    expect(fs.existsSync(configPathOf(root)), name).toBe(false)
+  }
+})
+
+test("IC7: init-config --document は、読めない設定を invalid_config で拒否し、書き換えない", () => {
+  for (const body of ["{ bad", '{"version":99}', "[]"]) {
+    const root = mkTmp()
+    writeFile(root, "metatron.config.json", body)
+    const r = runCli(["init-config", "--document", "CLAUDE.md"], root)
+    expect(r.status, body).toBe(1)
+    expect(r.json, body).toMatchObject({
+      error: "invalid_config",
+      written: false
+    })
+    expect(fs.readFileSync(configPathOf(root), "utf8"), body).toBe(body)
+  }
+
+  const outside = path.join(mkTmp(), "cfg.json")
+  fs.writeFileSync(outside, '{"version":1}')
+  const root = mkTmp()
+  fs.mkdirSync(path.join(root, ".git"))
+  fs.symlinkSync(outside, configPathOf(root))
+  const r = runCli(["init-config", "--document", "CLAUDE.md"], root)
+  expect(r.status).toBe(1)
+  expect(r.json).toMatchObject({ error: "invalid_config" })
+  expect(fs.readFileSync(outside, "utf8")).toBe('{"version":1}')
+})
+
+test("IC8: --document を省けば、既存の設定を書き換えずに今の document を返す", () => {
+  const root = mkTmp()
+  const body = '{"version":1,"document":"AGENTS.md"}'
+  writeFile(root, "metatron.config.json", body)
+  const r = runCli(["init-config"], root)
+  expect(r.status).toBe(0)
+  expect(r.json).toMatchObject({ written: false, document: "AGENTS.md" })
+  expect(fs.readFileSync(configPathOf(root), "utf8")).toBe(body)
+})
+
 // ---------------------------------------------------------------------------
 // --architecture: フォルダの文書を対象にする
 // ---------------------------------------------------------------------------

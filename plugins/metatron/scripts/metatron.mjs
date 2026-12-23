@@ -2628,26 +2628,58 @@ function writeFileAtomic(target, data) {
 // src/cli/config-file.ts
 function runInitConfig(ctx) {
   const command = "init-config";
-  const config = loadConfig(ctx.cwd);
-  noteWarnings(config.warnings);
-  let configCreated;
-  try {
-    configCreated = createConfigIfMissing(config.configPath);
-  } catch (error) {
-    emitWriteFailure(command, "write_failed", messageOf(error), {
-      written: false
-    });
+  const document = stringFlag(ctx.flags, "document");
+  if (document !== undefined && !isDocumentName(document)) {
+    emitWriteFailure(command, "invalid_option", `--document には ${DOCUMENT_NAMES.join("・")} のどれかを渡してください(受領: ${JSON.stringify(document)})。`, { written: false }, EXIT_USAGE);
     return;
   }
+  const { configPath, docRoot } = loadConfig(ctx.cwd);
+  let configCreated;
+  let configUpdated = false;
+  try {
+    configCreated = createConfigIfMissing(configPath, document);
+    if (!configCreated && document !== undefined)
+      configUpdated = writeDocument(configPath, docRoot, document);
+  } catch (error) {
+    emitWriteFailure(command, error instanceof InvalidConfigError ? "invalid_config" : "write_failed", messageOf(error), { written: false });
+    return;
+  }
+  const after = loadConfig(ctx.cwd);
+  noteWarnings(after.warnings);
   emitResult(command, {
     ok: true,
-    written: configCreated,
-    configPath: config.configPath,
+    written: configCreated || configUpdated,
+    configPath,
     configCreated,
-    warnings: config.warnings
+    document: after.document,
+    warnings: after.warnings
   });
 }
-function createConfigIfMissing(configPath) {
+
+class InvalidConfigError extends Error {
+}
+function writeDocument(configPath, docRoot, document) {
+  let raw;
+  let parsed;
+  try {
+    raw = readConfigText(configPath, docRoot);
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new InvalidConfigError(`${configPath} を JSON として読めないか、実体がそのフォルダの中の通常のファイルでないため、書き換えません。中身を直してからやり直してください。`);
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
+    throw new InvalidConfigError(`${configPath} のトップレベルがオブジェクトでないため、書き換えません。中身を直してからやり直してください。`);
+  const source = parsed;
+  if (source.version !== undefined && source.version !== SUPPORTED_VERSION)
+    throw new InvalidConfigError(`${configPath} の version(${JSON.stringify(source.version)})が未知のため、書き換えません。metatron を更新するか、version を ${SUPPORTED_VERSION} に直してからやり直してください。`);
+  if (source.document === document)
+    return false;
+  source.document = document;
+  writeFileAtomic(configPath, `${JSON.stringify(source, null, indentOf(raw))}
+`);
+  return true;
+}
+function createConfigIfMissing(configPath, document) {
   let fd;
   try {
     fd = fs7.openSync(configPath, "wx");
@@ -2659,9 +2691,8 @@ function createConfigIfMissing(configPath) {
     throw new Error(`${configPath} に読めないもの(切れた symlink など)があるため、設定ファイルを作れません。`);
   }
   try {
-    fs7.writeFileSync(fd, `{
-  "version": 1
-}
+    const body = { version: SUPPORTED_VERSION, document };
+    fs7.writeFileSync(fd, `${JSON.stringify(body, null, 2)}
 `);
   } catch (error) {
     try {
@@ -2835,7 +2866,7 @@ var USAGE_LINES = [
   "  diff-architecture [--architecture <path>]",
   "",
   "書き込み(拒否・失敗は非 0):",
-  "  init-config",
+  "  init-config [--document <名前>]",
   "  move-architecture --from <path>",
   "",
   "検査(違反 1、定義や走査の問題 2、内部エラー 3):",
