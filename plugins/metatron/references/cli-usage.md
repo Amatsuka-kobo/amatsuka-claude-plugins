@@ -107,8 +107,8 @@ ARCHITECTURE の書き込みは 2 段階で行う。
 
 `stage-architecture` と `commit-architecture` は、`updating-architecture` か `capturing-architecture` のスキルの手順の中で実行する。スキルの外で更新が要るときは、Skill ツールで `updating-architecture` を起動してから実行する。
 
-1. `stage-architecture` を実行し、`stagingId` と diff を得る。
-2. diff を小見出しごとに示し、ユーザーの承認を得る。
+1. ユーザーの承認を得た文面を `stage-architecture` に渡し、`stagingId` と diff を得る。
+2. diff を承認された文面と照合する。
 3. `commit-architecture --staging-id <id>` を実行して書き込む。
 
 `commit-architecture` が受けるのは `stage-architecture` の staging である。
@@ -125,27 +125,37 @@ ARCHITECTURE の書き込みは 2 段階で行う。
 | `diff.sections` | 変更対象セクションごとの `heading` / `mode` / `before` / `after` / `subsections`。`before` / `after` は省略が起きたときも完全な本文が入る |
 | `diff.sections[].subsections` | `###` の小見出しごとの `heading` / `before` / `after` / `changed` / `unified` / `truncated`。`heading` が `null` の要素は最初の小見出しより前の本文である。小見出しの分け方・名前・並び(冒頭の散文の有無を含む)が変わるセクション、小見出しの無いセクション、どの要素にも出ない空行の差は、セクション全体を `heading` が `null` の要素 1 つで返す |
 
-### 小見出しごとの提示と承認
+### 承認した文面との照合
 
-diff は小見出しを単位に示し、単位ごとに承認を得る。単位は `diff.sections[].subsections` のうち `changed` が `true` の要素である。
+ユーザーの承認は、`stage-architecture` の前に草案の小見出しごとに得る。`stage-architecture` に渡すのは、承認された文面だけとする。
 
-- 単位ごとに、何が変わるかの 1 行の要約、diff、承認の順で 1 メッセージに示す。尋ね方は `asking-the-user.md` に従う。
+- `body` は、小見出しごとの本文を `### <見出し>` の行に続けてつなげて作る。小見出しの間は空行 1 つで区切る。変えない小見出しと最初の小見出しより前の本文も、現行のまま入れる。
+- 否認された単位には現行の本文を使う。新しく足す単位が否認されたときは、その単位を入れない。
+- 単位がすべて否認されたセクションは、`sections` から外す。
+- `remove: true` は、削除を承認されたセクションにだけ使う。
+- 承認した単位が 1 つも無いときは、stage せずに書き込みをやめる。
+
+`stage-architecture` が返したら、`diff.sections` のセクションごとに次の 3 点を確かめる。本文の先頭と末尾の空行の違いは無視する。
+
+- 承認された単位を持つセクションである。
+- `before` が、承認を求めたときの現行の本文と一致する。新しく足すセクションでは `null` である。
+- `after` が、承認された文面と現行のまま残す部分をつないだ本文と一致する。削除を承認されたセクションでは `null` である。
+
+続けて、承認された単位と削除がすべて、`changed` が `true` の要素か、それを含むセクション全体の要素に現れていることを確かめる。現れていないものがあれば、`sections` を組み直して stage し直し、もう一度照合する。
+
+承認された単位がすべて現れ、すべてのセクションが 3 点を満たせば、承認を取り直さずに `commit-architecture` を実行する。どれかを満たさないセクションは一致しないものとして扱い、そのセクションだけを次のとおり示して承認を得る。
+
+- 示すのは `diff.sections[].subsections` のうち `changed` が `true` の要素である。要素ごとに、何が変わるかの 1 行の要約、diff、承認の順で 1 メッセージに示す。尋ね方は `asking-the-user.md` に従う。
 - diff は要素の `unified` を、バッククォート 4 つの ````diff のコードブロックに全文書き写す。文書のコードブロックの閉じ行で、3 つのフェンスが途中で閉じる。
 - 要素の `truncated` が `true` のときは、`unified` の代わりに `before` / `after` を、それぞれバッククォート 4 つのコードブロックに全文書き写す。
 - `heading` が `null` の要素は、セクション名に「(冒頭)」を付けて示す。セクションの唯一の要素なら、セクション名だけで示す。
-- 1 つの単位の承認を得てから、次の単位を示す。
-- 否認された単位があれば、次のとおり `sections` を組み替えて stage し直す。
-  - `body` は `subsections` の並びに従い、`heading` のある要素は `### <heading>` の行に続けて本文を、`heading` が `null` の要素は本文だけをつなげて作る。
-  - 本文は、否認された単位には `before`、それ以外の要素には `after` を使う。
-  - 単位がすべて否認されたセクションは、`sections` から外す。
-  - 否認された単位を持たないセクションは、元の指定(`remove: true` を含む)のまま `sections` に残す。
-- stage し直した diff で、`changed` の要素が承認した単位と `heading`・`before`・`after` の全文で一致することを確かめる。`unified` は比べない。
-- 一致すれば承認を取り直さずに書き込む。一致しない要素は、新しい単位として示して承認を得る。
-- 承認した単位が stage し直した diff に無いときは、その単位が書き込まれないことをユーザーに伝える。
-- 書き込むのは最後に stage した `stagingId` だけで、それより前の `stagingId` は使わない。
-- 承認した単位が 1 つも無いときは、stage し直さずに書き込みをやめる。
 - 省略されたまま承認を求めない。`diff.unified` と `diff.truncated` は提示に使わない。
-- 対象セクションの外の書式の変更(新規作成時のタイトル行・セクションの間の空行・文書末尾の空行)は、単位に出ない。
+- 否認されたら、その要素を `before` に戻して stage し直し、もう一度照合する。
+- 書き込むのは最後に stage した `stagingId` だけで、それより前の `stagingId` は使わない。
+
+`warnings` に行数以外の警告があるときは、照合が一致しても、書き込む前に警告を示してこのまま書き込んでよいかを尋ねる。
+
+対象セクションの外の書式の変更(新規作成時のタイトル行・セクションの間の空行・文書末尾の空行)は、`diff.sections` に出ない。
 
 ### 保証されるもの
 
@@ -161,7 +171,7 @@ diff は小見出しを単位に示し、単位ごとに承認を得る。単位
 
 保証されないのは次の 3 点である。
 
-1. **人間が実際に diff を見て承認したか。** CLI は承認の有無を判定できない。`stage-architecture` が exit 0 で返ったことを承認と読み替えない。ユーザーの承認を得るまで `commit-architecture` を実行しない。
+1. **人間が実際に diff を見て承認したか。** CLI は承認の有無を判定できない。`stage-architecture` が exit 0 で返ったことを承認と読み替えない。承認された文面との一致を確かめるまで `commit-architecture` を実行しない。
 2. **`recordHash` まで整合的に打ち直した改変。** 同じユーザー権限で動くプロセスは正しい `recordHash` を計算できるため、検知できない。`recordHash` の照合が捕まえるのは、偶発的な破損と CLI を経由しない書き換えまでである。staging の内容を変えるときは、保存されたレコードを直接編集せず `stage-architecture` からやり直す。
 3. **commit が失敗した staging を再実行できること。** 消費の印を付けた後に書き込みが失敗すると、その staging は消費済みのまま残る。`write_failed` で失敗した `stagingId` を再実行しない。`stage-architecture` からやり直す。
 
