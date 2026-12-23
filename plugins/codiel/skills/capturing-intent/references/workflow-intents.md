@@ -36,7 +36,7 @@ Workflow モードでは、親 intent を複数のサブ intent に分け、親 
 - `SKILL.md` の手順4の承認ゲートの代わりに、下の「承認ゲート」を使う。Issue の起票の問いは出さない。課題を起票するサービスでは、`issue` を持たない親とサブを必ず起票する。課題を起票しないサービスでは起票しない。課題の操作は、`../../../references/services/ticket-<ticket>.md` の見出しの名前で呼ぶ。
 - サブ intent の書式は `../../../references/intent-format.md` に従う。frontmatter の `parent` に `<親>`、`run` に `<親>`、`scale` にサブの規模、`depends` に依存先のサブの slug を書く。親 intent の `run` にも `<親>` を書く。既にある intent 文書の `run` が空のときも書く。
 - サブの登録(`sub-add`)は行わない。`workflow` フェーズの始め方が行う。
-- ドラフトを作る前に、`SKILL.md` の手順4と同じに、派生文の言語を1回確かめる。
+- 新しく作る親 intent の frontmatter の `language` は、`SKILL.md` の手順4と同じに書く。サブ intent には親と同じ値を書き、親に無ければ書かない。
 
 ## 聞き取りから始める
 
@@ -60,8 +60,7 @@ Workflow モードでは、親 intent を複数のサブ intent に分け、親 
 
 既にある intent 文書だけで進め、このセッションで作ったドラフトが無く、親と全サブの intent の `status` がすべて `approved` で、起票する intent が無いときは、このゲートを省き、「続行」として扱う。省いたときも、「続行の後」の項目1のつなぎの確認は行う。起票する intent は、課題を起票するサービスで `issue` を持たない intent である。
 
-1. ゲートの前に次を済ませる。Issue の本文の言語の確認と本文の組み立ては、起票する intent があるときだけ行う。
-   - Issue の本文の言語を1回確かめる。
+1. ゲートの前に次を済ませる。Issue の本文の組み立ては、起票する intent があるときだけ行う。
    - 起票する親とサブの Issue の本文を、`../../../references/intent-format.md` の「intent-issue の本文」の形で組み立て、`<!-- codiel:generated -->` を含める。サブの原文のセクションは、サブ intent のとおりに写す。サブの本文の末尾の依存の行は、依存先の slug で書いておく。
    - 「ラベルを確かめる」で、`codiel`・`story`・`subtask` のそれぞれがあるかを確かめる。
 2. `../../../references/intent-common.md` の「承認前のドラフト」に従い、親 intent と全サブ intent のドラフトと、起票する Issue の本文をファイルに書く。メッセージの本文には、intent ごとの要点とパス、Issue ごとの要点とパスを示す。既にある intent 文書は、書き換えず、パスと `status` の一覧で示す。

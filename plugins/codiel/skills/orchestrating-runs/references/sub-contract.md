@@ -103,6 +103,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 | --- | --- |
 | `testsDir`・`runsDir` | `cd "<wt>" && codiel-run codiel-state.mjs config` の出力。`--sub` は付けない |
 | ARCHITECTURE のパスとドメインマップ | `codiel-run codiel-state.mjs doc-paths --dir '<main>'` の出力の `architecture` と `domains`。ARCHITECTURE を読むときは、返ったパスの `<main>` を `<wt>` に置き換える |
+| 出力の言語 | サブ intent の文書の frontmatter の `language`。無ければ `<plugin-root>/references/output-language.md` の「決め方」に従う。書くものと読むものの言語は、同じファイルに従う |
 | 実行モード | `<state>` の `domainMode`。無ければ、上の `domains` が null でないとき `mapped`、null のとき `unscoped` |
 | 課題とコードを置くサービス・画像の載せ方 | 依頼文の `ticket`・`vcs` と、`<state>` の `imageUpload`。手順ファイルがサービスの操作を呼ぶ見出しの名前は、下の「サービスの手順ファイル」のファイルを読んで解く |
 | `ticketProject`・`hosts` | `<state>` の `ticketProject`・`ticketHost` と、1行目の `config` の出力の `hosts` |
@@ -247,7 +248,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 依頼文の「観点ファイル」の観点で、サブの差分をレビューする。手順ファイルは読まない。
 
-- `<plugin-root>/skills/reviewing-diffs/SKILL.md` と、依頼文の観点ファイルを読む。そのスキルが作業の契約の「## 前提」に求める値は、「前提の値」の `testsDir`・diff の範囲・ARCHITECTURE のパスである。
+- `<plugin-root>/skills/reviewing-diffs/SKILL.md` と、依頼文の観点ファイルを読む。そのスキルが作業の契約の「## 前提」に求める値は、「前提の値」の `testsDir`・diff の範囲・ARCHITECTURE のパス・出力の言語である。
 - 差分は `cd "<wt>" && git diff <親ブランチ>...<ブランチ> -- . ':(exclude,glob)<testsDir>/**/reports/**'` で読む。
 - `<wt>` を読むだけにする。ファイルを書かず、git とサービスで状態を変えない。`codiel-state` は `config` だけを呼ぶ。
 - テストと型検査の結果は、`<報告>/review-checks-<ラウンド>.md` と、最新の `<報告>/test-run-<回>.md` から読む。
@@ -284,7 +285,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 サブの implement の差分を、保守性の観点でレビューする。手順ファイルは読まない。
 
-- `<plugin-root>/skills/reviewing-diffs/SKILL.md` と、同じスキルの `references/maintainability.md` を読む。そのスキルが作業の契約の「## 前提」に求める値は、「前提の値」の `testsDir`・ARCHITECTURE のパスと、次の項の差分の範囲である。
+- `<plugin-root>/skills/reviewing-diffs/SKILL.md` と、同じスキルの `references/maintainability.md` を読む。そのスキルが作業の契約の「## 前提」に求める値は、「前提の値」の `testsDir`・ARCHITECTURE のパス・出力の言語と、次の項の差分の範囲である。
 - 差分は `cd "<wt>" && git diff <state の phases.implement.startHead>...<ブランチ> -- . ':(exclude,glob)<testsDir>/**/reports/**'` で読む。
 - `<wt>` を読むだけにする。ファイルを書かず、git とサービスで状態を変えない。`codiel-state` は `get`・`config`・`doc-paths` だけを呼ぶ。
 - 指摘は1件ずつ `findings` に入れる。`title` には `[<severity>] <一行要約>` を、`body` にはスキルの所見の項目(観点・対象・抜粋・内容・根拠・提案)をそのまま入れる。

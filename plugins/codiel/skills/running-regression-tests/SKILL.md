@@ -12,7 +12,7 @@ test-loop フェーズ(run 経由)と `/codiel:test`(単独実行モード)で�
 - 共通の対象は `<testsDir>/**/spec.md` の `tests` に記録された全テストと、プロジェクトの test コマンド(コンテキストの宣言、無ければ `package.json` の `scripts` から取り、どちらも無ければ対象外)であり、影響の有無で絞らない。`tests` を持たない仕様のディレクトリは「テストコードなし」と扱い、テストは書かない。
 - 記録されたテストが0件のときは、test コマンドの結果だけで判定する。test コマンドも無いか対象外のとき、単独実行モードは判定を出さず報告して終え、run 経由は `green` としてレポートに対象が無いことを書く。
 - run 経由(test-loop): レポートを `.codiel/runs/<slug>/reports/test-run-<n>.md` に書く。NG が残ったら仕様のディレクトリごとにまとめて報告し、修正の開始・`record-attempt`・state 更新は `orchestrating-runs` に委ねる。
-- 単独実行モード(`/codiel:test`): run の有無によらず state を変えず、報告だけを行う。
+- 単独実行モード(`/codiel:test`): run の有無によらず state を変えず、報告だけを行う。会話はユーザーが使っている言語で書き、コマンドの引数の文もユーザーの言葉とみなす。ユーザーの言葉がまだ無ければ、最初の発話の前に `../../references/output-language.md` の「決め方」に従って言語を決める。レポートも同じファイルに従って同じ言語で書く。
   - 起動時に1回だけ、コマンドを受けたセッションが `<plugin-root>/skills/orchestrating-runs/references/outcome-sync.md` を読んで実行し、run の中で読むオーケストレーターと `e2e/` の作業者は実行しない。
   - 引数(`testsDir` からの相対パス)があればその配下の仕様のディレクトリのテストだけに絞り、プロジェクトの test コマンドは実行しない。
   - active な run があるときに委譲した待ちは、`adhoc-` で始まる id で記録する(`orchestrating-runs` §3)。
@@ -33,7 +33,7 @@ test-loop フェーズ(run 経由)と `/codiel:test`(単独実行モード)で�
 
 ## レポート書式(`test-run-<n>.md` / `test-run-<日時>.md`)
 
-見出しは変えない。以下は形の例であり、`<>` の値は実際の出力と内容に置き換える。
+見出しは変えない。`ja` 以外の出力の言語では、`../../references/output-language.md` に従って文言だけを訳す。以下は形の例であり、`<>` の値は実際の出力と内容に置き換える。
 
 ```markdown
 ## サマリ

@@ -22,7 +22,7 @@ E2E の仕様のディレクトリのテスト実行レポート(run の中と `
 
 ## md の形
 
-`summary.md` と `failure.md` は同じ見出しと項目で書き、`summary.md` には `## 失敗したケース` を置かない。以下は形の例であり、値は実際の内容に置き換える。
+`summary.md` と `failure.md` は同じ見出しと項目で書き、`summary.md` には `## 失敗したケース` を置かない。`ja` 以外の出力の言語では、`output-language.md` に従ってケースの結果も含めて文言だけを訳す。以下は形の例であり、値は実際の内容に置き換える。
 
 ```markdown
 # E2E の実行: e2e/frontend/login
