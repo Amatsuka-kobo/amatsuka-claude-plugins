@@ -824,7 +824,7 @@ function migrationLines(config, hasArchitecture) {
   const lines = [];
   const rulesDir = legacyRulesDir(config);
   if (LEGACY_RULES_FILES.some((name) => fs4.existsSync(path3.join(config.docRoot, rulesDir, name)))) {
-    lines.push(`廃止した rules(${rulesDir}/)が残っている。/metatron:update で ARCHITECTURE と CLAUDE.md へ移行する。`);
+    lines.push(`廃止した rules(${rulesDir}/)が残っている。/metatron:update で ${config.document === ARCHITECTURE_PATH ? "ARCHITECTURE と CLAUDE.md" : config.document} へ移行する。`);
   }
   if (!hasArchitecture)
     return { lines, screen: lines };
@@ -854,9 +854,12 @@ function buildSessionStart(config, env) {
   const cli = metatronCliPath(env);
   const arch = readArchitecture(config);
   const hasArchitecture = arch.doc !== null;
+  const injectsBody = config.document === ARCHITECTURE_PATH;
   const lines = ["# metatron: 案内", ""];
   if (!hasArchitecture) {
-    lines.push(arch.unreadable ? `正本の ${config.architectureRelative} を読めない。権限などを確かめる。**\`/metatron:init\` で作り直さない。**` : config.migrationCandidates.length > 0 ? `正本の ${config.architectureRelative} がまだ無い。**新しく作らず、${config.migrationCandidates.join("・")} を \`/metatron:update\` で移す。**` : "このプロジェクトにはまだ ARCHITECTURE が無い。**`/metatron:init` で作成する。**", ...cliLines(cli));
+    lines.push(arch.unreadable ? `正本の ${config.architectureRelative} を読めない。権限などを確かめる。**\`/metatron:init\` で作り直さない。**` : config.migrationCandidates.length > 0 ? `正本の ${config.architectureRelative} がまだ無い。**新しく作らず、${config.migrationCandidates.join("・")} を \`/metatron:update\` で移す。**` : `このプロジェクトにはまだ ${injectsBody ? "ARCHITECTURE" : config.document} が無い。**\`/metatron:init\` で作成する。**`, ...cliLines(cli));
+  } else if (!injectsBody) {
+    lines.push(`metatron が管理する文書は ${config.document} である。この文書は、自由に直接編集してよい。`, "構成や決まりを実装と突き合わせて直すよう利用者が頼んだときは、Skill ツールで metatron:updating-architecture を起動する。", ...cliLines(cli));
   } else {
     lines.push(`${config.architectureRelative} は metatron の管理下にあり、本文(上限を超えるときは短くしたもの)をこの案内の後に載せる。`, ...cliLines(cli), ...updateLines(config.folderArchitecturePaths.length > 0), "サブエージェントには SubagentStart hook が同じ本文を注入する。委譲の依頼文には、文書の原文も要約も書き写さない。");
   }
@@ -869,7 +872,7 @@ function buildSessionStart(config, env) {
   const guide = lines.join(`
 `);
   return {
-    content: arch.doc === null ? capToBudget(`${guide}
+    content: arch.doc === null || !injectsBody ? capToBudget(`${guide}
 `) : fitToBudget(guide, config.architectureRelative, config.architecturePath, arch.doc),
     ...migration.screen.length === 0 ? {} : { systemMessage: `metatron: ${migration.screen.join(" ")}` }
   };
@@ -912,6 +915,8 @@ function claimSession(env, sessionId) {
   }
 }
 function buildSubagentStart(config, input, env) {
+  if (config.document !== ARCHITECTURE_PATH)
+    return null;
   const agentType = input.agent_type;
   if (typeof agentType === "string" && config.excludeAgentTypes.includes(agentType))
     return null;
