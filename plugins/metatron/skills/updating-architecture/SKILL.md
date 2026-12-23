@@ -1,6 +1,6 @@
 ---
 name: updating-architecture
-description: 既にある技術的前提の文書の更新に必ず使用する。対象は ARCHITECTURE と、metatron で管理する CLAUDE.md・AGENTS.md の構成や決まりである。「アーキ文書が古い」「実装に合わせて直して」「禁止事項がズレてる」「死んだ glob を直して」「写しを削って短くしたい」「CLAUDE.md に切り替えて」のような依頼と、旧 rules の移行が該当する。ARCHITECTURE は、自ら更新するときにも必ず使用する。CLAUDE.md・AGENTS.md の普段の編集や追記には使わない。初版の作成と、最小構成を育てる依頼は別のスキルが担当する。
+description: 既にある技術的前提の文書の更新に必ず使用する。対象は ARCHITECTURE と、metatron で管理する CLAUDE.md・AGENTS.md の構成や決まりである。「アーキ文書が古い」「実装に合わせて直して」「更新しといて」「禁止事項がズレてる」「死んだ glob を直して」「写しを削って短くしたい」「CLAUDE.md に切り替えて」のような依頼と、旧 rules の移行が該当する。ARCHITECTURE は、自ら更新するときにも必ず使用する。CLAUDE.md・AGENTS.md の普段の編集には使わない。初版の作成と最小構成の拡充は別のスキルが担当する。
 ---
 
 # 管理する文書の更新
