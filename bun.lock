@@ -85,7 +85,7 @@
     },
     "plugins/pitcrew": {
       "name": "pitcrew-scripts",
-      "version": "0.11.1-dev",
+      "version": "0.11.2-dev",
     },
     "plugins/prefetch": {
       "name": "prefetch-scripts",
