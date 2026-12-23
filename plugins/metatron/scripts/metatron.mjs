@@ -4341,7 +4341,7 @@ function diffPayload(diff, sections) {
 function withTruncationNote(diff, reminder) {
   if (!diff.truncated)
     return reminder;
-  return `${reminder} なお unified diff は省略されている(diff.truncated)。diff.sections[].subsections から小見出しごとに提示すること。省略されたまま承認を求めない。`;
+  return `${reminder} なお unified diff は省略されている(diff.truncated)。照合と提示には diff.sections を使うこと。省略されたまま承認を求めない。`;
 }
 function runStageArchitecture(ctx) {
   const command = "stage-architecture";
@@ -4434,7 +4434,7 @@ function runStageArchitecture(ctx) {
     expiresAt: new Date(staged.expiresAt).toISOString(),
     warnings,
     next: commandLine(`commit-architecture --staging-id ${staged.stagingId}`),
-    reminder: withTruncationNote(diff, "diff.sections[].subsections の changed な要素を小見出しごとに全文提示し、単位ごとにユーザーの承認を得るまで commit-architecture を実行しないこと。CLI は承認の有無を判定できない。")
+    reminder: withTruncationNote(diff, "diff.sections の before / after を、ユーザーが承認した文面と照合すること。一致すれば承認を取り直さずに commit-architecture を実行する。承認を得ていないか一致しないセクションは、subsections の changed な要素を全文提示し、承認を得るまで commit-architecture を実行しないこと。CLI は承認の有無を判定できない。")
   });
 }
 
