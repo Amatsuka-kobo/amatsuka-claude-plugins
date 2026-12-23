@@ -96,7 +96,7 @@ init が作るのは、`get config` の `docRoot` の `ARCHITECTURE.md` だけ�
 - `## 禁止事項`・`## 変更時の追随`・`## テスト方針` を `scan` の事実から起草しない。`../../docs/ARCHITECTURE.example.md` の該当セクションの記入例を型にして既定のドラフトを作り、指摘を受けて直す。
 - docRoot に旧 rules の `.claude/rules/metatron/` が残っているときは、その `protected-paths.md` の触らないパスを `## 禁止事項`、変更に慎重を要するパスを `## 変更時の追随`、`testing-policy.md` の本文を `## テスト方針` の材料にする。
 - 旧ファイルの移行と削除はこのスキルで行わず、手順 6 で `/metatron:update` を案内する。
-- `document-boundary.md` で CLAUDE.md に当たる内容は起草しない。材料の中に見つけたときは、CLAUDE.md へ移す案として手順 6 で示す。CLAUDE.md は、手順 6 で頼まれて承認を得たとき以外は書き換えない。
+- `document-boundary.md` で CLAUDE.md に当たる内容は起草しない。材料の中に見つけたときは、CLAUDE.md へ移す案として手順 6 で示す。既に ARCHITECTURE に書かれている記述は、この案に入れない。CLAUDE.md は、手順 6 で頼まれて承認を得たとき以外は書き換えない。
 - `## システム概要` に Mermaid 図を置くかどうかを含めてウォークスルーで問う。置く場合は解析結果から起草し、粒度も問う。
 - ARCHITECTURE の各セクションの起草は `../../references/architecture-format.md` の該当節の要件と、同じ文書の「小見出し」の規定を満たす形で行う。
 - 草案の項目が入れ子を含めて 7 を超えるときだけ記入例の分け方に倣い、小見出しはプロジェクトの対象で名付ける。

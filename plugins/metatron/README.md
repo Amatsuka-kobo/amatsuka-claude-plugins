@@ -152,7 +152,7 @@ CLI の出力は常に JSON です。読み取り系は「読めなかった」�
 
 | hook | 役割 |
 | --- | --- |
-| **SessionStart**(`scripts/inject-context.mjs`) | 案内の後に ARCHITECTURE の本文を注入します。案内には CLI の起動コマンドと、委譲の依頼文への注意が載ります。ARCHITECTURE の更新は、`updating-architecture` スキルの起動へ誘導します。旧 rules が残っているときと、`CLAUDE.md` に `@ARCHITECTURE.md` が残っていて本文が二重に読み込まれるときは、`/metatron:update` での対応を促します。今後の振る舞いを残す前に `placing-instructions` スキルを起動するよう 1 行で案内します |
+| **SessionStart**(`scripts/inject-context.mjs`) | 案内の後に ARCHITECTURE の本文を注入します。案内には CLI の起動コマンドと、委譲の依頼文への注意が載ります。ARCHITECTURE の更新は、`updating-architecture` スキルの起動へ誘導します。旧 rules が残っているときは、`/metatron:update` での対応を促します。今後の振る舞いを残す前に `placing-instructions` スキルを起動するよう 1 行で案内します |
 | **SubagentStart**(`scripts/inject-context.mjs`) | サブエージェントに ARCHITECTURE の本文を注入します。`metatron.config.json` の `injection.excludeAgentTypes` に挙げた `agent_type` のサブエージェントには注入しません。サブエージェントの再開やチームメイトのメッセージでも発火しますが、同じサブエージェントには 1 回だけ注入します |
 | **PreToolUse**(`scripts/inject-folder-context.mjs`) | `paths.architecture` に挙げたフォルダの中のファイルを Read・Write・Edit・NotebookEdit・Bash で扱うとき、そのフォルダの文書の本文を注入します(下の「フォルダごとの文書」) |
 | **PostCompact**・**SessionStart** の clear と compact(`scripts/inject-folder-context.mjs`) | 会話を圧縮した後にフォルダの文書をもう一度注入できるよう、その会話で注入した記録を消します |
@@ -183,7 +183,7 @@ ARCHITECTURE の正本は、設定によらず常にルートの `ARCHITECTURE.m
 - `docs/ARCHITECTURE.md` があり、`paths.architecture` に挙げていない。`docs/` のフォルダの文書として残すなら、`paths.architecture` に挙げます。
 - ルートに `ARCHITECTURE.md` が無く、`paths.architecture` に挙げた文書がある(0.6.3 までに独自のパスを正本にしていた構成)。
 
-`/metatron:update` は、ルートに正本が無いときは承認を得てから候補の文書を `ARCHITECTURE.md` へ移し、`paths.architecture` に挙げていたならそこから外します。ルートに正本があるのに残った文書は、フォルダの文書として `paths.architecture` に挙げるか、正本にまとめてから消すかを選ばせます。`CLAUDE.md` に残った `@ARCHITECTURE.md` の行(二重に読み込まれる)と、移した後に指す先が無くなった @行も消します。フォルダの文書を指す @行は、消すと読み込まれなくなるので残します。
+`/metatron:update` は、ルートに正本が無いときは承認を得てから候補の文書を `ARCHITECTURE.md` へ移し、`paths.architecture` に挙げていたならそこから外します。ルートに正本があるのに残った文書は、フォルダの文書として `paths.architecture` に挙げるか、正本にまとめてから消すかを選ばせます。
 
 ### フォルダごとの文書
 
