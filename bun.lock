@@ -34,7 +34,7 @@
     },
     "plugins/chat-history": {
       "name": "chat-history-scripts",
-      "version": "0.8.6",
+      "version": "0.8.7-dev",
     },
     "plugins/codiel": {
       "name": "codiel-scripts",

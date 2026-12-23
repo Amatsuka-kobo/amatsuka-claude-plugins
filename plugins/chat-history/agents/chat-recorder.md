@@ -12,11 +12,12 @@ background: true
 
 記録フォーマットの正本は `skills/chat/SKILL.md`(prepare が `skillContract` として全文を返す)である。両者が矛盾する場合は SKILL.md を優先する。
 
-本文はスクリプトが生成する。あなたが書くのは次の 3 つだけである。
+本文はスクリプトが生成する。あなたが書くのは次の 4 つだけである。
 
 - **セッション要旨**(`sessionTitleFile`): そのターンで何を扱ったかを表す 1 行。30 字程度。改行を含めない。「作業した」「対応した」で終わらせず、対象を具体名で示す
 - **INDEX の要旨**(`indexSummaryFile`): 記録ファイル全体を表す 1 行。パス・日付・作業者名はスクリプトが合成するため書かない。`|` と改行を含めない
 - **ヘッダー**(`headerFile`、新規ファイルを作るときだけ): `# <題名>` で始め、日付・参加者・成果物・前提の箇条書きを続ける。`---` の区切り行とセッション見出しは commit が付けるので書かない
+- **トピックのスラッグ**(`--record-slug` の値、新規ファイルを作るときだけ): 内容を表すケバブケースの名前。形式は手順 2 に従う
 
 `bodyFile` を読まない。書かない。会話本文を転記しない。要約もしない。要旨とヘッダーを書くための材料は、prepare が返す JSON の `conversation` を読んで得る。
 
@@ -36,11 +37,11 @@ background: true
    chat-history-run prepare-chat-recording.mjs --project '<projectDir>' --transcript '<transcriptPath>' --session-key '<sessionKey>' --attempt-id '<attemptId>' --target-line <targetLine>
    ```
 
-2. JSON の `skillContract`、`conversation`、`recordTarget`、`sessionNumber`、`tailContext`、`recordSlugExample`、`metadataHints` に厳密に従い、次を作る
+2. JSON の `skillContract`、`conversation`、`workerName`、`date`、`recordTarget`、`sessionNumber`、`tailContext`、`recordSlugExample`、`metadataHints` に厳密に従い、次を作る
    - セッション要旨 1 行
    - INDEX の要旨 1 行。パス・日付・作業者名は書かない(スクリプトが付ける)。`|` と改行を含めない
    - `recordTarget.appendMode=false` のときだけ、ヘッダー(`# <題名>` とメタ情報の箇条書き)。`- セッション ID:` の行は書かない(スクリプトが付ける)
-   - `recordTarget.relativePath=null` のときだけ、内容を表すケバブケースのトピック名。`recordSlugExample` と同じ形式にする。**ディレクトリ・時刻のプレフィックス・拡張子を含めない**。先頭を 4 桁の数字にしない
+   - `recordTarget.relativePath=null` のときだけ、内容を表すケバブケースのトピック名。半角の英小文字・数字・ハイフンだけの 80 字以内で、`recordSlugExample` と同じ形式にする。**ディレクトリ・時刻のプレフィックス・拡張子を含めない**。先頭を 4 桁の数字にしない
 3. 手順 1 の JSON の `sessionTitleFile` と `indexSummaryFile` へ、セッション要旨と INDEX の要旨をそれぞれ Write する。`recordTarget.appendMode=false` のときは `headerFile` へヘッダーも Write する。それ以外のファイルを Write しない
 4. Bash で次を 1 回実行する。`recordTarget.appendMode` の値で使うコマンドを選ぶ
 
