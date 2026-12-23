@@ -48,22 +48,22 @@ runが書いてコミットか投稿をする文書を、見出し・項目名�
 | 手元の記録の目印 | 今の文字列のまま残す | 設計者の提案どおり |
 | 言語の保存先 | intentのfrontmatterの任意キー `language` | 設計者 |
 | 書式のバージョン | `v2` のまま | 設計者 |
-| 言語の確認の回数 | intentの派生文とIssue本文で分けず、1回にまとめる | 設計者 |
+| 言語の決め方 | 利用者に聞かず、利用者が会話で使っている言語にする。今あるintentの派生文とIssue本文の言語の確認は、どちらもなくす | 利用者 |
 
 ## 言語をintentに記録する
 
 `references/intent-format.md` のfrontmatterの表に、任意キー `language` を加える。値はBCP 47の言語コード(`ja`・`en`・`pt-BR` など)とし、照合は大文字と小文字を区別しない。同じファイルの「10キー平坦」の記述も11に直す。
 
-- ドラフトを書く前の確認で決める。推奨は利用者が会話で使っている言語とし、既存の文書の言語が違うときは選択肢に並べる
-- `language` が既にあるintentでは聞き直さない。変えるときは利用者がintentを直す
+- ドラフトを書くときに、利用者が会話で使っている言語を書く。利用者には聞かない。利用者が別の言語を自分から指定したときは、それに従う
+- `language` が既にあるintentでは、その値を使い続ける。変えるのは、利用者が指定したときだけとする
 - Workflowモードのサブintentには、親と同じ値を書く
 - triageが書くintent草案には、元のrunの値を書く。`ticket-none.md` の「課題を起票する」と `intent-writing.md` の「triage の intent 草案」に加える
-- Issueから取り込むときは `language` が転記されないため、本文の言語を推奨にして確認する
+- Issueから取り込むときも、Issueの言語によらず、利用者が会話で使っている言語にする
 - `language` の無いintentは、派生文の言語に合わせる。派生文も無いときは会話の言語で書く
 
 保存先をstateでなくintentにしたのは、どのフェーズもintentのパスを持っているからである。stateに置くと、型・`init`・`reopen`・サブへの複写と、ビルドの変更が加わる。`check-intent-env` は知らないキーを無視するので、既存のスクリプトの動きは変わらない。
 
-確認を1回にまとめるのは、intentとIssueの言語が違うと転記に翻訳が入り、原文をそのまま写す前提が崩れるからである。
+Issueにもintentと同じ `language` を使う。言語が違うと転記に翻訳が入り、原文をそのまま写す前提が崩れる。
 
 ## 共通の規則を1つのファイルに置く
 
@@ -120,7 +120,7 @@ runが書いてコミットか投稿をする文書を、見出し・項目名�
 - `preparing-design-agendas/SKILL.md`・`facilitating-design-discussions/SKILL.md`・`writing-design-docs/SKILL.md`・`writing-dev-plans/SKILL.md`・`running-regression-tests/SKILL.md`
 - `intent-format.md` の「本文のセクション」と、値とセクション名を日本語と定めた「持続層」の行
 
-`issue-template.md` のひな型は日本語のまま例として残し、訳して使うことを1行加える。言語の確認は `capturing-intent/SKILL.md` と `workflow-intents.md` を直して1回にまとめる。
+`issue-template.md` のひな型は日本語のまま例として残し、訳して使うことを1行加える。`capturing-intent/SKILL.md` と `workflow-intents.md` にある言語の確認は消し、`language` を書く指示に置き換える。
 
 ## 書式のバージョンはv2のままにする
 
@@ -147,6 +147,7 @@ runが書いてコミットか投稿をする文書を、見出し・項目名�
    - 見出しの数と順序が書式の規定と一致し、後の工程が見出しを読めている
    - コミットした文書・投稿・コミットの件名をかな・漢字で検索し、利用者の言葉と `results.json` のほかに日本語が残っていない
    - triageの起票も同じ言語になっている
+   - 言語を尋ねる質問が一度も出ない
 3. 手順2のプロジェクトで `/codiel:test` を流し、報告が会話の言語になることを確かめる
 4. 手順2で起票されたIssueを入口にして聞き取りまで進め、AIの文が原文に入らないことを確かめる
 5. 日本語のrunをcodiel-abで改修前後で比べ、見出しの文言が一致し、成果物の質が変わらないことを確かめる
