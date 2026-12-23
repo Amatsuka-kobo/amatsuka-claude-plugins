@@ -38,7 +38,7 @@
     },
     "plugins/codiel": {
       "name": "codiel-scripts",
-      "version": "1.5.1",
+      "version": "1.5.2-dev",
       "devDependencies": {
         "metatron-scripts": "workspace:*",
       },

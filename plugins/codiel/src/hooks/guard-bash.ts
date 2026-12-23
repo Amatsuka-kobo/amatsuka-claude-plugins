@@ -40,7 +40,38 @@ interface GitInvocation {
 // 最初の非オプショントークン(=サブコマンド)を特定する方式に置き換える。
 // `&&` は単独の `&`(バックグラウンド実行・複数コマンド区切り)を含むため、
 // 先に `&&` を、続けて単独 `&` を試すことで `cmd1 & cmd2` のような区切りも分割できるようにする。
+// リダイレクトの `&` と `|`(`2>&1`・`>|`)でも分割する。リダイレクトは字句解析(parseCommands)が
+// 読み分け、この粗い分割は、字句解析が読まないクォートと本文の中を拾うために残す(#327)。
 const SEGMENT_SPLIT_RE = /;|&&|&|\|\||\||\n/
+
+// 語がリダイレクトなら、行き先を含めた語の数を返す(行き先が続けば 1、次の語なら 2)。違えば 0。
+// 文章や値に書いた `<options>` と `<!--` は、リダイレクトと読まない。クォートの有無は語に残らないので、
+// `'<'` だけの引数は演算子と読む(既知の限界)
+const REDIRECT_RE = /^(?!<(?:!--|[^<>]+>$))(\d*|&)[<>]/
+const REDIRECT_OPERATOR_RE = /^(\d*|&)[<>]+[&|]?$/
+function redirectWidth(tok: string): number {
+  if (!REDIRECT_RE.test(tok)) return 0
+  return REDIRECT_OPERATOR_RE.test(tok) ? 2 : 1
+}
+
+// from から続くリダイレクトを読み飛ばした位置
+function skipRedirects(tokens: string[], from: number): number {
+  let idx = from
+  while (idx < tokens.length && redirectWidth(tokens[idx]) > 0)
+    idx += redirectWidth(tokens[idx])
+  return idx
+}
+
+// リダイレクトの演算子と行き先を除いた語
+function withoutRedirects(tokens: string[]): string[] {
+  const out: string[] = []
+  let idx = skipRedirects(tokens, 0)
+  while (idx < tokens.length) {
+    out.push(tokens[idx])
+    idx = skipRedirects(tokens, idx + 1)
+  }
+  return out
+}
 
 // 行末の `\` と改行(行の継続)を取り除き、1 行へ戻す。SEGMENT_SPLIT_RE は改行でも
 // 分割するので、戻さないと `git push \⏎ --force origin main` の起動と引数が別の
@@ -98,21 +129,23 @@ function gitCommandsByLines(cmd: string): string[][] {
 }
 
 // 語の列ごとに `git`(env 等の前置後や絶対パス・サブシェルの `(` 付きでも可)の語を探し、
-// その直後のオプション列を読み飛ばして最初の非オプションの語をサブコマンドとして返す。
+// その直後のオプションとリダイレクトを読み飛ばして最初の語をサブコマンドとして返す。
 // 1 つのコマンドに複数の git の語が残る場合に備え、全ての git の語を走査する。
 function findGitInvocations(commands: string[][]): GitInvocation[] {
   const invocations: GitInvocation[] = []
   for (const tokens of commands) {
     let gitIdx = tokens.findIndex((tok) => isGitToken(tok))
     while (gitIdx !== -1) {
-      let idx = gitIdx + 1
+      let idx = skipRedirects(tokens, gitIdx + 1)
       while (idx < tokens.length) {
         const tok = tokens[idx]
         if (!tok.startsWith("-")) break
         const isValueOpt =
           VALUE_TAKING_OPTS.includes(tok) ||
           VALUE_TAKING_OPTS.some((o) => tok.startsWith(`${o}=`))
-        idx += isValueOpt && !tok.includes("=") ? 2 : 1
+        idx = skipRedirects(tokens, idx + 1)
+        if (isValueOpt && !tok.includes("="))
+          idx = skipRedirects(tokens, idx + 1)
       }
       const subcommand = tokens[idx]
       if (subcommand !== undefined) {
@@ -128,33 +161,6 @@ function findGitInvocations(commands: string[][]): GitInvocation[] {
 // push サブコマンド自身に続く引数(remote・refspec・オプション)のトークン列。
 function pushArgs(inv: GitInvocation): string[] {
   return inv.tokens.slice(inv.subIdx + 1)
-}
-
-// gh pr create と、別名の gh pr new の起動(トークン列)
-function ghPrCreateTokens(cmd: string): string[][] {
-  const out: string[][] = []
-  for (const words of parseCommands(cmd) ?? splitLoosely(cmd)) {
-    const start = words.findIndex((w) => w === "gh" || w.endsWith("/gh"))
-    if (start === -1) continue
-    // 短いフラグの結合(-dH <値>・-H<値>)を分けてから読む。--head=<値> は flagValues が読む
-    const tokens = expandShortFlags(
-      words.slice(start),
-      GH_POST_COMMANDS["pr create"]
-    )
-    const skip = (from: number): number => {
-      let idx = from
-      while (idx < tokens.length && tokens[idx].startsWith("-"))
-        idx += GH_VALUE_OPTS.includes(tokens[idx]) ? 2 : 1
-      return idx
-    }
-    const objIdx = skip(1)
-    if (
-      tokens[objIdx] === "pr" &&
-      ["create", "new"].includes(tokens[skip(objIdx + 1)])
-    )
-      out.push(tokens)
-  }
-  return out
 }
 
 // force push とみなすオプショントークン。`--force-with-lease`/`--force-if-includes` は
@@ -275,6 +281,20 @@ function hasFlag(tokens: string[], names: string[]): boolean {
 // `gh pr -R o/r comment 1` の o/r を action と取り違えないために読み飛ばす。
 const GH_VALUE_OPTS = ["-R", "--repo"]
 
+// tokens の from から、オプションとリダイレクトを読み飛ばした最初の語の位置を返す。
+// gh は、`=` の無い長いオプションと 1 文字の短いオプションの次の語を、どのオプションでも値として読む
+// (`gh pr -t view create` は pr create。結合した `-dt` と `-Ro/r` の次の語は値としない)。
+// `--help` の次の語は値でないが、gh はヘルプを出すだけなので分けない
+function ghWordIndex(tokens: string[], from: number): number {
+  let idx = skipRedirects(tokens, from)
+  while (idx < tokens.length && tokens[idx].startsWith("-")) {
+    const takesValue = /^(-[^-=]|--[^=]+)$/.test(tokens[idx])
+    idx = skipRedirects(tokens, idx + 1)
+    if (takesValue) idx = skipRedirects(tokens, idx + 1)
+  }
+  return idx
+}
+
 interface GhInvocation {
   tokens: string[]
   command: string
@@ -302,9 +322,9 @@ const SHELLS = [
   "pwsh"
 ]
 
-// 語がシェルか。`bash<<'EOF'`・`bash<<<'…'` のように、語の最初の `<` から後ろを切って照らす
+// 語がシェルか。`bash<<'EOF'`・`bash<<<'…'` は、字句解析が `<` の手前で語を分ける
 function isShellWord(w: string): boolean {
-  return SHELLS.includes(path.basename(w.split("<")[0]))
+  return SHELLS.includes(path.basename(w))
 }
 
 // シェルのコマンド文字列を取るオプション。`c` を含む短いオプションの束(`-c`・`-lc`・`-ce`・`-xc`・`-cx`)と
@@ -399,11 +419,21 @@ function parseCommands(text: string): string[][] | undefined {
     let out = ""
     while (i < text.length) {
       const c = text[i]
-      // `2>&1`・`>&2`・`&>f` の & はリダイレクトの一部で、コマンドの区切りでない(#488)。直前の `<`・`>` は
-      // 元の文字列で見る。クォートの中か `\` で逃がした `>` の後ろの & は区切りのまま読む(`">"&`)
-      const afterRedirect =
-        /[<>]/.test(text[i - 1] ?? "") && !/["'\\]/.test(text[i - 2] ?? "")
-      if (c === "&" && (afterRedirect || text[i + 1] === ">")) {
+      // 語の途中のリダイレクト(`main&>log`・`main>log`)の手前で語を終える。fd の番号と演算子は続けて読む
+      if (
+        (c === "<" || c === ">" || (c === "&" && text[i + 1] === ">")) &&
+        !/^(\d*|&)[<>]*[&|]?$/.test(out)
+      )
+        break
+      // `2>&1`・`>&2`・`&>f` の & と `>|f` の | はリダイレクトの一部で、コマンドの区切りでない(#488・#327)。
+      // 直前の `<`・`>` は元の文字列で見る。クォートの中の `>` の直後はクォートなので当たらず(`">"&`)、
+      // `\` で逃がした `>` の後ろは区切りのまま読む
+      const escaped = text[i - 2] === "\\"
+      const after = escaped ? "" : (text[i - 1] ?? "")
+      if (
+        (c === "&" && (/[<>]/.test(after) || text[i + 1] === ">")) ||
+        (c === "|" && after === ">")
+      ) {
         out += c
         i++
         continue
@@ -664,8 +694,7 @@ function expandShortFlags(tokens: string[], valueShorts: string): string[] {
 // そのコマンドの終わりまでとする。gh api は action を持たないので、command を "api" と
 // する。GH_POST_COMMANDS に無いコマンドは返さず、あるものは短いフラグの結合を分けた
 // トークンで返す(expandShortFlags)。
-// オプションは GH_VALUE_OPTS の値だけを読み飛ばし、ほかは値の有無を判定しない
-// (guard-bash の他のトークン解析と同じ簡略さで足りるため)。
+// object と action の前のオプションは、gh と同じ規則で読み飛ばす(ghWordIndex)。
 function findGhInvocations(cmd: string): GhInvocation[] {
   return ghInvocationsOf(parseCommands(cmd) ?? splitLoosely(cmd))
 }
@@ -684,18 +713,12 @@ function ghInvocationsOf(commands: string[][]): GhInvocation[] {
     const start = words.findIndex((w) => w === "gh" || w.endsWith("/gh"))
     if (start === -1) continue
     const tokens = words.slice(start)
-    const skipOptions = (from: number): number => {
-      let idx = from
-      while (idx < tokens.length && tokens[idx].startsWith("-"))
-        idx += GH_VALUE_OPTS.includes(tokens[idx]) ? 2 : 1
-      return idx
-    }
-    const objIdx = skipOptions(1)
+    const objIdx = ghWordIndex(tokens, 1)
     const object = tokens[objIdx]
     const command =
       object === "api"
         ? "api"
-        : `${object} ${ghActionName(object, tokens[skipOptions(objIdx + 1)])}`
+        : `${object} ${ghActionName(object, tokens[ghWordIndex(tokens, objIdx + 1)])}`
     const valueShorts = GH_POST_COMMANDS[command]
     if (valueShorts !== undefined)
       invocations.push({
@@ -930,12 +953,10 @@ function checkGeneratedMarker(
 // ---------------------------------------------------------------------------
 
 // リダイレクトの行き先が hit を満たすか(state.json の判定と config.json の判定で共有する)。
-// readWord は `>` で語を区切らないので、
-// 語の中の `>` のそれぞれから演算子(`>` か `>>`)を切り出し、後ろから次の `>` か `<` の
-// 手前までを行き先とする(`2>` の `2` のような前の部分は含めない)。`&` と `|` は区切りなので、
-// `&>path` は語 `>path` になり、`>|path` は語 `>`・区切り・次のコマンドの `path` になる。
+// 行の走査と splitLoosely の語は途中に `>` を含むので(`x>log`)、語の中の `>` のそれぞれから演算子(`>`・`>>`・`>&`・`>|`)を切り出し、後ろから次の `>` か `<` の
+// 手前までを行き先とする(`2>` の `2` のような前の部分は含めない)。
 // 行き先が空なら同じコマンドの次の語を、次の語が無ければ次のコマンドの最初の語を行き先とする。
-// クォートを外した語を読むので、`"x>…state.json"` や `">"` の直後のパスは余分に止める
+// クォートを外した語を読むので、`"x>…state.json"` や `">"`・`">&"`・`">|"` の直後のパスは余分に止める
 // (既知の限界。書き込みを見逃す側には倒れない)。
 function redirectsTo(
   commands: string[][],
@@ -946,7 +967,7 @@ function redirectsTo(
   for (let wi = 0; wi < words.length; wi++) {
     const w = words[wi]
     for (let p = w.indexOf(">"); p !== -1; ) {
-      const from = p + (w[p + 1] === ">" ? 2 : 1)
+      const from = p + (/[>&|]/.test(w[p + 1] ?? "") ? 2 : 1)
       const dest = w.slice(from).split(/[<>]/)[0]
       const target =
         dest !== ""
@@ -999,7 +1020,8 @@ const MAX_CWD_CANDIDATES = 256
 function cdTargets(commands: string[][]): string[] {
   return commands.flatMap((words) => {
     if (!["cd", "pushd"].includes(words[0])) return []
-    const dir = words.slice(1).find((w) => !w.startsWith("-"))
+    const args = withoutRedirects(words.slice(1))
+    const dir = args.find((w) => !w.startsWith("-"))
     return dir === undefined ? [] : [dir]
   })
 }
@@ -1110,7 +1132,7 @@ function stateJsonProblem(cmd: string, cwd: string): string | undefined {
     let targetDir: string | undefined
     let noTargetDir = false
     let parents = false
-    const rest = words.slice(at + 1)
+    const rest = withoutRedirects(words.slice(at + 1))
     for (let k = 0; k < rest.length; k++) {
       const a = rest[k]
       if (name === "dd") {
@@ -1333,7 +1355,7 @@ function writesCodielConfig(
     if (at === -1) continue
     const name = path.basename(words[at])
     const args: string[] = []
-    for (const a of words.slice(at + 1)) {
+    for (const a of withoutRedirects(words.slice(at + 1))) {
       if (name === "dd") {
         if (a.startsWith("of=")) args.push(a.slice(3))
       } else if (a.startsWith("--target-directory="))
@@ -1888,7 +1910,7 @@ const RESERVED_WORDS = new Set([
   "{"
 ])
 
-// words の中で、コマンドの位置の語(先頭の代入と予約語を除いた最初の語)と、前置きの後ろの語と、
+// words の中で、コマンドの位置の語(先頭の代入・予約語・リダイレクトを除いた最初の語)と、前置きの後ろの語と、
 // xargs・find の -exec などの後ろの語の添字
 function commandPositions(words: string[]): number[] {
   const out = new Set<number>()
@@ -1897,12 +1919,13 @@ function commandPositions(words: string[]): number[] {
   words.forEach((w, k) => {
     if (RESERVED_WORDS.has(w)) starts.push(k + 1)
   })
-  for (let head of starts) {
+  for (const start of starts) {
+    let head = skipRedirects(words, start)
     while (
       head < words.length &&
       (/^[A-Za-z_]\w*\+?=/.test(words[head]) || RESERVED_WORDS.has(words[head]))
     )
-      head++
+      head = skipRedirects(words, head + 1)
     if (head >= words.length) continue
     out.add(head)
     if (COMMAND_PREFIXES.has(path.basename(words[head])))
@@ -1955,13 +1978,9 @@ function remoteWrites(cmd: string, cwd: string): RemoteWrites {
   // alias は、hook の cwd と、cd・-C で指したディレクトリの設定から読む
   let gitAliases: Map<string, string>[] | undefined
   for (const inv of invocations) {
-    // `git 2>/dev/null push` のように git とサブコマンドの間に置いたリダイレクトは読み飛ばす
-    let subIdx = inv.subIdx
-    while (/^(\d*|&)[<>]/.test(inv.tokens[subIdx] ?? ""))
-      subIdx += /^(\d*|&)[<>]+&?$/.test(inv.tokens[subIdx]) ? 2 : 1
-    const sub = inv.tokens[subIdx]
+    const sub = inv.subcommand
     // push そのものは isGitPush が数える。workflow フェーズの決まった形の push を、ここで拒まないため
-    if (sub === undefined || sub === "push") continue
+    if (sub === "push") continue
     if (sub === "pull-request") res.pr = true
     else if (
       GIT_PUSH_SUBCOMMANDS.includes(sub) ||
@@ -2019,13 +2038,7 @@ function remoteWrites(cmd: string, cwd: string): RemoteWrites {
         continue
       }
       const ghTokens = [words[at], ...rest]
-      const skip = (from: number): number => {
-        let idx = from
-        while (idx < ghTokens.length && ghTokens[idx].startsWith("-"))
-          idx += GH_VALUE_OPTS.includes(ghTokens[idx]) ? 2 : 1
-        return idx
-      }
-      const objIdx = skip(1)
+      const objIdx = ghWordIndex(ghTokens, 1)
       const object = ghTokens[objIdx]
       if (object === undefined) continue
       if (object === "api") add(ghApiWrites(ghTokens, cwd))
@@ -2156,7 +2169,7 @@ function rmRecursiveForceProtected(cmd: string, cwd: string): RmCause | null {
       for (let j = 0; j < rest.length; j++) {
         const op = rest[j].search(/[<>]/)
         if (op === -1) args.push(rest[j])
-        else if (/^(\d*|&)[<>]+&?$/.test(rest[j])) j++
+        else if (REDIRECT_OPERATOR_RE.test(rest[j])) j++
         else if (op > 0) args.push(rest[j].slice(0, op))
       }
       const sep = args.indexOf("--")
@@ -2368,6 +2381,8 @@ try {
   }
   const extra = remoteWrites(cmd, cwd)
   const pushLike = isGitPush || extra.push
+  const looseGh = findGhInvocations(cmd)
+  const createsPr = looseGh.some((inv) => inv.command === "pr create")
   // findActiveRun は active / awaiting_human の run しか返さない。
   // 人間の判断待ち(awaiting_human)中こそ PR 作成や push を許してはならないため、
   // run が存在する限りゲートを適用する(status による分岐はしない)。
@@ -2379,7 +2394,6 @@ try {
     const inWorkflow =
       run.state.mode === "workflow" && run.state.phase === "workflow"
     const strict = inWorkflow ? strictCommands(cmd) : null
-    const looseGh = findGhInvocations(cmd)
     const strictGh = strict ? ghInvocationsOf(strict.map((c) => c.words)) : []
     const strictPush = (strict ?? []).some((c) => pushShape(c.words) !== null)
     const strictActions = (strict ?? []).flatMap((c) => ghAction(c.words) ?? [])
@@ -2563,7 +2577,7 @@ try {
   // 宛先を読んで照らす方式は、cd・pushd・env・GIT_DIR などシェルの書き方で迂回できるため使わない。
   // 解除は人がその run を再開して adjust-end で adjust を終えるか、adjust 以外へ戻して止める
   // gh api・curl などによる書き込みも、cd と -C で指したプロジェクトの run も同じに拒む
-  if (pushLike || extra.pr || ghPrCreateTokens(cmd).length > 0) {
+  if (pushLike || extra.pr || createsPr) {
     const stopped = roots.flatMap((r) => stoppedAdjustRuns(r))
     if (stopped.length > 0)
       emit(

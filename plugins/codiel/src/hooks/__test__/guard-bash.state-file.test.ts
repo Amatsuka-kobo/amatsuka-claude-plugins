@@ -576,6 +576,24 @@ test("ルートを指す symlink を作るコマンドは、リンクを使わ�
   expect(r?.permissionDecisionReason).toContain("リンクを作らず")
 })
 
+test("cp と rm の後ろのリダイレクトを引数と読まず、run の置き場への書き込みと削除を deny", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "gb-"))
+  fs.mkdirSync(path.join(root, ".codiel/runs/x"), { recursive: true })
+  for (const redirect of [
+    " &>/dev/null",
+    " &> log",
+    "&>>log",
+    ">| log",
+    " 2>/dev/null"
+  ])
+    for (const command of [
+      `cp src/state.json .codiel/runs/x${redirect}`,
+      `rm -r .codiel/runs${redirect}`,
+      `cd${redirect} .codiel; rm -r runs`
+    ])
+      expect(hook(root, command)?.permissionDecision, command).toBe("deny")
+})
+
 test("state.json をリンクで置き換える形は、リンクの文でなく state.json の文で deny", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "gb-"))
   fs.mkdirSync(path.join(root, ".codiel/runs/x/try-1"), { recursive: true })
