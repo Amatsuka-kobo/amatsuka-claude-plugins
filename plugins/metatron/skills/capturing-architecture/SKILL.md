@@ -13,6 +13,7 @@ description: アーキテクチャ文書(ARCHITECTURE)がまだ無いプロジ�
 
 - CLI の呼び出しは `../../references/cli-usage.md` に従う。
 - ARCHITECTURE のセクション構成と書式は `../../references/architecture-format.md` に従う。
+- 文書の言語と、書式に無い内容の扱いは、同じ文書の「文書の言語」と「書式に無い内容」に従う。
 - ドラフトの文体は `../../references/writing-discipline.md` に従う。
 - ARCHITECTURE と CLAUDE.md のどちらに書くかは `../../references/document-boundary.md` に従う。
 - ユーザーに尋ねるときは、`../../references/asking-the-user.md` に従う。
@@ -63,11 +64,10 @@ init が作るのは、`get config` の `docRoot` の `ARCHITECTURE.md` だけ�
 - ARCHITECTURE があれば `get architecture` で既存セクションの見出しと本文を取得する。
 - 既存の内容は「既存の内容」としてウォークスルーに載せ、残りの単位を埋める。
 - 既存の内容を勝手に上書きしない。書き換えが要ると判断したときは、手順 4 で変更案を示し、その単位単独で承認を得る。
-- 対象の 8 単位(下記)がすべて埋まっているときは初回生成ではない。`/metatron:update` を案内して終了する。
+- 対象の 8 単位(下記)がどれも埋まっているかは、見出しと本文の意味で判定する。すべて埋まっているときは初回生成ではない。`/metatron:update` を案内して終了する。
 - 正本(`architecture.exists`)が無く、`get config` の `migrationCandidates` が空でないときは、候補の文書を正本へ移すか、新しく起こすかをユーザーに選ばせる。
   - 移すときは `/metatron:update` を案内して終了する。
   - 新しく起こすときは手順 2 へ進む。候補の文書はそのまま残る。
-- 既存の ARCHITECTURE に旧見出し(`## レイヤー構造`・`## ディレクトリ構成と責務`・`## 保護パス`)のどれかがあるときも初回生成ではない。旧構成の移行として `/metatron:update` を案内して終了する。
 
 ## 2. 事実の収集
 
@@ -77,6 +77,8 @@ init が作るのは、`get config` の `docRoot` の `ARCHITECTURE.md` だけ�
 - 既存の README・CLAUDE.md・`docs/` の文書は `documents` の見出し一覧で当たりを付け、必要なものだけ Read する。
 
 ## 3. ドラフトの起草
+
+起草の前に、`architecture-format.md` の「文書の言語」に従って言語を決める。
 
 対象は次の 8 単位とする。
 
@@ -130,7 +132,7 @@ init が作るのは、`get config` の `docRoot` の `ARCHITECTURE.md` だけ�
 - 返った `configCreated` を手順 6 の報告に使う。
 - `write_failed` で終わったときは `message` を示し、文書の書き込みへ進む。手順 6 で、設定ファイルが無いと codiel が metatron の利用を判定できないことと、後から `/metatron:update` で作れることを報告する。
 - 続けて、承認された文面だけを `../../references/cli-usage.md` の「文書への書き込み」に従って書き、確かめる。
-- 新しく作る文書は `# ARCHITECTURE` で始め、セクションを `../../references/architecture-format.md` の順に並べる。
+- 新しく作る文書は `# ARCHITECTURE` で始め、セクションを `../../references/architecture-format.md` の順に並べる。既にある文書に加えるセクションは、同じ文書の「書式に無い内容」が定める位置に置く。
 - 生成対象から外した単位と否認された単位は書かない。
 
 ## 6. 完了報告

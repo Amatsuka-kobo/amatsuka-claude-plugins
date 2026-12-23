@@ -17,4 +17,5 @@ ARCHITECTURE には成果物の決まりを書き、CLAUDE.md には作業の進
 | lint とテストが通ってから完了とする | CLAUDE.md |
 | Issue に Project のフィールドを設定する | CLAUDE.md |
 
-- ARCHITECTURE を書くときに作業の進め方に当たる内容を見つけたら、ARCHITECTURE に書かず、CLAUDE.md へ移す案を示す。移す手順は、呼び出したスキルに従う。
+- 新しく起草するときに作業の進め方に当たる内容を見つけたら、ARCHITECTURE の草案に入れず、外したことと CLAUDE.md が置き場であることをユーザーに伝える。
+- 既に ARCHITECTURE に書かれている作業の進め方は、自分から CLAUDE.md へ移さず、移す候補にも挙げない。ユーザーが頼んだときだけ、呼び出したスキルの手順で移す。
