@@ -67,6 +67,8 @@ AGENTS.md の「AIハーネスを作成・編集するとき」に合わせ、�
 | F6 | 語の位置を問わず `git-push` などの実体の名前を push と読む(`GIT_PUSH_BINARY_RE`) | #8〜#10・#21・#28 | `git checkout -b fix/git-push` | 取り違え | 絞る(#594)。コマンドの位置の語と、前置き(`env`・`sudo`・`timeout` など)の後ろの語と、`xargs`・`find -exec` の後ろの語だけを読む |
 | F7 | 1 語の中の `git push`・`gh pr create` の字面を、起動とみなす(`PUSH_OR_PR_TEXT_RE`・`embedsPushOrPrOp`) | #21 | `node -e` のコードの中の文字列 | 判定できない | 残す。#21 の判定に要る |
 
+#327 で、読み落としを塞いだ。リダイレクトの `>|` をコマンドの区切りと読まず、`git`・`gh` と操作の語の間のリダイレクトを読み飛ばす(`redirectWidth`)。`gh` の操作の語の前のオプションは、gh と同じ規則で読み飛ばす(`ghWordIndex`)。どれも force push・保護ブランチへの push・test-loop を経ない push と PR に至るので、直した。alias と `git send-pack` を #3・#4 で読まないのは変えていない。#8 は当たる。
+
 ## F5 の読み方
 
 #1 は、字句解析で読んだ `rm` の起動ごとに、次のように判定する。条件を増やすと条件どうしが食い違うので、前の実装に近い単純な形にする。
