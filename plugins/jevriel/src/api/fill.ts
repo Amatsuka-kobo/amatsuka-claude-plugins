@@ -18,6 +18,7 @@ export const LEAF_MAX_PER_RESPONSE = 200
 export const LEAF_MAX_ARRAY_ITEMS = 20
 export const SUMMARY_CHARS = 40
 export const INPUT_KEYS_LIMIT = 253
+export const AUTH_VALUE_PARTIAL_MIN = 8
 
 export type Candidate = {
   source: "input" | "spec" | "response" | "omit"
@@ -139,17 +140,36 @@ function matchesType(value: Leaf["value"], param: OperationParam): boolean {
   )
 }
 
+// 短い認証の値は無関係な値にも部分一致しやすいので、全体が一致したときだけ当てる
+function containsAuthValue(
+  value: Leaf["value"],
+  authValues: readonly string[]
+): boolean {
+  const text = String(value)
+  const credential = text.replace(/^(?:bearer|basic)\s+/i, "")
+  return authValues.some(
+    (auth) =>
+      auth !== "" &&
+      (text === auth ||
+        credential === auth ||
+        (auth.length >= AUTH_VALUE_PARTIAL_MIN && text.includes(auth)))
+  )
+}
+
 export function buildTargets(
   op: Operation,
   inputs: Record<string, string>,
-  recent: readonly RecentResponse[]
+  recent: readonly RecentResponse[],
+  authValues: readonly string[] = []
 ):
   | { ok: true; targets: Target[]; notes: string[] }
   | { ok: false; missing: string[] } {
   const targets: Target[] = []
   const notes: string[] = []
   const missing: string[] = []
-  const leaves = collectLeaves(recent)
+  const leaves = collectLeaves(recent).filter(
+    ({ value }) => !containsAuthValue(value, authValues)
+  )
   const keys = Object.keys(inputs)
   op.parameters.forEach((param) => {
     if (!param.supported && !param.required) {
@@ -734,7 +754,15 @@ export function specSource(args: {
         Object.fromEntries(
           Object.entries(ctx.inputs).filter(([key]) => !authKeys.has(key))
         ),
-        ctx.recent
+        ctx.recent,
+        // basic は base64 にして送るので、その形で応答に返ることもある
+        Object.entries(ctx.inputs).flatMap(([key, value]) => {
+          if (!authKeys.has(key)) return []
+          const scheme = Object.hasOwn(schemes, key) ? schemes[key] : undefined
+          return scheme?.type === "http" && scheme.scheme === "basic"
+            ? [value, Buffer.from(value, "utf8").toString("base64")]
+            : [value]
+        })
       )
       if (!targets.ok)
         return {
