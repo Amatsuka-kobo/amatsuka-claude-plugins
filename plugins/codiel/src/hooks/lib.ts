@@ -157,8 +157,10 @@ export function pushPhaseProblem(
 // realpath を試し直して最後まで辿る。metatron の同種の関数とは独立に持つ。
 export function resolvePhysicalPath(base: string, p: string): string {
   const joined = path.isAbsolute(p) ? p : `${base}${path.sep}${p}`
-  let cur = path.parse(path.resolve(base)).root
-  for (const seg of joined.split(/[/\\]+/)) {
+  // Windows のドライブ名を区切りとして2回つながないよう、ルートを切り離してから辿る
+  const { root } = path.parse(joined)
+  let cur = path.resolve(base, root)
+  for (const seg of joined.slice(root.length).split(/[/\\]+/)) {
     if (seg === "" || seg === ".") continue
     const next = seg === ".." ? path.dirname(cur) : path.join(cur, seg)
     try {

@@ -45,8 +45,9 @@ function isUnder(p, dir) {
 }
 function resolvePhysicalPath(base, p) {
   const joined = path.isAbsolute(p) ? p : `${base}${path.sep}${p}`;
-  let cur = path.parse(path.resolve(base)).root;
-  for (const seg of joined.split(/[/\\]+/)) {
+  const { root } = path.parse(joined);
+  let cur = path.resolve(base, root);
+  for (const seg of joined.slice(root.length).split(/[/\\]+/)) {
     if (seg === "" || seg === ".")
       continue;
     const next = seg === ".." ? path.dirname(cur) : path.join(cur, seg);
@@ -297,12 +298,19 @@ try {
     pass();
   if (input.permission_mode === "plan" || !filePath)
     pass();
+  if (!path3.isAbsolute(filePath))
+    pass();
+  if (path3.sep === "/" && filePath.includes("\\"))
+    pass();
   const cwd = input.cwd ?? process.cwd();
   const mainRoot = findMainRoot(cwd);
   const run = findActiveRun(mainRoot);
   if (!run)
     pass();
   const runDir = resolvePhysicalPath(mainRoot, run.dir);
+  const recordDir = path3.join(".codiel", "runs", path3.basename(run.dir));
+  if (!runDir.endsWith(path3.sep + recordDir))
+    pass();
   const abs = path3.resolve(cwd, filePath);
   const allowed = [filePath, abs].every((p) => {
     const real = resolvePhysicalPath(cwd, p);

@@ -1507,7 +1507,9 @@ guard-write が ask で止めていた、ドメインの範囲の外への書き
 
 `.codiel/runs` を別の作業ツリーへのリンクにすると、実体が作業ディレクトリの外になる。Claude Code は、指定されたパスとリンクを解決したパスの両方を検査するので、acceptEdits と auto でも書き込みのたびに確認を出す。Workflow の中のエージェントが報告を書くたびに、run が止まっていた。
 
-PermissionRequest の hook(`allow-run-write`)を足し、run の記録への Write・Edit だけを許可する。run の記録は codiel が自分で作るファイルで、コミットしない。利用者の `deny` の規則は、この hook より優先される。
+PermissionRequest の hook(`allow-run-write`)を足し、run の記録への Write・Edit だけを許可する。run の記録は codiel が自分で作るファイルで、コミットしない。利用者の `deny` の規則は、この hook より優先される。`ask` の規則で出る確認は、この hook が許可する。
+
+実体が `.codiel/runs/<slug>` で終わらない場所は許可しない。リポジトリに入れたリンクと偽の `state.json` で、`.claude/` などを run の記録に見せる書き込みを通さないためである。
 
 次の案は採らなかった。Claude Code 2.1.357 で確かめた。
 

@@ -119,6 +119,8 @@ test("run の中のリンクで実体が外へ出る書き込みは許可しな�
   const outside = tmp()
   fs.symlinkSync(outside, path.join(dir, "out"), "dir")
   expect(allowed(root, path.join(dir, "out/a.md"))).toBe(false)
+  // 字句で畳むと中、実体を辿ると外になる
+  expect(allowed(root, `${dir}/out/../a.md`)).toBe(false)
   // 指す先の無いリンク。書くと、リンクの先にファイルができる
   fs.symlinkSync(path.join(outside, "new.md"), path.join(dir, "dangling.md"))
   expect(allowed(root, path.join(dir, "dangling.md"))).toBe(false)
@@ -144,3 +146,44 @@ test("内部エラーでは何も出さず、利用者への確認に任せる",
   expect(raw(run(), 1)).toBe("")
   expect(runTs(HOOK, [], { input: "{" })).toBe("")
 })
+
+test(".codiel 自体がリンクでも許可する", () => {
+  const root = tmp()
+  fs.symlinkSync(path.join(run(), ".codiel"), path.join(root, ".codiel"), "dir")
+  expect(allowed(root, path.join(root, REPORT))).toBe(true)
+})
+
+test("runs のリンクの先が .codiel/runs でなければ許可しない", () => {
+  // リポジトリに入れたリンクと偽の state で、.claude/ を run の記録に見せる形
+  const root = tmp()
+  fs.mkdirSync(path.join(root, ".codiel"))
+  fs.mkdirSync(path.join(root, ".claude"))
+  fs.copyFileSync(
+    statePathFor(run(), SLUG),
+    path.join(root, ".claude/state.json")
+  )
+  fs.symlinkSync("..", path.join(root, ".codiel/runs"), "dir")
+  expect(allowed(root, path.join(root, ".claude/settings.json"))).toBe(false)
+  expect(allowed(root, path.join(root, ".codiel/runs/.claude/a.md"))).toBe(
+    false
+  )
+})
+
+test("相対パスと ~ で始まるパスは許可しない", () => {
+  const root = run()
+  expect(allowed(root, REPORT)).toBe(false)
+  expect(allowed(root, `~/../${REPORT}`)).toBe(false)
+})
+
+// Windows では \\ が区切りなので、この名前のリンクは作れない
+test.skipIf(path.sep !== "/")(
+  "名前に \\ を含むリンクを通る書き込みは許可しない",
+  () => {
+    const root = run()
+    const dir = path.join(root, ".codiel/runs", SLUG)
+    fs.symlinkSync(tmp(), path.join(dir, "a\\b"), "dir")
+    expect(allowed(root, path.join(dir, "a\\b/x.md"))).toBe(false)
+    fs.symlinkSync(statePathFor(root, SLUG), path.join(dir, "c\\d.md"))
+    expect(allowed(root, path.join(dir, "c\\d.md"))).toBe(false)
+  }
+)
