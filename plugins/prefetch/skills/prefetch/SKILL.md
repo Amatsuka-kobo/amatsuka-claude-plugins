@@ -111,7 +111,7 @@ description: ユーザーへの質問、設計承認依頼、計画・スペッ�
 - .prefetch/manifest.md を変更しないこと
 - スキルをロードしないこと
 - Anthropic API、API クライアント、ANTHROPIC_API_KEY を使用しないこと
-- コミット、Issue/PR 作成、外部への投稿を行わないこと
+- コミット・stash・checkout などの git の状態を変える操作、Issue/PR 作成、外部への投稿を行わないこと
 
 完了時は成果を <project-root>/.prefetch/<task-id>/result.md に書き、最終応答では完了した旨と成果パスだけを返してください。
 ```
