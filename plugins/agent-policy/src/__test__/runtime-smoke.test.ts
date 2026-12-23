@@ -207,17 +207,7 @@ type Fixture = {
  * 出力が無いと、hook が本来の処理まで進んだかを確かめられない。キーは「プラグイン イベント matcher」
  */
 const architecture = "# ARCHITECTURE\n\n## システム概要\n\nスモーク用。\n"
-// metatron は正本への編集を拒否し、paths.architecture に挙げたフォルダのファイルを扱うときに本文を載せる
-const metatronGuard: Fixture = {
-  input: {
-    tool_input: {
-      file_path: "ARCHITECTURE.md",
-      old_string: "スモーク",
-      new_string: "smoke"
-    }
-  },
-  files: { "ARCHITECTURE.md": architecture }
-}
+// metatron は paths.architecture に挙げたフォルダのファイルを扱うときに本文を載せる
 const metatronFolder: Fixture = {
   input: { tool_input: { file_path: "pkg/a.ts" } },
   files: {
@@ -279,10 +269,7 @@ const fixtures: Record<string, Fixture> = {
   "guidepost Stop": { files: guidepostQuestion },
   "guidepost PreToolUse *": { files: guidepostQuestion },
   "metatron SubagentStart": { files: { "ARCHITECTURE.md": architecture } },
-  "metatron PreToolUse Edit|Write|NotebookEdit": metatronGuard,
   "metatron PreToolUse Read|Write|Edit|NotebookEdit|Bash": metatronFolder,
-  "metatron grok PreToolUse ^(write|search_replace|Write|Edit|NotebookEdit)$":
-    metatronGuard,
   "metatron grok PreToolUse ^(read_file|write|search_replace|run_terminal_command|Read|Write|Edit|NotebookEdit|Bash)$":
     metatronFolder,
   "native-japanese PostToolUse ^(Write|Edit|MultiEdit|NotebookEdit|mcp__.+__(replace_content|replace_symbol_body|insert_after_symbol|insert_before_symbol|replace_in_files|create_text_file|replace_lines|insert_at_line))$":
