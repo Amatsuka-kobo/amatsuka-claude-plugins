@@ -36,10 +36,10 @@ runが書いてコミットか投稿をする文書を、見出し・項目名�
 - サブエージェントへの依頼文と、Workflowのスクリプトが組み立てる依頼文
 - `## ASIS`・`## TOBE` に記録した利用者の言葉。日付・話者・出所の行と持ち越しの注記は、codielが書く行なので訳す
 - `results.json` の値
-- `/codiel:init` が書くファイルとコミットメッセージ、サービスに作るラベルの説明文
+- `/codiel:init` が書くファイルの中身と、サービスに作るラベルの説明文
 - 既にある文書の翻訳
 
-`/codiel:test` の単独実行はintentを持たないため、報告を会話の言語で書く。
+`/codiel:test` の単独実行と `/codiel:init` はintentを持たないため、テストの報告とコミットの件名を会話の言語で書く。
 
 ## 方式の比較
 
@@ -127,6 +127,8 @@ Issueにもintentと同じ `language` を使う。言語が違うと転記に翻
 | Workflowモードのサブ | `sub-contract.md` の「前提の値」に、intentの `language` から解く行と規則のファイルへの参照を加える |
 | アドバイザー | `advisor.md` の依頼に、返答の言語を加える |
 | 単独実行のテスト | `running-regression-tests/SKILL.md` に、会話の言語で書くことを加える |
+| `/codiel:init` | `initializing-harness/SKILL.md` のコミットの件名に、規則のファイルへの参照を加える |
+| Issueの起票を任せる先 | gh-utilityの `issue-craft` は、完成済みの本文を受け取ったときも言語を尋ねる。持ち込みモードに限り、この確認をなくす |
 
 次の箇所にある見出しを固定する文は消さず、`ja` 以外では文言を `output-language.md` に従って訳すことを加える。
 
@@ -148,7 +150,7 @@ Issueにもintentと同じ `language` を使う。言語が違うと転記に翻
 - `docs/DESIGN.md`: 言語の扱いと、値とセクション名を日本語で書くとした記述
 - `docs/format-change-checklist.md`: `output-language.md` を変えたときの追随先
 - `README.md`(codielとルート): 出力が利用者の言語になること
-- バージョン: `plugin.json` と `package.json` を1.5.3-devにする
+- バージョン: `plugin.json` と `package.json` を1.5.3-devにする。gh-utilityは0.6.4-devにする
 
 ## 検証
 
