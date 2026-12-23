@@ -127,7 +127,7 @@ function updateLines(hasFolders: boolean): string[] {
 const PLACEMENT_LINE =
   "今後の振る舞いを残すとき(置き場を指定されたときを除き、頼まれたときも、自分で memory などに残そうとするときも)は、書く前に Skill ツールで metatron:placing-instructions を起動し、置き場を決める。"
 
-// 移行が要る状態の案内。旧 rules が残っている、または CLAUDE.md に @メンションが残っている。
+// 移行が要る状態の案内。旧 rules が残っている、または設定ファイルが無い。
 function migrationLines(
   config: ResolvedConfig,
   hasArchitecture: boolean

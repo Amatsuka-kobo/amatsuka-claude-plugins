@@ -1369,7 +1369,7 @@ function extractHeadings(text, maxHeadings) {
   }
   return { headings, truncated };
 }
-function stripFencedBlocks(text) {
+function blankFencedBlocks(text) {
   const kept = [];
   let fenceChar = null;
   let fenceLength = 0;
@@ -1378,6 +1378,7 @@ function stripFencedBlocks(text) {
     const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
     const rest = /^ {4,}/.test(line) ? line : line.replace(/^ {0,3}/, "");
     if (fenceChar !== null) {
+      kept.push("");
       const close = new RegExp(`^(\\${fenceChar}{${fenceLength},})[ \\t]*$`);
       if (close.test(rest)) {
         fenceChar = null;
@@ -1390,6 +1391,7 @@ function stripFencedBlocks(text) {
       const marker = open[1] ?? "";
       fenceChar = marker[0] ?? null;
       fenceLength = marker.length;
+      kept.push("");
       continue;
     }
     kept.push(line);
@@ -1398,17 +1400,11 @@ function stripFencedBlocks(text) {
 `);
 }
 function extractInlineCode(text) {
-  const out = [];
-  const body = stripFencedBlocks(text);
-  const re = /`([^`\n]+)`/g;
-  let m = re.exec(body);
-  while (m !== null) {
-    const token = (m[1] ?? "").trim();
-    if (token !== "")
-      out.push(token);
-    m = re.exec(body);
-  }
-  return out;
+  return blankFencedBlocks(text).split(`
+`).flatMap((body, index) => [...body.matchAll(/`([^`]+)`/g)].map((m) => ({
+    code: (m[1] ?? "").trim(),
+    line: index + 1
+  })));
 }
 var GIT_REPOSITORY_ENV_KEYS = [
   "GIT_DIR",
@@ -2115,8 +2111,8 @@ function diffDirectories(result, text, skipped) {
   }
   const seen = new Set;
   const unconfirmed = [];
-  for (const raw of extractInlineCode(text)) {
-    const token = raw.replace(/\/+$/, "");
+  for (const { code, line } of extractInlineCode(text)) {
+    const token = code.replace(/\/+$/, "");
     if (token === "" || seen.has(token))
       continue;
     seen.add(token);
@@ -2130,7 +2126,7 @@ function diffDirectories(result, text, skipped) {
       continue;
     if (existsFromRoot(result.root, token))
       continue;
-    unconfirmed.push(token);
+    unconfirmed.push(`${token}(${line} 行目)`);
   }
   if (unconfirmed.length > 0) {
     skipped.push(`ディレクトリの実在の未確認: 文書に書かれた次のパスは、ルートからは実在を確かめられませんでした。パッケージ内の相対パスやリンクの先でありうるため、消えたとは断定していません。どこを指すかを確かめてください: ${unconfirmed.join(", ")}`);

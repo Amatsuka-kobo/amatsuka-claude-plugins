@@ -27,10 +27,32 @@ function trimEnd(text: string): string {
   return text.replace(/\s+$/, "")
 }
 
-// 文の途中で切らない。句点か、空白が続くピリオドまでを採り、どちらも無ければ行全体を採る。
-function firstSentence(text: string): string {
-  const at = text.search(/。|\.\s/)
-  return at >= 0 ? text.slice(0, at + 1) : text
+// 文の終わり。句点か、空白が続くピリオドとする。略語のピリオドは文の終わりとみなさない。
+const SENTENCE_END = /。|(?<!\b(?:e\.g|i\.e|etc|vs|cf))\.\s/i
+
+/** 1 文を探すためにつなぐ行数の上限。 */
+const MAX_SENTENCE_LINES = 5
+
+// `from` 行目から始まる段落の最初の 1 文を採る。折り返した続きの行はつなぐ。
+// 上限までに文が終わらなければ、最初の行だけを採る。
+function firstSentence(scan: FenceScan, from: number, first: string): string {
+  let text = first
+  for (let i = from + 1; ; i++) {
+    const at = `${text} `.search(SENTENCE_END)
+    if (at >= 0) return text.slice(0, at + 1)
+    if (i >= scan.lines.length || i > from + MAX_SENTENCE_LINES) return first
+    const next = scan.lines[i].text.trim()
+    // 空行・フェンス・見出し・箇条書き・引用・表・コメントで段落は終わる。
+    if (
+      scan.insideFence[i] ||
+      next === "" ||
+      /^(#{1,6}\s|[-*+]\s|\d+[.)]\s|>|\||<!--|`{3,}|~{3,})/.test(next)
+    ) {
+      return first
+    }
+    // 日本語の行は空白を挟まずにつなぐ。
+    text += /[^\x20-\x7e]$/.test(text) ? next : ` ${next}`
+  }
 }
 
 // 表の区切り行。パイプを含み、罫線の文字(ハイフン・コロン・パイプ・空白)だけからなる。
@@ -84,7 +106,7 @@ function summarizeSection(section: ArchitectureSection): string | null {
       line.replace(/^([-*+]|\d+[.)])\s+/, "").replace(/^>\s?/, "")
     ).trim()
     if (prose === "") continue
-    return firstSentence(prose)
+    return firstSentence(scan, i, prose)
   }
   return null
 }
@@ -110,9 +132,15 @@ function renderArchitecture(
   const preamble = trimEnd(
     toLf(doc.preamble).replace(/^\s*#\s[^\n]*(\n|$)/, "")
   ).trim()
-  // 縮めたときは前置きを載せないので、あることだけを示す。
+  // 縮めたときは前置きを載せないので、あることだけを示す。frontmatter は本文に数えない。
+  const preambleBody = toLf(doc.preamble)
+    .replace(/^---\n[\s\S]*?\n---(\n|$)/, "")
+    .replace(/^\s*#\s[^\n]*(\n|$)/, "")
+    .trim()
   const notice =
-    preamble === "" ? [] : ["最初の ## 見出しより前にも本文がある。", ""]
+    preambleBody === "" || doc.sections.length === 0
+      ? []
+      : ["最初の ## 見出しより前にも本文がある。", ""]
   if (mode === "none") {
     return trimEnd([head, "", `${readAll}。`, "", ...notice].join("\n"))
   }

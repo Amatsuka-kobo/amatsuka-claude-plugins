@@ -548,8 +548,8 @@ export function extractHeadings(
   return { headings, truncated }
 }
 
-/** フェンスで囲まれたブロックを取り除く。inline code の抽出前に使う。 */
-function stripFencedBlocks(text: string): string {
+/** フェンスで囲まれたブロックを空行に置き換え、行番号を保つ。inline code の抽出前に使う。 */
+function blankFencedBlocks(text: string): string {
   const kept: string[] = []
   let fenceChar: string | null = null
   let fenceLength = 0
@@ -557,6 +557,7 @@ function stripFencedBlocks(text: string): string {
     const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine
     const rest = /^ {4,}/.test(line) ? line : line.replace(/^ {0,3}/, "")
     if (fenceChar !== null) {
+      kept.push("")
       const close = new RegExp(`^(\\${fenceChar}{${fenceLength},})[ \\t]*$`)
       if (close.test(rest)) {
         fenceChar = null
@@ -569,6 +570,7 @@ function stripFencedBlocks(text: string): string {
       const marker = open[1] ?? ""
       fenceChar = marker[0] ?? null
       fenceLength = marker.length
+      kept.push("")
       continue
     }
     kept.push(line)
@@ -576,18 +578,16 @@ function stripFencedBlocks(text: string): string {
   return kept.join("\n")
 }
 
-/** フェンス外の inline code スパンを取り出す。 */
-function extractInlineCode(text: string): string[] {
-  const out: string[] = []
-  const body = stripFencedBlocks(text)
-  const re = /`([^`\n]+)`/g
-  let m = re.exec(body)
-  while (m !== null) {
-    const token = (m[1] ?? "").trim()
-    if (token !== "") out.push(token)
-    m = re.exec(body)
-  }
-  return out
+/** フェンス外の inline code スパンを、1 始まりの行番号と一緒に取り出す。 */
+function extractInlineCode(text: string): { code: string; line: number }[] {
+  return blankFencedBlocks(text)
+    .split("\n")
+    .flatMap((body, index) =>
+      [...body.matchAll(/`([^`]+)`/g)].map((m) => ({
+        code: (m[1] ?? "").trim(),
+        line: index + 1
+      }))
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -1594,8 +1594,8 @@ function diffDirectories(
   // AI が確かめる材料として返す。
   const seen = new Set<string>()
   const unconfirmed: string[] = []
-  for (const raw of extractInlineCode(text)) {
-    const token = raw.replace(/\/+$/, "")
+  for (const { code, line } of extractInlineCode(text)) {
+    const token = code.replace(/\/+$/, "")
     if (token === "" || seen.has(token)) continue
     seen.add(token)
     // ワイルドカードを含むものはディレクトリではなく glob なので見ない。
@@ -1606,7 +1606,7 @@ function diffDirectories(
     // `.` と `..` の区間を含むパスは、プロジェクトの外を確かめないよう見ない。
     if (token.split("/").some((seg) => seg === "." || seg === "..")) continue
     if (existsFromRoot(result.root, token)) continue
-    unconfirmed.push(token)
+    unconfirmed.push(`${token}(${line} 行目)`)
   }
   if (unconfirmed.length > 0) {
     skipped.push(

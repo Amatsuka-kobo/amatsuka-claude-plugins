@@ -787,6 +787,19 @@ test("ディレクトリ: 文書が空なら突き合わせない", () => {
   expect(skipped.some((s) => s.startsWith("ディレクトリ"))).toBe(false)
 })
 
+test("ディレクトリ: 実在を確かめられないパスに、文書の行番号を添える", () => {
+  const { result } = scanFixture()
+
+  const { skipped } = diffArchitecture({
+    scan: result,
+    text: "## A\n\n```\n`in/fence`\n```\n\n`gone/one` と `gone/two`\n"
+  })
+
+  expect(unconfirmedLine(skipped)).toEndWith(
+    "gone/one(7 行目), gone/two(7 行目)"
+  )
+})
+
 function unconfirmedLine(skipped: string[]): string | undefined {
   return skipped.find((s) => s.startsWith("ディレクトリの実在の未確認"))
 }

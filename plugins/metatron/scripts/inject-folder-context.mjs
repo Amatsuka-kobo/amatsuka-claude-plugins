@@ -808,9 +808,22 @@ function toLf(text) {
 function trimEnd(text) {
   return text.replace(/\s+$/, "");
 }
-function firstSentence(text) {
-  const at = text.search(/。|\.\s/);
-  return at >= 0 ? text.slice(0, at + 1) : text;
+var SENTENCE_END = /。|(?<!\b(?:e\.g|i\.e|etc|vs|cf))\.\s/i;
+var MAX_SENTENCE_LINES = 5;
+function firstSentence(scan, from, first) {
+  let text = first;
+  for (let i = from + 1;; i++) {
+    const at = `${text} `.search(SENTENCE_END);
+    if (at >= 0)
+      return text.slice(0, at + 1);
+    if (i >= scan.lines.length || i > from + MAX_SENTENCE_LINES)
+      return first;
+    const next = scan.lines[i].text.trim();
+    if (scan.insideFence[i] || next === "" || /^(#{1,6}\s|[-*+]\s|\d+[.)]\s|>|\||<!--|`{3,}|~{3,})/.test(next)) {
+      return first;
+    }
+    text += /[^\x20-\x7e]$/.test(text) ? next : ` ${next}`;
+  }
 }
 function isTableDelimiter(line) {
   return line.includes("|") && /^[-\s|:]+$/.test(line);
@@ -860,7 +873,7 @@ function summarizeSection(section) {
     const prose = trimEnd(line.replace(/^([-*+]|\d+[.)])\s+/, "").replace(/^>\s?/, "")).trim();
     if (prose === "")
       continue;
-    return firstSentence(prose);
+    return firstSentence(scan, i, prose);
   }
   return null;
 }
@@ -869,7 +882,8 @@ function renderArchitecture(relative, absolutePath, doc, mode) {
   const head = `## 技術的前提(${relative})`;
   const readAll = `全文は ${absolutePath} を Read する`;
   const preamble = trimEnd(toLf(doc.preamble).replace(/^\s*#\s[^\n]*(\n|$)/, "")).trim();
-  const notice = preamble === "" ? [] : ["最初の ## 見出しより前にも本文がある。", ""];
+  const preambleBody = toLf(doc.preamble).replace(/^---\n[\s\S]*?\n---(\n|$)/, "").replace(/^\s*#\s[^\n]*(\n|$)/, "").trim();
+  const notice = preambleBody === "" || doc.sections.length === 0 ? [] : ["最初の ## 見出しより前にも本文がある。", ""];
   if (mode === "none") {
     return trimEnd([head, "", `${readAll}。`, "", ...notice].join(`
 `));
