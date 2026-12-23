@@ -10,9 +10,6 @@ on:
     - cron: "17 5 * * 1"
       timezone: "Asia/Tokyo"
   workflow_dispatch:
-  # 動作確認のための一時的な指定
-  push:
-    branches: ["ci/801-macos-weekly"]
 
 permissions:
   contents: read
