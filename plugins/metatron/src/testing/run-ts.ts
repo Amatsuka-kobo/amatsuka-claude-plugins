@@ -1,3 +1,4 @@
+import { afterAll } from "bun:test"
 import {
   type ExecFileOptions,
   type ExecFileSyncOptions,
@@ -29,7 +30,16 @@ const OUT_NAMES: Record<string, string> = { "metatron-cli": "metatron" }
 let outDir: string | null = null
 const bundles = new Map<string, string>()
 
-// bun test は exit の後始末を呼ばずに終わり、.test-bundle-* を残す。次に作るときに古いものを消す。
+// bun test では process の exit イベントが発火しないので、afterAll で消す。
+// 並列にしないとこのモジュールは次のファイルでも使われるので、消したバンドルを忘れて作り直せるようにする
+afterAll(() => {
+  if (!outDir) return
+  fs.rmSync(outDir, { recursive: true, force: true, maxRetries: 5 })
+  outDir = null
+  bundles.clear()
+})
+
+// 強制終了と、並列にしない bun test では .test-bundle-* が残ることがある。次に作るときに古いものを消す。
 // ponytail: 30 分より古いものだけを消す。同時に動く別のテストのバンドルを消さないため。WSL2 は時計の補正で Date.now() が進むので余裕を取る
 function removeStaleBundles(): void {
   const limit = Date.now() - 30 * 60 * 1000
@@ -50,11 +60,9 @@ function bundledScript(script: string): string {
   if (!outDir) {
     removeStaleBundles()
     const dir = fs.mkdtempSync(path.join(PLUGIN_ROOT, ".test-bundle-"))
-    const cleanup = () => fs.rmSync(dir, { recursive: true, force: true })
-    process.on("exit", cleanup)
-    // SIGTERM で止められたときは exit が発火しないので、ここで後始末して終わる。bun test は終了時に exit を呼ばないので、下の removeStaleBundles が残りを消す。
+    // SIGTERM で止められたときは afterAll が動かないので、ここで後始末して終わる
     process.on("SIGTERM", () => {
-      cleanup()
+      fs.rmSync(dir, { recursive: true, force: true })
       process.exit(143)
     })
     outDir = dir

@@ -1,8 +1,10 @@
+import { afterAll } from "bun:test"
 import { type ExecFileSyncOptions, execFileSync } from "node:child_process"
 import fs from "node:fs"
 import { createRequire } from "node:module"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
+import { isMainThread } from "node:worker_threads"
 import esbuild from "esbuild"
 
 const TSX_CLI = createRequire(import.meta.url).resolve("tsx/cli")
@@ -19,17 +21,28 @@ const PLUGIN_ROOT = path.resolve(
 let outDir: string | null = null
 const bundles = new Map<string, string>()
 
+// bun test では process の exit イベントが発火しないので、afterAll で消す。
+// テストが Worker の中でも読み込む。Worker は afterAll を登録できず、exit は発火する。
+// 並列にしないとこのモジュールは次のファイルでも使われるので、消したバンドルを忘れて作り直せるようにする
+if (isMainThread) afterAll(cleanup)
+else process.on("exit", cleanup)
+
+function cleanup(): void {
+  if (!outDir) return
+  fs.rmSync(outDir, { recursive: true, force: true, maxRetries: 5 })
+  outDir = null
+  bundles.clear()
+}
+
 export function bundledScript(script: string): string {
   const cached = bundles.get(script)
   if (cached) return cached
   if (!outDir) {
     removeStaleBundles()
     const dir = fs.mkdtempSync(path.join(PLUGIN_ROOT, ".test-bundle-"))
-    const cleanup = () => fs.rmSync(dir, { recursive: true, force: true })
-    process.on("exit", cleanup)
-    // SIGTERM で止められたときは exit が発火しないので、ここで後始末して終わる。bun test は終了時に exit を呼ばないので、下の removeStaleBundles が残りを消す。
+    // SIGTERM で止められたときは afterAll が動かないので、ここで後始末して終わる
     process.on("SIGTERM", () => {
-      cleanup()
+      fs.rmSync(dir, { recursive: true, force: true })
       process.exit(143)
     })
     outDir = dir
@@ -51,7 +64,7 @@ export function bundledScript(script: string): string {
   return outfile
 }
 
-// bun test は exit の後始末を呼ばずに終わり、.test-bundle-* を残す。次に作るときに古いものを消す。
+// 強制終了と、並列にしない bun test では .test-bundle-* が残ることがある。次に作るときに古いものを消す。
 // ponytail: 30 分より古いものだけを消す。同時に動く別のテストのバンドルを消さないため。WSL2 は時計の補正で Date.now() が進むので余裕を取る
 function removeStaleBundles(): void {
   const limit = Date.now() - 30 * 60 * 1000
