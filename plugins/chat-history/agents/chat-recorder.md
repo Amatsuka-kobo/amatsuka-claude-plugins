@@ -37,11 +37,11 @@ background: true
    chat-history-run prepare-chat-recording.mjs --project '<projectDir>' --transcript '<transcriptPath>' --session-key '<sessionKey>' --attempt-id '<attemptId>' --target-line <targetLine>
    ```
 
-2. JSON の `skillContract`、`conversation`、`recordTarget`、`sessionNumber`、`tailContext`、`recordSlugExample`、`metadataHints` に厳密に従い、次を作る
+2. JSON の `skillContract`、`conversation`、`workerName`、`date`、`recordTarget`、`sessionNumber`、`tailContext`、`recordSlugExample`、`metadataHints` に厳密に従い、次を作る
    - セッション要旨 1 行
    - INDEX の要旨 1 行。パス・日付・作業者名は書かない(スクリプトが付ける)。`|` と改行を含めない
    - `recordTarget.appendMode=false` のときだけ、ヘッダー(`# <題名>` とメタ情報の箇条書き)。`- セッション ID:` の行は書かない(スクリプトが付ける)
-   - `recordTarget.relativePath=null` のときだけ、内容を表すケバブケースのトピック名。`recordSlugExample` と同じ形式にする。**ディレクトリ・時刻のプレフィックス・拡張子を含めない**。先頭を 4 桁の数字にしない
+   - `recordTarget.relativePath=null` のときだけ、内容を表すケバブケースのトピック名。半角の英小文字・数字・ハイフンだけの 80 字以内で、`recordSlugExample` と同じ形式にする。**ディレクトリ・時刻のプレフィックス・拡張子を含めない**。先頭を 4 桁の数字にしない
 3. 手順 1 の JSON の `sessionTitleFile` と `indexSummaryFile` へ、セッション要旨と INDEX の要旨をそれぞれ Write する。`recordTarget.appendMode=false` のときは `headerFile` へヘッダーも Write する。それ以外のファイルを Write しない
 4. Bash で次を 1 回実行する。`recordTarget.appendMode` の値で使うコマンドを選ぶ
 
