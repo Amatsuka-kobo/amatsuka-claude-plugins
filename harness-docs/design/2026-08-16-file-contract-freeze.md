@@ -302,7 +302,7 @@ Mermaid 図やコードブロックの中の `##` を見出しと誤認しない
 
 同名の見出しが複数あるときは**最初のものを採る**。
 
-### 4-3. `unclosed_fence` の扱い(2 層に分かれる)
+### 4-3. `unclosed_fence` の扱い
 
 | 経路 | 挙動 |
 | --- | --- |
@@ -311,12 +311,13 @@ Mermaid 図やコードブロックの中の `##` を見出しと誤認しない
 
 ARCHITECTURE の書き込みは、スキルが編集ツールで直接行う。書いた後に、`get architecture` の警告で `unclosed_fence` が無いことを、`get domains` と `check` で §1 のブロックが読めることを確かめ、誤りがあれば直す。
 
-**「読み取り・注入経路」「検査の経路」の定義**(以後この文書ではこの定義で用いる)
+**「書き込み経路」「読み取り・注入経路」「検査の経路」の定義**(以後この文書ではこの定義で用いる)
 
 | 経路 | 該当するもの |
 | --- | --- |
-| 読み取り・注入経路(第 1 層・フェイルオープン) | `get config` / `get architecture` / `get domains` / `scan` / `diff-architecture` / 本文を注入する hook |
-| 検査の経路(第 2 層) | `check` |
+| 書き込み経路(第 1 層・フェイルクローズド) | `init-config` / `move-architecture` |
+| 読み取り・注入経路(第 2 層・フェイルオープン) | `get config` / `get architecture` / `get domains` / `scan` / `diff-architecture` / 本文を注入する hook |
+| 検査の経路(第 3 層) | `check` |
 
 ### 4-4. `## システム概要` と `## ディレクトリ構成` の要件
 
@@ -728,7 +729,7 @@ node <metatron-plugin-root>/scripts/metatron.mjs <subcommand> [options]
 - 出力は**常に JSON を stdout へ**。人間向けの補足は stderr へ。
 - 読み取り系は**常に exit 0**(「読めなかった」も事実として JSON で返す)。
 - 書き込み系は成功で exit 0、拒否・失敗で**非 0**。理由は JSON の `error` に入れる。
-- 検査系(`check`)は別の層であり、読み取りの層(常に exit 0)にも書き込みの層にも当たらない。lint に組み込めるよう、終了コードで結果を分ける。引数は取らない。
+- 検査系(`check`)は第 3 の層であり、読み取りの層(常に exit 0)にも書き込みの層にも当たらない。lint に組み込めるよう、終了コードで結果を分ける。引数は取らない。
 
   | 終了コード | 意味 |
   | --- | --- |

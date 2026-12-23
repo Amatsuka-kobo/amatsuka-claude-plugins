@@ -732,6 +732,24 @@ test("AT6: 未作成の正本は init を案内し、移す候補があるとき
   )
 })
 
+test("AT7: 移せない拡張子の候補は、未作成の案内に載せない", () => {
+  const root = mkTmp()
+  writeFile(
+    root,
+    "metatron.config.json",
+    '{"version":1,"paths":{"architecture":["docs/ARCH.md","x.txt"]}}'
+  )
+  writeFile(root, "x.txt", "x\n")
+  const target = path.join(root, "ARCHITECTURE.md")
+  expect(runCli(["get", "architecture"], root).json?.message).toBe(
+    `${target} は未作成です。/metatron:init で作成します。`
+  )
+  writeFile(root, "docs/ARCH.md", ARCHITECTURE)
+  expect(runCli(["get", "architecture"], root).json?.message).toBe(
+    `${target} は未作成です。docs/ARCH.md を /metatron:update で移します。`
+  )
+})
+
 // #290: docRoot の外を指す symlink の文書は、本文を出さずに理由を返す。
 function outsideLinkRoot(): { root: string; secret: string } {
   const outside = mkTmp()

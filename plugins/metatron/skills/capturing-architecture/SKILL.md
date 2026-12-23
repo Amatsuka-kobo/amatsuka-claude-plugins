@@ -133,7 +133,7 @@ init が作るのは、`get config` の `docRoot` の `ARCHITECTURE.md` だけ�
 - 新しく作る文書は `# ARCHITECTURE` で始め、セクションを `../../references/architecture-format.md` の順に並べる。
 - 生成対象から外した単位と否認された単位は書かない。
 
-## 9. 完了報告
+## 6. 完了報告
 
 - CLAUDE.md へ移す案があれば、その文面を示す。CLAUDE.md への追記は、ユーザーに頼まれたときだけ、追記する位置を示して承認を得てから Edit で行う。
 - 書き込んだファイルのパスと、承認された単位の一覧を報告する。

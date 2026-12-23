@@ -3005,7 +3005,8 @@ function runGetArchitecture(ctx) {
     return;
   }
   if (!file.exists) {
-    const next = target.path !== config.architecturePath ? "" : config.migrationCandidates.length > 0 ? `${config.migrationCandidates.join("、")} を /metatron:update で移します。` : "/metatron:init で作成します。";
+    const movable = config.migrationCandidates.filter((p) => path9.extname(p).toLowerCase() === ".md");
+    const next = target.path !== config.architecturePath ? "" : movable.length > 0 ? `${movable.join("、")} を /metatron:update で移します。` : "/metatron:init で作成します。";
     emitReadFailure(command, "not_created", `${target.path} は未作成です。${next}`, {
       path: target.path,
       exists: false,

@@ -45,7 +45,7 @@ export const ARCHITECTURE_LINE_LIMIT = 200
 
 /**
  * 改行コードを揃えて行に分ける。末尾の改行の後ろの空要素は含めない。
- * `cli/diff.ts` の diff と行数も、この分け方を使う。
+ * 行数の数え方もこの分け方を使う。
  */
 export function splitTextLines(text: string): string[] {
   if (text === "") return []

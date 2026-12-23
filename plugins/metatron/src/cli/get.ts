@@ -147,11 +147,15 @@ export function runGetArchitecture(ctx: GetContext): void {
   }
 
   if (!file.exists) {
+    // move-architecture が移せるのは .md だけなので、ほかの候補は案内しない。
+    const movable = config.migrationCandidates.filter(
+      (p) => path.extname(p).toLowerCase() === ".md"
+    )
     const next =
       target.path !== config.architecturePath
         ? ""
-        : config.migrationCandidates.length > 0
-          ? `${config.migrationCandidates.join("、")} を /metatron:update で移します。`
+        : movable.length > 0
+          ? `${movable.join("、")} を /metatron:update で移します。`
           : "/metatron:init で作成します。"
     emitReadFailure(
       command,
