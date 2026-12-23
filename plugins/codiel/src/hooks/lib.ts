@@ -57,6 +57,35 @@ function realOrAncestor(p: string): string {
   }
 }
 
+// abs か、abs のまだ無い祖先のどれかが、指す先の無い symlink か
+export function hasDanglingLink(abs: string): boolean {
+  let cur = abs
+  for (;;) {
+    try {
+      if (!fs.lstatSync(cur).isSymbolicLink()) return false
+      try {
+        fs.realpathSync(cur)
+        return false
+      } catch {
+        return true
+      }
+    } catch {
+      const parent = path.dirname(cur)
+      if (parent === cur) return false
+      cur = parent
+    }
+  }
+}
+
+// p が dir そのものか、その配下か
+export function isUnder(p: string, dir: string): boolean {
+  const rel = path.relative(dir, p)
+  return (
+    rel === "" ||
+    (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel))
+  )
+}
+
 // abs が、進みの表に記録したサブ intent の worktree の中か。中なら、そのサブを返す。
 // 見分けるのは worktree の記録との照合だけで、パスから slug を読み取らない。
 // マージ済みのサブと外したサブは対象にしない。片付けた後の同じパスを、別の単位が使いうるためである

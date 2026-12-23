@@ -11,6 +11,8 @@ import {
   emit,
   findMainRoot,
   findRepoRoot,
+  hasDanglingLink,
+  isUnder,
   pass,
   readStdin,
   resolvePhysicalPath,
@@ -45,26 +47,6 @@ const WORKTREE_REL_RE = /^(\.codiel\/worktrees\/[^/]+\/[^/]+)(?:\/(.*))?$/
 // §6.8 の docs/intents/**(直下の *.md、domains/、持続層の設計資料の design/)。フェーズを問わず通す。
 // 大文字小文字を区別しない FS(macOS・Windows の既定)で綴りを変えても同じに扱うよう、i フラグを付ける。
 const INTENT_DOC_RE = /^docs\/intents\/((domains|design)\/.+|[^/]+\.md$)/i
-
-// abs か、abs のまだ無い祖先のどれかが、指す先の無い symlink か
-function hasDanglingLink(abs: string): boolean {
-  let cur = abs
-  for (;;) {
-    try {
-      if (!fs.lstatSync(cur).isSymbolicLink()) return false
-      try {
-        fs.realpathSync(cur)
-        return false
-      } catch {
-        return true
-      }
-    } catch {
-      const parent = path.dirname(cur)
-      if (parent === cur) return false
-      cur = parent
-    }
-  }
-}
 
 // 実体パスへ解決する。**書き込み先とその親はまだ存在しないことがある**(新規作成)ため、
 // 実在する最も近い祖先を実体パスにして、残りの区間を付け直す。例外は投げない。
@@ -140,15 +122,6 @@ function recordedTests(testsRoot: string): Set<string> {
   }
   walk(testsRoot)
   return found
-}
-
-// p が dir そのものか、その配下か
-function isUnder(p: string, dir: string): boolean {
-  const rel = path.relative(dir, p)
-  return (
-    rel === "" ||
-    (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel))
-  )
 }
 
 // `.codiel/config.json`。testsDir と runsDir を持つので、run の間に書き換えると、テストの保護が

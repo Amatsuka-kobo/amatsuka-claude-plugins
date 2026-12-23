@@ -37,6 +37,30 @@ function realOrAncestor(p) {
     }
   }
 }
+function hasDanglingLink(abs) {
+  let cur = abs;
+  for (;; ) {
+    try {
+      if (!fs.lstatSync(cur).isSymbolicLink())
+        return false;
+      try {
+        fs.realpathSync(cur);
+        return false;
+      } catch {
+        return true;
+      }
+    } catch {
+      const parent = path.dirname(cur);
+      if (parent === cur)
+        return false;
+      cur = parent;
+    }
+  }
+}
+function isUnder(p, dir) {
+  const rel = path.relative(dir, p);
+  return rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
 function subForPath(state, mainRoot, abs) {
   if (state.mode !== "workflow")
     return null;
@@ -575,6 +599,8 @@ export {
   ghPostPhaseProblem,
   gitMainToplevel,
   gitToplevel,
+  hasDanglingLink,
+  isUnder,
   pass,
   pushPhaseProblem,
   readDomains,
