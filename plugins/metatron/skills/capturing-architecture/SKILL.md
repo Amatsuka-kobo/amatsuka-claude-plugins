@@ -25,7 +25,7 @@ description: アーキテクチャ文書(ARCHITECTURE)がまだ無いプロジ�
 
 - 実行するコマンド行は `metatron-run metatron.mjs <サブコマンド>` の形にする。
 - `metatron-run` が見つからないときは、`../../references/cli-usage.md` の呼び方に従う。
-- 絶対パスは、このスキルの Base directory から `../../scripts/metatron.mjs` を解決したものを使う。
+- 絶対パスは、この SKILL.md のあるフォルダから `../../scripts/metatron.mjs` を解決したものを使う。
 - `ARCHITECTURE.md` の本文は自動では読み込まれない。CLAUDE.md に `@ARCHITECTURE.md` を書かない。
 
 ## 起動したフォルダ
@@ -42,7 +42,7 @@ init が書くのは、`get config` の `docRoot` にある管理する文書だ
 4. 起動したフォルダが `docRoot` 直下の `docs` なら、独立した docRoot にしない。`docs/ARCHITECTURE.md` は親で正本へ移す候補として扱われるので、別の名前のフォルダを使うよう伝えて終える。
 5. どれでもなければ、AskUserQuestion で尋ねる。問うのは、起動したフォルダを独立した docRoot にするかである。
    - 選択肢は「独立した docRoot にして、このフォルダに作る」と「今の docRoot(`docRoot` のパス)の文書を対象にする」の 2 つとする。
-   - 問いには、作る設定ファイル(`<起動したフォルダ>/metatron.config.json` に `{ "version": 1 }`)と、その影響を書く。
+   - 問いには、作る設定ファイル(`<起動したフォルダ>/metatron.config.json` に `{ "version": 1 }`)を書く。
    - 独立した docRoot にするときは、Write で設定ファイルを作り、`get config` を実行し直す。`docRoot` が起動したフォルダの実体パスに変わったことを確かめてから進む。
    - 今の docRoot を対象にするときで、依頼がこのフォルダの文書を作ることだったときは、独立した docRoot にしないと作れないことを伝えて終える。それ以外は今の `docRoot` の文書を対象にして進む。
 
@@ -60,7 +60,7 @@ init が書くのは、`get config` の `docRoot` にある管理する文書だ
 | 選択肢 | 説明に入れること |
 | --- | --- |
 | `ARCHITECTURE.md` | 本文は自動では読み込まれず、AI が必要なときに開く。更新はスキルで行う |
-| `CLAUDE.md` | metatron を入れていない人にも効き、自由に編集できる。ドメインマップは望んだときだけ書く。書かないと、codiel が新しい run のたびに、担当範囲を持たない実行でよいかを尋ねる |
+| `CLAUDE.md` | ハーネスが毎セッション読み込み、自由に編集できる。ドメインマップは望んだときだけ書く。書かないと、codiel が新しい run のたびに、担当範囲を持たない実行でよいかを尋ねる |
 | `AGENTS.md` | `CLAUDE.md` と同じ |
 
 - `docRoot` の `CLAUDE.md` が `@AGENTS.md` の取り込み行だけのときは、`AGENTS.md` を推奨にする。それ以外では推奨を付けない。

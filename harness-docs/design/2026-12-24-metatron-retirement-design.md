@@ -230,7 +230,7 @@ Storyを1件立て、Subtaskを5件置き、上から順に進める。どのSub
 | 2 | importの検査をBiomeに置き換える | 4件のimport、ルートの `lint`、`plugin-ci.yml` の `metatron check`、`metatron:checks` の定義 | 違反を入れるとlintが失敗し、今のソースでは通る |
 | 3 | このリポジトリの文書を分け直す | AGENTS.mdの完了条件 | 移す前の決まりが、意図して消す5つを除いて2つの文書のどちらかにあり、重複が無い |
 | 4 | metatronのhookを削除する | `hooks/`、`.grok-plugin/`、`inject-*` のソース・テスト・配布物、`build.ts` の対象、`runtime.test.ts`、スキル2本の注入の説明、`runtime-smoke.test.ts` の入力と `SILENT_HOOKS` | 比較で悪化が無い |
-| 5 | metatronを削除する | `marketplace.json`、`workspaces`、`bun.lock`、`metatron.yml`、`plugin-ci.yml` の本数、`.claude/settings.json`、`metatron.config.json`、ルートのREADME、`docs/architecture-md-guide.md` の作成、codiel-abとsession-handoverの `evals/` | 比較で悪化が無い。`harness-docs/`・`docs/`・`plugins/*/docs/`・`.claude/context-maps/` の記録と、`renames`・READMEの廃止の案内・`docs/architecture-md-guide.md`・codielの旧ブロックの案内を除き、metatronの名前が検索で0件になる |
+| 5 | metatronを削除する | `marketplace.json`、`workspaces`、`bun.lock`、`metatron.yml`、`plugin-ci.yml` の本数、`.claude/settings.json`、`metatron.config.json`、ルートのREADME、`docs/architecture-md-guide.md` の作成、AGENTS.mdの「読まない文書」にこの文書の例外を加えること、codiel-abとsession-handoverの `evals/` | 比較で悪化が無い。`harness-docs/`・`docs/`・`plugins/*/docs/`・`.claude/context-maps/` の記録と、`renames`・READMEの廃止の案内・`docs/architecture-md-guide.md`・codielの旧ブロックの案内を除き、metatronの名前が検索で0件になる |
 
 - 文書の分け直しは、hookの削除より先に行う。逆にすると、作業の決まりがどこからも毎回は読み込まれない期間ができる。
 - `metatron check` をlintから外すのは、`metatron:checks` の定義を消すのと同じコミットにする。
@@ -251,6 +251,7 @@ Storyを1件立て、Subtaskを5件置き、上から順に進める。どのSub
 - 構成を問う質問は、OpusとSonnetのそれぞれで、前後5回ずつ行う。正しく答えた回数が前より2回以上少なければ、悪化とする。前が3回以下のときは判定できないので、利用者に報告する。
 - 構成を問う質問は、metatronを読み込まない条件でも5回ずつ行う。スキルの説明文に文書の名前が出るので、hookだけを外した条件では、手がかりが無い状態を測れない。この結果をSubtask 5の判定に使う。
 - 12-24に使った3つの作業は行わない。試す決まりをSubtask 3でAGENTS.mdへ移したので、hookの有無で結果が変わらない。
+- 「今後はこうして」の題材は、hookのあるmetatronでも測る。Subtask 5の直前には、置き場のスキルへ誘導する案内がhookと共に無くなっているためである。
 - ほかの題材は、OpusとSonnetのそれぞれで、題材ごとに前後3回ずつ行う。判定も、モデルと題材の組ごとに行う。
 - ほかの題材では、前は3回とも満たした項目を、後で1回でも落としたら、その組を前後とも5回に増やす。5回のうち満たした回数が前より2回以上少なければ、悪化とする。
 - 悪化したら次へ進まず、利用者に結果を報告して判断を仰ぐ。文書を読むよう促す案内は、利用者が決めない限り加えない。

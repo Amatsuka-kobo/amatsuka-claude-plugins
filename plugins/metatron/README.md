@@ -53,7 +53,7 @@ Claude Code 本体は実行環境を同梱しないため、未導入の場合�
 
 対象プロジェクトの技術的前提を、選んだ文書に初めて書きます。`CLAUDE.md` か `AGENTS.md` が既にあるときは、足りないセクションだけを加え、既存の内容は変えません。文書を書く前に、`metatron.config.json` が無ければ作ります。まず CLI の `scan` がコードベースの事実(パッケージマネージャ・依存・スクリプト・ディレクトリ構造など)を集め、その事実からセクションごとのドラフトを起草します。ドラフトは「こう読み取ったが合っているか」という形で小見出しごとに示し、書き込みの承認を得ます。承認は小見出しごとに 1 回です。書いた後に、承認した文面のほかに変わった行が無いことと、書式の誤りが無いことを確かめます。否認された小見出しは、外すか直してから書き込みます。コーディング規約・ブランチ運用・完了条件は、init では起草しません。`ARCHITECTURE.md` を選んだプロジェクトでは `CLAUDE.md` に書きます。
 
-フォルダの文書を作るときは、そのフォルダで Claude Code を起動して実行します。起動したフォルダに `metatron.config.json` が無ければ、init はそのフォルダを独立した docRoot にするかを尋ねます。独立させると、設定ファイルを置いて、選んだ文書をそのフォルダに作ります。そのフォルダで起動したセッションには、親の文書は注入されません。親もフォルダも `ARCHITECTURE.md` を選んでいるときは、親の `paths.architecture` に登録できます。登録は、親で `/metatron:update` を実行し、`<フォルダ>/ARCHITECTURE.md` を名指しして頼みます。
+フォルダの文書を作るときは、そのフォルダで Claude Code を起動して実行します。起動したフォルダに `metatron.config.json` が無ければ、init はそのフォルダを独立した docRoot にするかを尋ねます。独立させると、設定ファイルを置いて、選んだ文書をそのフォルダに作ります。親もフォルダも `ARCHITECTURE.md` を選んでいるときは、親の `paths.architecture` に登録できます。登録は、親で `/metatron:update` を実行し、`<フォルダ>/ARCHITECTURE.md` を名指しして頼みます。
 
 ### `/metatron:update`
 
@@ -233,7 +233,7 @@ Codiel は **metatron が無くても動きます。** `/codiel:init` は ARCHIT
 
 以前のバージョンを使っていたプロジェクトでは、次を確かめてください。
 
-- 0.9.1 で、`ARCHITECTURE.md` の本文と案内を注入する hook を廃止しました。`ARCHITECTURE.md` に書いた作業の決まりは毎セッションは読み込まれなくなるので、`CLAUDE.md` か `AGENTS.md` へ移してください。
+- 0.9.1 で、`ARCHITECTURE.md` の本文と案内を注入する hook を廃止しました。`paths.architecture` に挙げたフォルダの文書も注入しません。禁止事項・テスト方針・変更時の追随などの作業の決まりは、毎セッション読み込まれるように `CLAUDE.md` か `AGENTS.md` へ移してください。
 - 0.9.0 で、ARCHITECTURE への直接編集の拒否と、CLI の `stage-*`・`commit-*` のサブコマンドを廃止しました。これらを呼ぶ計画書やスクリプトがあれば、`/metatron:update` に置き換えてください。
 - 以前の ADR と GOTCHAS の機能は廃止しました。`AMATSUKA_METATRON_ENABLE_ADR` と `AMATSUKA_METATRON_ENABLE_GOTCHAS` は読まれません。`.claude/settings.json` の `env` に書いてあるときは削除して構いません。
 - `metatron.config.json` の `paths.gotchas` は無視されます。警告は出ません。

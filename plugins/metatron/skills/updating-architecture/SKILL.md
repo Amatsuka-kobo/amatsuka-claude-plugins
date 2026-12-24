@@ -11,7 +11,7 @@ description: 既にある技術的前提の文書の更新に必ず使用する�
 
 - 実行するコマンド行は `metatron-run metatron.mjs <サブコマンド>` の形にする。
 - `metatron-run` が見つからないときは、`../../references/cli-usage.md` の呼び方に従う。
-- 絶対パスは、このスキルの Base directory から `../../scripts/metatron.mjs` を解決したものを使う。
+- 絶対パスは、この SKILL.md のあるフォルダから `../../scripts/metatron.mjs` を解決したものを使う。
 - 出力の読み方・失敗時の扱い・文書への書き方は `../../references/cli-usage.md` を読む。
 - `ARCHITECTURE.md` の本文は自動では読み込まれない。CLAUDE.md に `@ARCHITECTURE.md` を書かない。
 - 文書の言語と、書式に無い内容の扱いは、`../../references/architecture-format.md` の「文書の言語」と「書式に無い内容」に従う。

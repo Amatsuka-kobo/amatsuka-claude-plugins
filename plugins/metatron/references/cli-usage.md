@@ -4,7 +4,7 @@
 metatron-run metatron.mjs <subcommand> [options]
 ```
 
-`metatron-run` が見つからないときは、`node "<cli.path>" <subcommand>` で呼ぶ。`<cli.path>` は、スキルの Base directory から `../../scripts/metatron.mjs` を解決した絶対パス(`get config` の出力の `cli.path` と同じ値)を使う。
+`metatron-run` が見つからないときは、`node "<cli.path>" <subcommand>` で呼ぶ。`<cli.path>` は、起動したスキルの SKILL.md のあるフォルダから `../../scripts/metatron.mjs` を解決した絶対パス(`get config` の出力の `cli.path` と同じ値)を使う。
 
 ## サブコマンド
 
