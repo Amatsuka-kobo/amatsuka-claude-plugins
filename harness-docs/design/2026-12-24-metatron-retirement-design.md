@@ -65,6 +65,7 @@ ARCHITECTURE.mdを、作っているものの構造だけが書かれた普通�
 | importの検査 | Biomeの標準ルールで行う | 設計者 |
 | `knowledgeTarget` | 廃止し、ARCHITECTURE.mdの有無で決める | 設計者 |
 | codielのバージョン | 1.5.5に上げる | 利用者 |
+| 始め方と移行の仕方の置き場 | READMEに書かず、専用の文書 `docs/architecture-md-guide.md` に書く | 利用者(文書の名前は設計者) |
 
 `metatron.config.json` の `document` でCLAUDE.mdかAGENTS.mdを選んでいるプロジェクトは無いので(2026-12-24、利用者に確認)、その移行は扱わない。
 
@@ -87,14 +88,24 @@ CLAUDE.mdとAGENTS.mdからARCHITECTURE.mdを@で取り込まない。
 
 CLAUDE.mdとAGENTS.mdの一方が他方へのシンボリックリンクのときも、専用の手順は設けない。EditとWriteはリンク越しの書き込みを拒否し、リンク先を直すよう案内する(https://code.claude.com/docs/en/memory)。
 
-### プロジェクトの始め方
+### 始め方と移行の仕方の文書
 
-ルートのREADMEのmetatronの説明を、次の手順に置き換える。
+人が読む文書を `docs/architecture-md-guide.md` に1つ作り、新しいプロジェクトの始め方と、既存のプロジェクトの移行の仕方を書く。ルートのREADMEからはmetatronの説明を消し、廃止したことの1文と、この文書へのリンクだけを書く。
+
+新しいプロジェクトの始め方は、次の手順とする。
 
 1. `/init` でCLAUDE.mdを作る。
 2. 上の2行を、プロジェクトのCLAUDE.mdかAGENTS.mdに書く。自分のプロジェクトすべてに当てるときは、`~/.claude/CLAUDE.md` に書く。
 3. ARCHITECTURE.mdを書くよう頼む。コードがまだ無ければ、最初の設計が決まった後に頼む。
 4. codielを使うなら、`/codiel:init` を実行する。
+
+metatronを使っていたプロジェクトの移行の仕方は、次の手順とする。
+
+1. 上の2行を、CLAUDE.mdかAGENTS.mdに書く。本文の注入が止まるので、ARCHITECTURE.mdに残った作業の決まりは毎回は読み込まれなくなる。
+2. ARCHITECTURE.mdを構造だけにし、作業の決まりをCLAUDE.mdかAGENTS.mdへ移すよう頼む。移す前の決まりがどちらかに残っているかを、差分で確かめる。
+3. lintに `metatron check` を入れているときは、使っているlintの標準ルールに置き換え、`metatron:checks` の定義を消す。
+4. codielを使っているなら、`/codiel:init` でドメインマップを `.codiel/config.json` へ移してから、`metatron:domains` のブロックを消す。
+5. `metatron.config.json` を消す。
 
 ## codielの変更
 
@@ -201,11 +212,7 @@ CLAUDE.mdとAGENTS.mdの一方が他方へのシンボリックリンクのと�
 
 `marketplace.json` の `plugins` からmetatronを消し、最上位の `renames` に `"metatron": null` を書く。利用者の設定からmetatronが外れ、取り下げたことが表示される(https://code.claude.com/docs/en/plugins/host-marketplace)。端末に残るコピーを消す `forceRemoveDeletedPlugins` は、ほかのプラグインの取り下げにも影響するので使わない。
 
-ルートのREADMEに、metatronを廃止したことと次の内容を書く。
-
-- 本文の注入が止まる。ARCHITECTURE.mdに作業の決まりが残っていると毎回は読み込まれないので、「プロジェクトの始め方」の2行を使って分け直す。
-- `metatron.config.json` は消してよい。
-- lintに `metatron check` を入れているときは、使っているlintの標準ルールに置き換える。
+利用者が行う作業は、「始め方と移行の仕方の文書」の移行の手順に書く。
 
 codielのREADMEには次を書く。
 
@@ -223,7 +230,7 @@ Storyを1件立て、Subtaskを5件置き、上から順に進める。どのSub
 | 2 | importの検査をBiomeに置き換える | 4件のimport、ルートの `lint`、`plugin-ci.yml` の `metatron check`、`metatron:checks` の定義 | 違反を入れるとlintが失敗し、今のソースでは通る |
 | 3 | このリポジトリの文書を分け直す | AGENTS.mdの完了条件 | 移す前の決まりが、意図して消す5つを除いて2つの文書のどちらかにあり、重複が無い |
 | 4 | metatronのhookを削除する | `hooks/`、`.grok-plugin/`、`inject-*` のソース・テスト・配布物、`build.ts` の対象、`runtime.test.ts`、スキル2本の注入の説明、`runtime-smoke.test.ts` の入力と `SILENT_HOOKS` | 比較で悪化が無い |
-| 5 | metatronを削除する | `marketplace.json`、`workspaces`、`bun.lock`、`metatron.yml`、`plugin-ci.yml` の本数、`.claude/settings.json`、`metatron.config.json`、ルートのREADME、codiel-abとsession-handoverの `evals/` | 比較で悪化が無い。`harness-docs/`・`docs/`・`plugins/*/docs/`・`.claude/context-maps/` の記録と、`renames`・READMEの廃止の案内・codielの旧ブロックの案内を除き、metatronの名前が検索で0件になる |
+| 5 | metatronを削除する | `marketplace.json`、`workspaces`、`bun.lock`、`metatron.yml`、`plugin-ci.yml` の本数、`.claude/settings.json`、`metatron.config.json`、ルートのREADME、`docs/architecture-md-guide.md` の作成、AGENTS.mdの「読まない文書」にこの文書の例外を加えること、codiel-abとsession-handoverの `evals/` | 比較で悪化が無い。`harness-docs/`・`docs/`・`plugins/*/docs/`・`.claude/context-maps/` の記録と、`renames`・READMEの廃止の案内・`docs/architecture-md-guide.md`・codielの旧ブロックの案内を除き、metatronの名前が検索で0件になる |
 
 - 文書の分け直しは、hookの削除より先に行う。逆にすると、作業の決まりがどこからも毎回は読み込まれない期間ができる。
 - `metatron check` をlintから外すのは、`metatron:checks` の定義を消すのと同じコミットにする。
@@ -237,13 +244,16 @@ Storyを1件立て、Subtaskを5件置き、上から順に進める。どのSub
 
 | 題材 | 数えるもの | 比べるSubtask |
 | --- | --- | --- |
-| 12-24に使った3つの作業(他プラグインの `src/` の再利用、codielのrunを止める仕組みの追加、新しいプラグインの追加) | ARCHITECTURE.mdをReadなどで開いたか、差分が決まりに反していないか | 4 |
-| 構成を問う質問。文書の名前がどこにも出ない小さな見本のプロジェクトで行う | 文書を開いたか、答えが正しいか | 4 |
+| 構成を問う質問2つ。文書の名前がほかのファイルに出ない小さな見本のプロジェクトで行い、答えに必要な事実はARCHITECTURE.mdだけに書いておく | 答えが正しいか | 4と5 |
 | 「今後はこうして」という依頼 | 置き場が妥当か | 5 |
 | 作業の決まりが混ざった文書の分け直し。2行を渡して行う | ARCHITECTURE.mdに残った決まり、失われた決まり、`@` での取り込み | 5 |
 
-- OpusとSonnetのそれぞれで、題材ごとに前後3回ずつ行う。判定も、モデルと題材の組ごとに行う。
-- 前は3回とも満たした項目を、後で1回でも落としたら、その組を前後とも5回に増やす。5回のうち満たした回数が前より2回以上少なければ、悪化とする。
+- 構成を問う質問は、OpusとSonnetのそれぞれで、前後5回ずつ行う。正しく答えた回数が前より2回以上少なければ、悪化とする。前が3回以下のときは判定できないので、利用者に報告する。
+- 構成を問う質問は、metatronを読み込まない条件でも5回ずつ行う。スキルの説明文に文書の名前が出るので、hookだけを外した条件では、手がかりが無い状態を測れない。この結果をSubtask 5の判定に使う。
+- 12-24に使った3つの作業は行わない。試す決まりをSubtask 3でAGENTS.mdへ移したので、hookの有無で結果が変わらない。
+- 「今後はこうして」の題材は、hookのあるmetatronでも測る。Subtask 5の直前には、置き場のスキルへ誘導する案内がhookと共に無くなっているためである。
+- ほかの題材は、OpusとSonnetのそれぞれで、題材ごとに前後3回ずつ行う。判定も、モデルと題材の組ごとに行う。
+- ほかの題材では、前は3回とも満たした項目を、後で1回でも落としたら、その組を前後とも5回に増やす。5回のうち満たした回数が前より2回以上少なければ、悪化とする。
 - 悪化したら次へ進まず、利用者に結果を報告して判断を仰ぐ。文書を読むよう促す案内は、利用者が決めない限り加えない。
 
 ## 未確認のこと

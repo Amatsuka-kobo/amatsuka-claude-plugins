@@ -31,9 +31,7 @@
 | `version` | number | `1` | スキーマバージョン |
 | `document` | string | `ARCHITECTURE.md` | 管理する文書。`ARCHITECTURE.md`・`CLAUDE.md`・`AGENTS.md` のどれか |
 | `paths.architecture` | string または string の配列 | 無し | ルートとは別にフォルダごとに置く ARCHITECTURE のパス |
-| `injection.excludeAgentTypes` | string の配列 | `[]` | SubagentStart で本文を注入しないサブエージェントの `agent_type` |
-
-`injection.excludeAgentTypes` が空でない文字列の配列でなければ、理由を `warnings` へ積んで空の一覧として扱う。各要素は前後の空白を除き、SubagentStart の入力の `agent_type` と大文字小文字を区別して完全一致で照合する。プラグインのエージェントは `<プラグイン名>:<エージェント名>` の形で書く。
+| `injection.excludeAgentTypes` | string の配列 | `[]` | 使われない。本文を注入する hook は 0.9.1 で廃止した |
 
 未知キーは無視する。`$schema` が書かれていても未知キーとして無視する。廃止したキーの `paths.gotchas`・`injection.enabled`・`injection.maxChars` も未知キーと同じく、警告を出さずに無視する。この規則により、`paths` にキーを足しても、そのキーを知らない他プラグインの config 実装は追随を要さない。
 
@@ -45,13 +43,13 @@
 - `CLAUDE.md` か `AGENTS.md` のとき、`paths.architecture` は無視し、移動を促す警告も出さない。`paths.architecture` が空(未設定・空文字列・空の配列)でなければ、無視したことを `warnings` へ 1 件積む。
 - 行数の目安の警告は、`ARCHITECTURE.md` のときだけ出す。
 
-本文が届く範囲は、選んだ文書で変わる。`ARCHITECTURE.md` の本文は metatron の hook が注入し、ほかの 2 つは各ハーネスが自分で読む。
+本文が届く範囲は、選んだ文書で変わる。`ARCHITECTURE.md` と `paths.architecture` に挙げた文書の本文は自動では届かず、AI が必要なときに開く。ほかの 2 つは各ハーネスが自分で読む。
 
 | ハーネス | `ARCHITECTURE.md` | `CLAUDE.md` | `AGENTS.md` |
 | --- | --- | --- | --- |
-| Claude Code | metatron を入れた人に届く。サブエージェントにも届く | 届く。組み込みの Explore と Plan には届かない | 下の条件に当たらなければ届く。組み込みの Explore と Plan には届かない |
-| Codex CLI | metatron を入れた人に届く | 既定では届かない | 届く |
-| Grok Build | metatron を入れた人に届く | 届く | 届く |
+| Claude Code | 自動では届かない | 届く。組み込みの Explore と Plan には届かない | 下の条件に当たらなければ届く。組み込みの Explore と Plan には届かない |
+| Codex CLI | 自動では届かない | 既定では届かない | 届く |
+| Grok Build | 自動では届かない | 届く | 届く |
 
 ### AGENTS.md が読まれない条件
 
