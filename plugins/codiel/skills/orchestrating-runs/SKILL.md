@@ -96,11 +96,18 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
    | # | 条件 | 判断 |
    | --- | --- | --- |
    | 1 | C・D のいずれかが欠けている | 欠けた項目(C は読めない `.codiel/config.json`、D は不足している `.gitignore` の行)を名指しし、`/codiel:init` を案内して止める |
-   | 2 | `state.domainMode` が `mapped` なのに再開時に `unreadable !== null` | 止めてユーザーに確認する(暗黙にモードを変えない) |
+   | 2 | `state.domainMode` が `mapped` なのに再開時に `unreadable !== null` | 止めて「旧ブロックの案内」を行い、ユーザーに確認する(暗黙にモードを変えない) |
    | 3 | `state.domainMode` の記録がある(行2以外) | 記録された値で開始・続行する(`unscoped` ならマップが読めても維持する) |
    | 4 | `unreadable === null` | `mapped` で開始する |
-   | 5 | `unreadable` が `architecture_missing` または `block_missing` | 「ドメインごとの担当範囲を持たせずに実行してよいか」を確認し、許可されたら恒久ファイルを作らず state にだけ記録して `unscoped` で開始・続行する。不許可なら理由(`architecture_missing` か `block_missing`)を示してドメインマップの用意を案内し、新規 run は作らず、既存 run は `stop` せず状態を保って終了する |
-   | 6 | `unreadable` が `invalid_json`・`invalid_shape`・`read_error`・`outside_root` | 読めない理由と `warnings` 全文を示し、(a) マップを修復して再実行する、(b) この run に限り `unscoped` へ切り替える、をユーザーに選ばせる |
+   | 5 | `unreadable` が `domains_missing` | 「旧ブロックの案内」を行う。当たらなければ、`/codiel:init` でマップを作れることを伝える。続けて「ドメインごとの担当範囲を持たせずに実行してよいか」を確認し、許可されたら恒久ファイルを作らず state にだけ記録して `unscoped` で開始・続行する。不許可なら、新規 run は作らず、既存 run は `stop` せず状態を保って終了する |
+   | 6 | `unreadable` が `invalid_shape`・`read_error` | 読めない理由を示し、(a) マップを修復して再実行する、(b) この run に限り `unscoped` へ切り替える、をユーザーに選ばせる。(a) は「マップの直し方」に従う |
+
+   旧ブロックの案内は、`doc-paths` の `architecture` が指す文書に `metatron:domains` のコードブロックがあるときに行う。マップの置き場が `.codiel/config.json` の `domains` に変わったことを伝え、ブロックの中身を値にした `domains` のJSONを示して、「マップの直し方」を案内する。
+
+   マップの直し方は、`codiel-state get --active` で確かめた未完了の run の有無で分ける。
+
+   - 無いときは、`/codiel:init` で書けることを伝える。
+   - あるときは、`config.json` に書く内容を示し、ユーザーが自分で書いてコミットした後に `/codiel:run` を実行するよう伝える。run の間は、AIによる `config.json` への書き込みをhookが止める。
 
 7. 手順1の `warnings` や手順2の `configWarnings` が空でなければ、全文をユーザーに示してから進む(警告だけでは止めない)。
 8. `codiel-run codiel-state.mjs get --active` の出力のうち、`legacyRuns`(古い置き場 `.codiel/runs/<slug>/try-<n>/` の run)を確かめる。

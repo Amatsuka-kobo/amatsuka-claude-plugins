@@ -1,5 +1,5 @@
 ---
-description: 対象プロジェクトに Codiel ハーネス(.codiel/ 配下のディレクトリ・.codiel/config.json・.gitignore)を初期化・補完する。ARCHITECTURE は生成しない(作成・更新は metatron が行う)
+description: 対象プロジェクトに Codiel ハーネス(.codiel/ 配下のディレクトリ・.codiel/config.json・.gitignore)を初期化・補完し、ドメインマップの案を作る。ARCHITECTURE.md は生成しない
 ---
 
 codiel プラグインの `initializing-harness` スキルを Skill ツールで起動して読み、その手順に従って対象プロジェクト(カレントディレクトリ)の Codiel ハーネスを初期化する。

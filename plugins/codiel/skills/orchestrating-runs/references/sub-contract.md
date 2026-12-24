@@ -102,7 +102,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 | 値 | 解き方 |
 | --- | --- |
 | `testsDir`・`runsDir` | `cd "<wt>" && codiel-run codiel-state.mjs config` の出力。`--sub` は付けない |
-| ARCHITECTURE のパスとドメインマップ | `codiel-run codiel-state.mjs doc-paths --dir '<main>'` の出力の `architecture` と `domains`。ARCHITECTURE を読むときは、返ったパスの `<main>` を `<wt>` に置き換える |
+| ARCHITECTURE のパスとドメインマップ | `codiel-run codiel-state.mjs doc-paths --dir '<main>'` の出力の `architecture` と `domains`。`architecture` が null なら、ARCHITECTURE のパスは「なし」とする。ARCHITECTURE を読むときは、返ったパスの `<main>` を `<wt>` に置き換える |
 | 出力の言語 | サブ intent の文書の frontmatter の `language`。無ければ `<plugin-root>/references/output-language.md` の「決め方」に従う。書くものと読むものの言語は、同じファイルに従う |
 | 実行モード | `<state>` の `domainMode`。無ければ、上の `domains` が null でないとき `mapped`、null のとき `unscoped` |
 | 課題とコードを置くサービス・画像の載せ方 | 依頼文の `ticket`・`vcs` と、`<state>` の `imageUpload`。手順ファイルがサービスの操作を呼ぶ見出しの名前は、下の「サービスの手順ファイル」のファイルを読んで解く |
