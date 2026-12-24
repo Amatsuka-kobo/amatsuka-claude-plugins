@@ -993,7 +993,7 @@ var STOPPED_ADJUST_GUIDE = "自分で codiel-state reopen を呼ばずに、人�
 function stoppedAdjustProblem(root, slug, verb) {
   const stopped = stoppedAdjustRuns(root).filter((r) => r.runId !== slug);
   if (stopped.length > 0)
-    fail(`adjust の途中で止めた run があります: ${stopped.map((r) => r.runId).join(", ")}。この run があるうちは push と PR の作成が止まるので、この run を${verb}できません。${STOPPED_ADJUST_GUIDE}`);
+    fail(`adjust の途中で止めた run があります: ${stopped.map((r) => r.runId).join(", ")}。この run があるうちは、その作業ツリーの push と PR の作成が止まるので、この run を${verb}できません。${STOPPED_ADJUST_GUIDE}`);
 }
 function legacyMessage(slug, st) {
   return `codiel: .codiel/runs/${slug} は 1.2 以前の codiel で始めた run(status: ${st.status})であり、1.3 では続けられない。` + `1.2 のうちに終えるか、\`codiel-state stop --slug ${slug} --reason migrate\` で止めてから、intent のファイル名と frontmatter の run を新しい slug に付け直して \`/codiel:run\` で始める。`;
@@ -2267,6 +2267,7 @@ function main(argv, root = process.cwd()) {
       ignorePaths: beforeIntent ? [st.intent] : [],
       adjustStartHead: baseHead
     });
+    ownRun(root, st);
     if (target === "adjust") {
       beginAdjust(root, st, baseHead);
       if (fromOutcome)
@@ -2301,7 +2302,6 @@ function main(argv, root = process.cwd()) {
       }
       st.mode = mode;
     }
-    ownRun(root, st);
     writeState(latest.statePath, st);
     return ok({ statePath: latest.statePath, state: st });
   }
@@ -2582,7 +2582,6 @@ function main(argv, root = process.cwd()) {
     for (const ph of Object.values(latest.state.phases))
       if (ph.status === "awaiting_human")
         ph.status = "in_progress";
-    ownRun(root, latest.state);
     writeState(latest.statePath, latest.state);
     return ok({ statePath: latest.statePath, state: latest.state });
   }

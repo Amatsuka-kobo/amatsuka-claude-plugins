@@ -91,7 +91,10 @@ test("別の worktree からでも、run の作業ツリーを指したコマン
 test("別の worktree で run を進めると、制限がその worktree に移る", () => {
   const { root, other } = setup()
   cli(other, ["mark-ask", "implement", "--slug", SLUG])
+  // resume は、run のブランチへ切り替える前にも呼ぶので、持ち主を変えない
   cli(other, ["resume", "--slug", SLUG])
+  expectGuarded(root)
+  cli(other, ["start-phase", "implement", "--slug", SLUG])
   expect(readRoot(root)).toBe(fs.realpathSync(other))
   expectGuarded(other)
   expectFree(root)

@@ -5,7 +5,6 @@ run を再開するときに読む。`active`・`awaiting_human` の run はこ�
 1. run を特定して `codiel-run codiel-state.mjs get --slug <slug>` で state を読む。
    - intent パスだけが分かっているときは frontmatter `run`、無ければ `state.intent` が一致する run を使う(`state.intent` だけで当たった run は再開前に slug・intent パス・現在フェーズをユーザーに確認する)。
    - `phases` に `test-code` が無い古い state は続行せず、`references/stop-cleanup.md` で `waits` を消してから `stop --slug <slug> --reason migrate` で止めてユーザーに理由を示し、intent を `abandoned` にせず、新しい slug の intent として始め直す(intent のファイル名と frontmatter の `run` を新しい slug に付け直す。本文 §1)。
-   - 再開すると決まった `active`・`awaiting_human` の run は、adjust の間も含めて、次の項目へ進む前に `codiel-state claim --slug <slug>` を1回呼ぶ。別の worktree で始めた run の hook の制限が、今の作業ツリーに移る。
    - `state.adjust` があるとき(adjust の間)は、`resume` を呼ばない。手順2〜4を行い、手順5以降は行わずに、`references/adjust.md` の「途中で切れたとき」に従う。
    - `state.status` が `awaiting_outcome` なら、この手順では再開せず、下の「止まった run の再開」に従う。
    - `state.adjust` が無く、`state.status` が `awaiting_human` で `awaiting_human` のフェーズが1つも無いときは、`resume --slug <slug>` で戻して修正ループを続ける。ラウンドは test-loop・fix-loop の `record-attempt` の回数で記録済みの回数から続けて数え、手順6の出し直しはラウンドに数えない。
@@ -13,6 +12,8 @@ run を再開するときに読む。`active`・`awaiting_human` の run はこ�
 3. 作業ブランチを合わせる。
    - `state.branch` が非 null でブランチが存在すれば `git switch <state.branch>` する。ブランチがまだ無ければ `capturing-intent` の手順 5 の (6) の続きとして `git switch -c <state.branch>` で作成してから続ける。
    - `state.branch` が `null`(`--intent-only`)なら開始時のブランチのまま intent フェーズを続ける。
+   - ブランチが合ったら、adjust の間も含めて `codiel-state claim --slug <slug>` を1回呼ぶ。別の worktree で進めていた run の hook の制限が、今の作業ツリーに移る。
+   - run ブランチが別の worktree で使われていて `git switch` が失敗したときは、`claim` を呼ばずに再開を止める。その worktree のパスを示し、そこで再開するよう人に案内する。
 4. 本文 §0 の判定をやり直す。`ticket`・`vcs` が `state.ticket`・`state.vcs` と変わっていれば人に確認し、変更するなら `codiel-state set-integration --slug <slug> --ticket <値> --vcs <値> --image-upload <値>` を呼ぶ。実行モードは §0 分岐表の行2・行3(記録が無ければ行4〜6)に従う。
 5. `mode` が `workflow` の run で `state.phase` が `workflow` のときは、`references/phase-workflow.md` を読み、次の順で進みの表を合わせる。手順6の出し直しは、`workflow-` で始まる待ちには当てない。
    - `waits` に残る `workflow-` の待ちは、`waits/<id>.md` があれば `wait-done` で消す。無ければ、戻り値が無い旨を `waits/<id>.md` に書いてから `wait-done` で消す。同じ `args` で Workflow を出し直さない。

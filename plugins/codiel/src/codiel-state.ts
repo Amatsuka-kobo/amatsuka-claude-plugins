@@ -495,8 +495,9 @@ export function writeState(p: string, state: RunState): void {
   fs.renameSync(tmp, p)
 }
 
-// run を進める作業ツリーを root にする(#824)。run を始める・進める・再開するコマンドだけが呼ぶ。
-// wait-clear や stop は、別の作業ツリーから run を片付けるときにも使うので呼ばない
+// run を進める作業ツリーを root にする(#824)。run を始める・進める・引き継ぐコマンドだけが呼ぶ。
+// wait-clear と stop は、別の作業ツリーから run を片付けるときにも使うので呼ばない。
+// resume は、再開の手順で run のブランチへ切り替える前にも使うので呼ばない
 function ownRun(root: string, st: RunState): void {
   if (st.mode !== "sub") st.worktreeRoot = fs.realpathSync(root)
 }
@@ -658,7 +659,7 @@ function stoppedAdjustProblem(
   const stopped = stoppedAdjustRuns(root).filter((r) => r.runId !== slug)
   if (stopped.length > 0)
     fail(
-      `adjust の途中で止めた run があります: ${stopped.map((r) => r.runId).join(", ")}。この run があるうちは push と PR の作成が止まるので、この run を${verb}できません。${STOPPED_ADJUST_GUIDE}`
+      `adjust の途中で止めた run があります: ${stopped.map((r) => r.runId).join(", ")}。この run があるうちは、その作業ツリーの push と PR の作成が止まるので、この run を${verb}できません。${STOPPED_ADJUST_GUIDE}`
     )
 }
 
@@ -2554,6 +2555,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       ignorePaths: beforeIntent ? [st.intent] : [],
       adjustStartHead: baseHead
     })
+    ownRun(root, st)
     if (target === "adjust") {
       // 止めて再開するだけで、adjust で入れたコミットが continue の検査を経ずに finalize で push されないよう、
       // 止める前の起点を引き継ぐ。PR 待ちから戻すときは、今の HEAD が起点になる
@@ -2590,7 +2592,6 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       }
       st.mode = mode
     }
-    ownRun(root, st)
     writeState(latest.statePath, st)
     return ok({ statePath: latest.statePath, state: st })
   }
@@ -2962,13 +2963,12 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     latest.state.status = "active"
     for (const ph of Object.values(latest.state.phases))
       if (ph.status === "awaiting_human") ph.status = "in_progress"
-    ownRun(root, latest.state)
     writeState(latest.statePath, latest.state)
     return ok({ statePath: latest.statePath, state: latest.state })
   }
 
   // 進行中の run を、呼んだ作業ツリーで引き継ぐ。別の worktree で再開すると、
-  // 次の start-phase まで hook の制限が当たらないので、再開の最初に呼ぶ(#824)
+  // 次の start-phase まで hook の制限が当たらないので、run のブランチへ切り替えた後に呼ぶ(#824)
   if (cmd === "claim") {
     const latest = load()
     if (!isUnfinished(latest.state))

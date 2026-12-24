@@ -1529,7 +1529,7 @@ PermissionRequest の hook(`allow-run-write`)を足し、run の記録への Wri
 
 `.codiel/runs` をリンクで共有すると、hook は別の作業ツリーの run を見つけ、run と無関係な worktree の push とセッションの終了を止めていた。`state.json` に、どの作業ツリーの run かの記録が無かったためである。
 
-`codiel-state` は、親の run の `init`・`start-phase`・`adjust-start`・`resume`・`reopen`・`claim` で、作業ツリーの実体パスを `worktreeRoot` に記録する。`claim` は記録を移すだけのコマンドで、別の worktree で再開したときに、最初に呼ぶ。adjust の間の再開は state を書く操作を含まず、ほかのコマンドでは制限が移らないためである。
+`codiel-state` は、親の run の `init`・`start-phase`・`adjust-start`・`reopen`・`claim` で、作業ツリーの実体パスを `worktreeRoot` に記録する。`claim` は記録を移すだけのコマンドで、別の worktree で再開したときに、run のブランチへ切り替えた後で呼ぶ。切り替えに失敗したときに、制限だけが移るのを防ぐ。`resume` は切り替えの前にも使うので、記録を変えない。adjust の間の再開は state を書く操作を含まず、ほかのコマンドでは制限が移らないためである。
 
 hook が run を除くのは、`worktreeRoot` が今の作業ツリーと違い、両方の `.codiel/runs` の実体が同じときだけである。`worktreeRoot` が無いか、その場所が消えたか、別の記録を持つときは、run の保護が外れないように今までどおり制限を当てる。`.codiel` 全体をリンクにしたときも同じである。`config.json` が同じファイルになり、単位の worktree の実体パスからは、どちらの作業ツリーかを見分けられない。adjust の途中で止めた run による拒否にも、同じ判定を使う。
 
