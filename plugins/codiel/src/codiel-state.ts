@@ -19,6 +19,7 @@ import {
 import {
   findMainRoot,
   gitToplevel,
+  readConfigObject,
   readDomainsResult,
   resolveDocPaths
 } from "./hooks/lib.js"
@@ -709,21 +710,6 @@ export function readCodielDirs(
 ): Pick<CodielConfig, "testsDir" | "runsDir"> {
   const { testsDir, runsDir } = readConfigDirs(codielRoot, false)
   return { testsDir, runsDir }
-}
-
-// config.json を JSON のオブジェクトとして読む。ファイルが無ければ空のオブジェクトを返す
-function readConfigObject(codielRoot: string): Record<string, unknown> {
-  const file = path.join(codielRoot, ".codiel", "config.json")
-  if (!fs.existsSync(file)) return {}
-  let cfg: unknown
-  try {
-    cfg = JSON.parse(fs.readFileSync(file, "utf8"))
-  } catch {
-    throw new Error(`${file} を JSON として読めません`)
-  }
-  if (typeof cfg !== "object" || cfg === null || Array.isArray(cfg))
-    throw new Error(`${file} は JSON のオブジェクトにしてください`)
-  return cfg as Record<string, unknown>
 }
 
 // config.json の ticket・vcs を、書ける値の一覧と照らして返す。
@@ -3352,7 +3338,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     const p = resolveDocPaths(dir)
     const d = readDomainsResult(dir)
     process.stdout.write(
-      `${JSON.stringify({ architecture: p.architecture, domains: d.domains, unreadable: d.unreadable, warnings: [...p.warnings, ...d.warnings] })}\n`
+      `${JSON.stringify({ architecture: p.architecture, domains: d.domains, unreadable: d.unreadable, warnings: p.warnings })}\n`
     )
     return undefined
   }

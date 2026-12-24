@@ -98,7 +98,6 @@ function resolvePhysicalPath(base, p) {
   }
   return cur;
 }
-var LINK_SEPARATOR = process.platform === "win32" ? /[\\/]+/ : /\/+/;
 function pathKey() {
   return Object.keys(process.env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
 }

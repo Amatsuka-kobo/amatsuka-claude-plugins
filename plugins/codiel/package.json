@@ -5,8 +5,5 @@
   "type": "module",
   "scripts": {
     "build": "bun run build.ts"
-  },
-  "devDependencies": {
-    "metatron-scripts": "workspace:*"
   }
 }

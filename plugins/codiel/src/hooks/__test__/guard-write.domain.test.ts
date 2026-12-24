@@ -7,7 +7,7 @@ import {
   hook,
   patchState,
   setupRun,
-  writeArchitecture
+  writeDomains
 } from "./helpers/guard-write-fixtures.js"
 
 // ---------------------------------------------------------------------------
@@ -18,7 +18,7 @@ import {
 test("1.4 までの domain を持つ state でも、ドメインの範囲の外への書き込みを止めない", () => {
   const root = setupRun()
   advanceToImplement(root)
-  writeArchitecture(root, DOMAINS)
+  writeDomains(root, DOMAINS)
   patchState(root, (s) => {
     s.domain = "backend"
   })
@@ -44,7 +44,7 @@ test("ドメインマップに無い domain 名でも、外を指す ARCHITECTUR
 test("domain を持つ state でも、spec.md と cases.md はテストの保護で deny になる", () => {
   const root = setupRun()
   advanceToImplement(root)
-  writeArchitecture(root, DOMAINS)
+  writeDomains(root, DOMAINS)
   patchState(root, (s) => {
     s.domain = "backend"
   })

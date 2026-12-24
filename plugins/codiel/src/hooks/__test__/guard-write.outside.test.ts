@@ -8,8 +8,8 @@ import {
   hook,
   patchState,
   setupRun,
-  writeArchitecture,
-  writeConfig
+  writeConfig,
+  writeDomains
 } from "./helpers/guard-write-fixtures.js"
 import { advanceSubTo, setupWorkflowRun } from "./helpers/workflow-fixtures.js"
 
@@ -44,7 +44,7 @@ test.each([
 test("ドメインを設定して委譲している間も、メインの作業ツリーの外への Write は素通し", () => {
   const root = setupRun()
   advanceRunTo(root, "implement")
-  writeArchitecture(root, DOMAINS)
+  writeDomains(root, DOMAINS)
   patchState(root, (s) => {
     s.domain = "frontend"
   })

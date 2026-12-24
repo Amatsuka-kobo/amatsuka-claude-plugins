@@ -974,3 +974,10 @@ test("1.4 までの domain を持つ state でも、サブコマンドが動く"
 })
 
 // --- implement.steps・testLoop.units・waves(設計書 §6.6.2・§6.6.5、計画書 §6.2) ---
+
+test("domains の値が誤っていても、config と gitignore は成功する", () => {
+  const root = tmpProject()
+  writeConfig(root, '{ "domains": { "x": "src/**" } }')
+  for (const cmd of ["config", "gitignore"])
+    expect(run(root, [cmd]).code, cmd).toBe(0)
+})

@@ -5,8 +5,6 @@ on:
   pull_request:
     paths:
       - "plugins/codiel/**"
-      # テストが metatron の src/ を import する
-      - "plugins/metatron/src/**"
       # lint・型検査・テスト・ビルドの設定とツールのバージョン
       - "package.json"
       - "bunfig.toml"

@@ -5,10 +5,9 @@ metatron が定める書式と規則を変更したときに、同じコミッ�
 
 ## ARCHITECTURE の書式(`references/architecture-format.md`)
 
-- [ ] 見出しの一覧は `references/architecture-format.md` の「セクション構成」の表が正本である。CLI は見出しの文言を持たない。`src/__test__/section-reference-inventory.test.ts` はこの表から見出しを取り出すので、表の形を変えたらテストも直す
+- [ ] 見出しの一覧は `references/architecture-format.md` の「セクション構成」の表が正本である。CLI は見出しの文言を持たない
 - [ ] セクションを追加・削除したら、`docs/ARCHITECTURE.example.md` に記入例と記入ガイドを置き、`skills/capturing-architecture/SKILL.md` の起草の単位を揃える
 - [ ] 契約凍結文書 `harness-docs/design/2026-08-16-file-contract-freeze.md` の §4
-- [ ] codiel: `src/hooks/lib.ts` の `readDomainsResult`、`src/codiel-state.ts` の `doc-paths`、`src/check-intent-env.ts`、`orchestrating-runs`
 - [ ] 書いた後に確かめる項目を変えたら、`references/cli-usage.md` の「文書への書き込み」と `references/architecture-format.md` を揃える
 - [ ] `## 技術スタック` と `## コマンド定義` の規定を変えたら、`src/lib/scan.ts` の `SOURCE_FILE_RES`(`diff-architecture` の `sources`)、`src/lib/__test__/scan.test.ts` の sources のテスト、`skills/updating-architecture/SKILL.md` の手順 2 の sources の読み方、`skills/capturing-architecture/SKILL.md` の起草の材料、`docs/ARCHITECTURE.example.md` を揃える
 - [ ] 書式や執筆規律を変えたら、利用者の既存の文書を追随させる。書き方の変更は `/metatron:audit` で追随させる。廃止した見出しは、書式に無い内容として残る。README の `/metatron:update` と `/metatron:audit` の説明が変更後の規定と食い違わないかを確かめる
@@ -31,16 +30,12 @@ metatron が定める書式と規則を変更したときに、同じコミッ�
 
 ## metatron.config.json のスキーマとパス解決規則(`references/config-schema.md`)
 
-この規則を変更したら、次をすべて更新して 2 者比較テストを通す。
+この規則を変更したら、次をすべて更新する。
 
 - [ ] `plugins/metatron/src/lib/config.ts`(正本の実装)
-- [ ] `plugins/codiel/src/hooks/lib.ts` の `findDocRoot` / `resolveDocPaths` / `loadPathsConfig`(`injection.excludeAgentTypes` の検査)
 - [ ] `document` の規則と本文が届く範囲を変えたら、`src/inject-context.ts`、`src/cli/config-file.ts` の `init-config`、`skills/capturing-architecture/SKILL.md` の「文書の選択」、`skills/updating-architecture/SKILL.md` の「管理する文書の切り替え」、`references/document-boundary.md`・`references/instruction-placement.md`、README の「管理する文書の選び方」
-- [ ] 2 者比較テスト(metatron のテスト R4・C2b・C15〜C26 / codiel のケース 16f・16g)
-- [ ] 外を指す symlink の判定(リンク 40 個の上限、無い要素の後の `..`)を変えたら、metatron の `src/lib/inside-root.ts` の `resolveLoose`・`pathInside`・`realFileInside`・`readRealFile` と `src/lib/config.ts` の `readConfigText`、codiel の `src/hooks/lib.ts` の `targetInsideDocRoot`・`readTextInside`
+- [ ] 外を指す symlink の判定(リンク 40 個の上限、無い要素の後の `..`)を変えたら、metatron の `src/lib/inside-root.ts` の `resolveLoose`・`pathInside`・`realFileInside`・`readRealFile` と `src/lib/config.ts` の `readConfigText`
 - [ ] `injection` のキーを変えたら、`src/inject-context.ts` の SubagentStart の判定とテスト I18
-
-2 つのプラグインはこの規則を独立に実装している。写しが割れると、同じカレントディレクトリから別のファイルへ辿り着く。
 
 ## writing-discipline の追随(`references/writing-discipline.md`)
 
