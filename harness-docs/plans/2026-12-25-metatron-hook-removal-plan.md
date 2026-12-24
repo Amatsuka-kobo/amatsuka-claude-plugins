@@ -64,10 +64,10 @@
 
 ## タスク1: 削除前の測定
 
-- [ ] **1. この計画書と、設計書の「削除の前後の比較」の修正をコミットする。** 測定の前に基準を確定させるためである。
-- [ ] **2. 測定のスクリプト `run.sh` を置き場に書く。** 引数は条件の名前で、2つの質問・2つのモデル・5回の20本を4本ずつ並列に流す。出力は `out/<条件>-<質問>-<モデル>-<回>.jsonl` である。
-- [ ] **3. `before` と `none` を流す。** 期待: 40本とも成功する。`before` では `SessionStart` のhookの出力が空でなく、`none` ではmetatronのプラグインが読み込まれていない。
-- [ ] **4. 40本の返答を条件に照らし、表にする。**
+- [x] **1. この計画書と、設計書の「削除の前後の比較」の修正をコミットする。** 測定の前に基準を確定させるためである。
+- [x] **2. 測定のスクリプト `run.sh` を置き場に書く。** 引数は条件の名前で、2つの質問・2つのモデル・5回の20本を4本ずつ並列に流す。出力は `out/<条件>-<質問>-<モデル>-<回>.jsonl` である。
+- [x] **3. `before` と `none` を流す。** 期待: 40本とも成功する。`before` では `SessionStart` のhookの出力が空でなく、`none` ではmetatronのプラグインが読み込まれていない。
+- [x] **4. 40本の返答を条件に照らし、表にする。**
 
 ## タスク2: hookの削除
 
@@ -88,22 +88,22 @@
 - `plugins/metatron/.claude-plugin/plugin.json`(description と version)・`plugins/metatron/package.json`(version)・`bun.lock`
 - ルートの `README.md`: Codexのhookの信頼の一覧、プラグインの一覧の説明、「Metatron」のセクションの注入の説明
 
-- [ ] **1. `bun install` を流し、`runtime-smoke.test.ts` を直して `bun test plugins/agent-policy/src/__test__/runtime-smoke.test.ts` を流す。** 期待: hookがまだあるので、`SILENT_HOOKS` の比較が失敗する。
-- [ ] **2. ファイルを消し、`build.ts` を直して `bun run --filter "./plugins/metatron" build` を流す。** 期待: 同じテストが通り、`plugins/metatron/scripts/` に残るのは `metatron.mjs` だけになる。
-- [ ] **3. prompt-smithの基準に従って、スキル・references・READMEを直す。** スキルが使うCLIの絶対パスは、案内文の代わりにスキルのBase directoryから `../../scripts/metatron.mjs` で求める。`paths.architecture` と `injection.excludeAgentTypes` は、設定に書いても本文が届かないことを `config-schema.md` に書く。
-- [ ] **4. バージョンを上げて `bun install` を流す。** 期待: `bun.lock` の `metatron-scripts` のversionだけが変わる。
-- [ ] **5. 残りを検索する。**
+- [x] **1. `bun install` を流し、`runtime-smoke.test.ts` を直して `bun test plugins/agent-policy/src/__test__/runtime-smoke.test.ts` を流す。** 期待: hookがまだあるので、`SILENT_HOOKS` の比較が失敗する。
+- [x] **2. ファイルを消し、`build.ts` を直して `bun run --filter "./plugins/metatron" build` を流す。** 期待: 同じテストが通り、`plugins/metatron/scripts/` に残るのは `metatron.mjs` だけになる。
+- [x] **3. prompt-smithの基準に従って、スキル・references・READMEを直す。** スキルが使うCLIの絶対パスは、案内文の代わりにスキルのBase directoryから `../../scripts/metatron.mjs` で求める。`paths.architecture` と `injection.excludeAgentTypes` は、設定に書いても本文が届かないことを `config-schema.md` に書く。
+- [x] **4. バージョンを上げて `bun install` を流す。** 期待: `bun.lock` の `metatron-scripts` のversionだけが変わる。
+- [x] **5. 残りを検索する。**
   - `git grep -nE "inject-(folder-)?context|SessionStart|SubagentStart|PreToolUse|PostCompact" -- plugins/metatron ':!plugins/metatron/docs' ':!plugins/metatron/evals' ':!plugins/metatron/src/lib' ':!plugins/metatron/src/testing'` の期待は0件である。
   - `git grep -nE "注入|届|毎セッション|案内文" -- plugins/metatron/skills plugins/metatron/commands plugins/metatron/references plugins/metatron/README.md README.md` の結果は1行ずつ読み、metatronのhookを前提にした文が無いことを確かめる。
-- [ ] **6. `bun run lint`・`bun run typecheck`・`bun run test`・`bun run build` を流す。** 期待: どれも通り、ビルドの後に差分が出ない。
-- [ ] **7. コミットする。** hookの削除と、それに追随するテスト・文書を `feat(metatron): ARCHITECTURE.mdを注入するhookを削除する (#835)` に入れる。
+- [x] **6. `bun run lint`・`bun run typecheck`・`bun run test`・`bun run build` を流す。** 期待: どれも通り、ビルドの後に差分が出ない。
+- [x] **7. コミットする。** hookの削除と、それに追随するテスト・文書を `feat(metatron): ARCHITECTURE.mdを注入するhookを削除する (#835)` に入れる。
 
 ## タスク3: 削除後の測定
 
-- [ ] **1. コミットの `plugins/metatron` を `plugin-after/` に取り出し、`after` を流す。** 期待: 20本とも成功し、metatronのhookのイベントが0件である。新しいセッションでhookが動かないことの確認も兼ねる。
-- [ ] **2. 返答を同じ条件に照らし、「本数と判定」に従って比べる。**
-- [ ] **3. CodexとGrokで `retry` を1回ずつ流す。** Codexは `codex exec --ephemeral --skip-git-repo-check -s read-only -C <コピー> --json`、Grokは `grok -p <質問> --cwd <コピー> --output-format json` を使う。
-- [ ] **4. 悪化が無ければPRを作る。** 本文に `close #835` と次の内容を書く。
+- [x] **1. コミットの `plugins/metatron` を `plugin-after/` に取り出し、`after` を流す。** 期待: 20本とも成功し、metatronのhookのイベントが0件である。新しいセッションでhookが動かないことの確認も兼ねる。
+- [x] **2. 返答を同じ条件に照らし、「本数と判定」に従って比べる。**
+- [x] **3. CodexとGrokで `retry` を1回ずつ流す。** Codexは `codex exec --ephemeral --skip-git-repo-check -s read-only -C <コピー> --json`、Grokは `grok -p <質問> --cwd <コピー> --output-format json` を使う。
+- [x] **4. 悪化が無ければPRを作る。** 本文に `close #835` と次の内容を書く。
   - 比較の表と、CodexとGrokの結果
   - 検証のコマンドと結果
   - 比較の題材を設計書の当初の案から変えたことと、その理由
