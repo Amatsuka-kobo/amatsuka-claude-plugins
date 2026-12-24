@@ -68,12 +68,12 @@
 
 ## 実装の決まり
 
-- 他プラグインの `src/` を import しない。
-- スキル・エージェント定義・コマンド・`references/`・`assets/` に、リポジトリルート固有のパスや他プラグインの名前を書かず、プラグイン内で閉じた表現で書く。`codiel` と `gh-utility` は、互いの名前を書いてよい。
+- 他プラグインの `src/` を import しない。同じ規則は、共通のライブラリを作らずに各プラグインで独立に実装する。
+- スキル・エージェント定義・コマンド・`workflows/`・`references/`・`assets/` に、リポジトリルート固有のパスや他プラグインの名前を書かず、プラグイン内で閉じた表現で書く。`codiel` と `gh-utility` は、互いの名前を書いてよい。
 - `plugins/*/scripts/` と `plugins/*/dist/` は手で編集せず、`src/` を変えて `bun run build` で再生成する。`plugins/codiel/scripts/install-harness.sh` だけは直接編集する。
 - `plugins/*/bin/` のランチャー(`<plugin>-run`・`<plugin>-run.ps1`・`<plugin>-mcp`)は直接編集し、中身を全プラグインで同じにする。
-- ランタイムのバージョンは `mise.toml` で固定する。
-- 共通の開発依存はルートの `package.json` に、プラグイン固有のランタイム依存はそのプラグインの `package.json` に置く。
+- ランタイムのバージョンは `mise.toml` で固定する。配布物は、Node.js 22 以上・Bun・Deno 2.9 以上で動く形に保つ。
+- 共通の開発依存はルートの `package.json` に、プラグイン固有のランタイム依存はそのプラグインの `package.json` に置く。ネイティブコードと辞書は、どちらにも入れない。
 - codiel に、run の途中で成果物を機械的に判定して止める仕組み(ゲート・記録の照合・内容の検査)を追加しない。
 
 ## テスト

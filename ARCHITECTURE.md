@@ -34,7 +34,7 @@
     ├── workflows/             [指示] Workflow ツールが実行する手書きの JavaScript
     ├── hooks/                 [フック] イベントと実行スクリプトの対応
     ├── bin/                   [配布物] 実行環境を選ぶランチャー。hook・スキル・MCP サーバーが呼ぶ
-    ├── scripts/ dist/         [配布物] 単発実行は scripts/、常駐プロセスは dist/
+    ├── scripts/ dist/         [配布物] MCP サーバーは dist/、それ以外は scripts/
     ├── src/                   [実装] TypeScript ソース
     ├── docs/                  設計・経緯・不採用案と、開発時のチェックリスト
     ├── evals/                 スキルとエージェント定義の評価セット
@@ -51,15 +51,19 @@
 
 ## 構成要素と関係
 
-利用者の環境で動くのは、`src/` からビルドした `scripts/*.mjs` と `dist/server.mjs` である。どちらも `bin/` のランチャーか hook のコマンドが、`AMATSUKA_JS_RUNTIME` で選んだランタイムで起動する。未設定なら Node.js を使う。
+利用者の環境で主に動くのは、`src/` からビルドした `scripts/*.mjs` と `dist/server.mjs` である。どちらも `bin/` のランチャーか hook のコマンドが、`AMATSUKA_JS_RUNTIME` で選んだランタイムで起動する。未設定なら Node.js を使う。
 
 | 呼び出し元 | 起動するもの | 動くもの |
 | --- | --- | --- |
 | `hooks/hooks.json` のコマンド(sh) | `bin/<plugin>-run` | `scripts/<名前>.mjs` |
 | `hooks/hooks.json` のコマンド(PowerShell) | コマンドの中でランタイムを選び、直接起動する | `scripts/<名前>.mjs` |
-| スキルとコマンドの手順 | `bin/<plugin>-run`。PowerShell では `<plugin>-run.ps1` | `scripts/<名前>.mjs` |
+| スキル・コマンド・エージェント定義の手順 | `bin/<plugin>-run`。PowerShell では `<plugin>-run.ps1` | `scripts/<名前>.mjs` |
 | `.mcp.json` | `bin/<plugin>-mcp`。Windows では `<plugin>-mcp.exe` | `dist/server.mjs`(MCP サーバー) |
 
+- 次の3つは、ランチャーを通らない。
+  - codiel の `scripts/install-harness.sh` は手書きの ShellScript で、スキルが `bash` で実行する。
+  - codiel の `workflows/*.js` は、Workflow ツールが実行する。
+  - pitcrew の `scripts/watch.mjs` は、利用者がターミナルで `node` を使って実行する。
 - `.claude-plugin/marketplace.json` が、配布するプラグインの一覧を持つ。
 - どのハーネスも、プラグインの同じフォルダを読む。Grok Build は `.grok-plugin/` があればそこから `hooks/grok-hooks.json` を、Codex CLI は `.codex-plugin/` があればそこから `.codex-plugin/mcp.json` を使う。
 
@@ -70,6 +74,7 @@
 
 ## ネイティブコードと辞書
 
-- ネイティブコードと辞書は、バンドル・git・`package.json` に入れず、初回に取得して `${CLAUDE_PLUGIN_DATA}` に置く。配布物を大きくしないためである。
-- 取得元の URL と sha256 はコードに固定してあり、取得したファイルを照合する。
+- ネイティブコードと辞書は、配布物を大きくしないため、バンドル・git・`package.json` に入れず、使う環境で取得する。
+- native-japanese の形態素解析と辞書は、初回に取得して `${CLAUDE_PLUGIN_DATA}` に置く。取得元の URL と sha256 はコードに固定してあり、取得したファイルを照合する。
+- jevriel の Playwright は、`browser_setup` ツールが npm で `~/.cache/jevriel` に入れる。Chromium は Playwright のコマンドで取得する。
 - 数 KB の `bin/<plugin>-mcp.exe` は、例外として git に入れる。ソースから作り直した sha256 をテストで照合する。
