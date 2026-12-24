@@ -150,7 +150,7 @@
 - メジャーとマイナーは、ユーザーの指示があったときだけ上げる。
 - dev から main にまだ出ていない同じプラグインのバージョンアップがあれば、据え置く。
 - `package.json`・`.grok-plugin/plugin.json`・`.codex-plugin/plugin.json` の `version` を、`.claude-plugin/plugin.json` に揃える。
-- 開発中のバージョンには末尾に `-dev` を付け、付けないものをリリース済みとする。
+- 開発中のプラグインには末尾に`-dev`を付ける。対象のプラグインが開発中かはルートのREADMEを参照する。
 
 ### 設定と hook
 
