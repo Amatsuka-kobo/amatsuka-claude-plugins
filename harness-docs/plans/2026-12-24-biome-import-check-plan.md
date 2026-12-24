@@ -30,7 +30,7 @@
 - `plugins/chat-history/src/__test__/` の `commit-chat-recording-cli.test.ts`・`extract-conversation.test.ts`・`find-chat-records.test.ts`
 - `plugins/gh-utility/src/__test__/check-issue-env.test.ts`
 
-- [ ] **1. `biome.json` の最上位に次を加える。**
+- [x] **1. `biome.json` の最上位に次を加える。**
 
 ```json
 "overrides": [
@@ -57,12 +57,12 @@
 ]
 ```
 
-- [ ] **2. 失敗を確かめる。** `bun x biome lint --only=style/noRestrictedImports .` が、上の4つのテストの4件だけを報告して失敗する。
-- [ ] **3. 4件のimportを `../../src/testing/run-ts.js` から `../testing/run-ts.js` に直す。** パスが変わるとimportの並び順も変わるので、`bun x biome check --write` に4つのファイルを渡して並べ直す。`bun x biome check .` がパスする。
-- [ ] **4. 違反の検出を確かめる。** `plugins/gh-utility/src/lib/__test__/probe.test.ts` に、codielの `src/hooks/lib.js` を指す通常のimport・型だけのimport・再export・動的importを1件ずつ書く。`bun run lint` と、CIと同じ `bun x biome check plugins/gh-utility` が、どちらも `lint/style/noRestrictedImports` を4件報告して失敗する。並び順など、ほかの項目の報告は数えない。確かめたらファイルを消す。
-- [ ] **5. `metatron check` を外す。** `lint` を `biome check .` にし、`plugin-ci.yml` のステップとコメントを消す。
-- [ ] **6. 利用者の承認を得た差分のとおりに、`ARCHITECTURE.md` から `json metatron:checks` のコードブロックを消す。** その上の3つの箇条書きは残す。
-- [ ] **7. 検査を通してコミットする。** `bun run lint`・`bun run typecheck`・`bun run test` がパスし、`bun run build` の後に差分が出ない。`grep -rnE "metatron check|metatron:checks" package.json .github ARCHITECTURE.md` が0件になる。
+- [x] **2. 失敗を確かめる。** `bun x biome lint --only=style/noRestrictedImports .` が、上の4つのテストの4件だけを報告して失敗する。
+- [x] **3. 4件のimportを `../../src/testing/run-ts.js` から `../testing/run-ts.js` に直す。** パスが変わるとimportの並び順も変わるので、`bun x biome check --write` に4つのファイルを渡して並べ直す。`bun x biome check .` がパスする。
+- [x] **4. 違反の検出を確かめる。** `plugins/gh-utility/src/lib/__test__/probe.test.ts` に、codielの `src/hooks/lib.js` を指す通常のimport・型だけのimport・再export・動的importを1件ずつ書く。`bun run lint` と、CIと同じ `bun x biome check plugins/gh-utility` が、どちらも `lint/style/noRestrictedImports` を4件報告して失敗する。並び順など、ほかの項目の報告は数えない。確かめたらファイルを消す。
+- [x] **5. `metatron check` を外す。** `lint` を `biome check .` にし、`plugin-ci.yml` のステップとコメントを消す。
+- [x] **6. 利用者の承認を得た差分のとおりに、`ARCHITECTURE.md` から `json metatron:checks` のコードブロックを消す。** その上の3つの箇条書きは残す。
+- [x] **7. 検査を通してコミットする。** `bun run lint`・`bun run typecheck`・`bun run test` がパスし、`bun run build` の後に差分が出ない。`grep -rnE "metatron check|metatron:checks" package.json .github ARCHITECTURE.md` が0件になる。
 
 ## 完了の確認
 
