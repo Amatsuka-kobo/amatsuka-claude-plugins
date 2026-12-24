@@ -25,8 +25,8 @@ description: アーキテクチャ文書(ARCHITECTURE)がまだ無いプロジ�
 
 - 実行するコマンド行は `metatron-run metatron.mjs <サブコマンド>` の形にする。
 - `metatron-run` が見つからないときは、`../../references/cli-usage.md` の呼び方に従う。
-- 絶対パスは、SessionStart の hook が出す案内文に現れたものを使う。現れていないときはユーザーに絶対パスを尋ねる。インストール先を推測して組み立てない。
-- `ARCHITECTURE.md` の本文は hook が毎セッション注入する。CLAUDE.md に `@ARCHITECTURE.md` を書かない。
+- 絶対パスは、このスキルの Base directory から `../../scripts/metatron.mjs` を解決したものを使う。
+- `ARCHITECTURE.md` の本文は自動では読み込まれない。CLAUDE.md に `@ARCHITECTURE.md` を書かない。
 
 ## 起動したフォルダ
 
@@ -43,7 +43,6 @@ init が書くのは、`get config` の `docRoot` にある管理する文書だ
 5. どれでもなければ、AskUserQuestion で尋ねる。問うのは、起動したフォルダを独立した docRoot にするかである。
    - 選択肢は「独立した docRoot にして、このフォルダに作る」と「今の docRoot(`docRoot` のパス)の文書を対象にする」の 2 つとする。
    - 問いには、作る設定ファイル(`<起動したフォルダ>/metatron.config.json` に `{ "version": 1 }`)と、その影響を書く。
-   - このフォルダで起動したセッションには親の文書が注入されない。親で起動したセッションも、このフォルダへ移って作業する間は同じになる。
    - 独立した docRoot にするときは、Write で設定ファイルを作り、`get config` を実行し直す。`docRoot` が起動したフォルダの実体パスに変わったことを確かめてから進む。
    - 今の docRoot を対象にするときで、依頼がこのフォルダの文書を作ることだったときは、独立した docRoot にしないと作れないことを伝えて終える。それ以外は今の `docRoot` の文書を対象にして進む。
 
@@ -60,7 +59,7 @@ init が書くのは、`get config` の `docRoot` にある管理する文書だ
 
 | 選択肢 | 説明に入れること |
 | --- | --- |
-| `ARCHITECTURE.md` | metatron を入れていない人の AI には自動で届かない。更新はスキルで行う。ドメインマップも書くので、codiel がドメインごとに担当範囲を分けられる |
+| `ARCHITECTURE.md` | 本文は自動では読み込まれず、AI が必要なときに開く。更新はスキルで行う |
 | `CLAUDE.md` | metatron を入れていない人にも効き、自由に編集できる。ドメインマップは望んだときだけ書く。書かないと、codiel が新しい run のたびに、担当範囲を持たない実行でよいかを尋ねる |
 | `AGENTS.md` | `CLAUDE.md` と同じ |
 
@@ -174,7 +173,7 @@ init が書くのは、`get config` の `docRoot` にある管理する文書だ
 - `document` が `ARCHITECTURE.md` で、`get architecture` の `lineCount` が `lineLimit` を超えていたら、行数と目安を報告する。
 - 未記入のまま残した単位があれば一覧で報告する。
 - 設定ファイルを作ったとき(手順 5 の `configCreated` か、「起動したフォルダ」での Write)は、そのパスと、文書を書き込めたならコミットに含めることを報告する。
-- 本文が次のセッションからどう届くかを報告する。`ARCHITECTURE.md` は hook が注入し、`CLAUDE.md` と `AGENTS.md` はハーネスが読む。
+- 本文が次のセッションからどう届くかを報告する。`ARCHITECTURE.md` は AI が必要なときに開き、`CLAUDE.md` と `AGENTS.md` はハーネスが読む。
 - 起動したフォルダを独立した docRoot にし、「起動したフォルダ」の登録を案内する条件に当たるときは、親の docRoot で `/metatron:update` を実行し、`<フォルダ>/ARCHITECTURE.md` を名指しすると、親の `paths.architecture` に加えられることを報告する。
 - 旧 rules の `.claude/rules/metatron/` が残っているときは、`/metatron:update` で移行することを案内する。
 - 「更新した(未コミット)。コミットするか」の確認を 1 行添える。

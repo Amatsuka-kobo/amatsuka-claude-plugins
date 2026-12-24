@@ -68,7 +68,7 @@ codex plugin marketplace add Amatsuka-kobo/amatsuka-claude-plugins
 codex plugin add <plugin-name>@amatsuka-claude-plugins
 ```
 
-hook を持つプラグイン(native-japanese・guidepost・webcraft・metatron・pitcrew)は、信頼するまで hook が実行されません。インストールした後に `codex` を起動し、「Hooks need review」の画面で信頼してください。プラグインを入れ直すと、未信頼に戻ることがあります。
+hook を持つプラグイン(native-japanese・guidepost・webcraft・pitcrew)は、信頼するまで hook が実行されません。インストールした後に `codex` を起動し、「Hooks need review」の画面で信頼してください。プラグインを入れ直すと、未信頼に戻ることがあります。
 
 ### Grok Build
 
@@ -128,7 +128,7 @@ agy plugin install https://github.com/Amatsuka-kobo/amatsuka-claude-plugins/tree
 | 名前              | 説明                                                                                                                | ステータス |
 | --------------- | ----------------------------------------------------------------------------------------------------------------- | ----- |
 | Codiel 👀🌿     | 変更ごとの intent 文書を起点に、設計・開発・テスト・PR起票・レビューを一気通貫で行うオーケストレーター                                                          | リリース   |
-| Metatron 📜     | プロジェクトアーキテクチャを管理し、hook で毎セッション AI に注入するプラグイン                                                                             | 開発中   |
+| Metatron 📜     | プロジェクトアーキテクチャの文書を作成・更新するプラグイン                                                                             | 開発中   |
 | agent-policy    | エージェント運用を最適化するプラグイン。Claude のモデル名で役割を固定する "claude" プロファイルと、プロジェクトの Agent 定義に付いた役割マーカーで委譲先を決める "custom" プロファイルを提供する | 開発中   |
 | prompt-smith    | エージェントに渡すプロンプトの無駄を省き、AIが読んでより理解しやすく出力の品質を上げるプロンプト設計・改善・最適化のためのプラグイン                                               | 開発中   |
 | jevriel         | TypeSafe AI の判断モデル Jev を利用し、分類・順位付け・主張の確認・操作の安全性評価とブラウザ・API の動作確認を行う MCP プラグイン                                    | 開発中   |
@@ -181,9 +181,9 @@ runが順調に進む間に人が関わるのは、intentの承認・discuss・�
 
 - プロジェクトアーキテクチャ: `ARCHITECTURE.md`・`CLAUDE.md`・`AGENTS.md` から選んだ 1 つの文書(ディレクトリ構成・禁止事項・テスト方針を含む)
 
-既定の `ARCHITECTURE.md` を選ぶと、本文は、SessionStart hook が CLI の絶対パスと更新の案内に続けて毎セッション注入し、SubagentStart hook がサブエージェントにも注入します。`CLAUDE.md` に Metatron 用の行は要りません。コーディング規約などのプロジェクトの規約は、Metatron の管理外で `CLAUDE.md` に書きます。
+既定の `ARCHITECTURE.md` を選ぶと、本文は AI が必要なときに自分で開きます。0.9.1 で、本文を毎セッション注入する hook を廃止しました。コーディング規約などのプロジェクトの規約は、Metatron の管理外で `CLAUDE.md` に書きます。
 
-誰でも編集する公開の OSS のように、Metatron を全員に求めないプロジェクトでは、`CLAUDE.md` か `AGENTS.md` を選べます。本文はハーネスが読むので注入せず、普段の編集もスキルへ誘導しません。文書は `/metatron:init` で選び、`/metatron:update` で `ARCHITECTURE.md` から切り替えられます。ハーネスごとに本文が届く範囲は、[metatron の README](./plugins/metatron/README.md) にあります。
+本文を毎セッション読み込ませたいプロジェクトでは、`CLAUDE.md` か `AGENTS.md` を選べます。文書は `/metatron:init` で選び、`/metatron:update` で `ARCHITECTURE.md` から切り替えられます。ハーネスごとに本文が届く範囲は、[metatron の README](./plugins/metatron/README.md) にあります。
 
 文書は、スキルの手順の中で承認を得た差分だけを、AI が通常の編集ツールで書きます。書いた後に、承認した文面のほかに変わった行が無いことと、書式の誤りが無いことを確かめます。スキルを通さない編集は止めません。
 
@@ -203,7 +203,7 @@ runが順調に進む間に人が関わるのは、intentの承認・discuss・�
 
 「今後はこうして」「覚えておいて」と頼まれたときは、`placing-instructions` スキルが CLAUDE.md・rules・スキル・hook・memory・ARCHITECTURE のどこに置くかを判定して案を示します。
 
-`ARCHITECTURE.md` を選んだプロジェクトでは、ルートの `metatron.config.json` の `paths.architecture` に、フォルダごとに置く `ARCHITECTURE.md` を挙げられます。既定値は無しです。挙げた文書の本文は、そのフォルダのファイルを Read・Write・Edit・NotebookEdit・Bash で扱うときに PreToolUse hook が注入します。
+`ARCHITECTURE.md` を選んだプロジェクトでは、ルートの `metatron.config.json` の `paths.architecture` に、フォルダごとに置く `ARCHITECTURE.md` を挙げられます。既定値は無しです。
 
 ※ Metatron とは、神の記録を司り人の行いを書き留める天の書記天使の名前です。
 

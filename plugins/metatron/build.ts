@@ -3,9 +3,7 @@ import os from "node:os"
 import path from "node:path"
 
 const entries: Record<string, string> = {
-  metatron: "./src/metatron-cli.ts",
-  "inject-context": "./src/inject-context.ts",
-  "inject-folder-context": "./src/inject-folder-context.ts"
+  metatron: "./src/metatron-cli.ts"
 }
 
 const pluginDir = import.meta.dir
