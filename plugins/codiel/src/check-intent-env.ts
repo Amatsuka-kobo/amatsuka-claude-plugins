@@ -103,7 +103,7 @@ const { projectDir, githubHostArg, gitlabHostArg, backlogHostArg } = parseArgs(
   process.argv.slice(2)
 )
 
-// 引数(無ければ `process.cwd()`)を絶対パスにしたもの。実体パスへの解決は findDocRoot が行う。
+// 引数(無ければ `process.cwd()`)を絶対パスにしたもの。実体パスへの解決は findRepoRoot が行う。
 // git の探索には論理パスのまま渡してよい(`--show-toplevel` は実体パスを返す)。
 function resolveStartDir(): string {
   try {

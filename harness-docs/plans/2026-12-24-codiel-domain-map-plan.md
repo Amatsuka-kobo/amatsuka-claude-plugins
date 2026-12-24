@@ -156,7 +156,7 @@ test("state は knowledgeTarget を持たず、1.5.4 までの state に残る�
 | 5 | 条件は `domains_missing`。確認の前に「旧ブロックの案内」を行う。旧ブロックが無ければ、`/codiel:init` でマップを作れることを確認の文に加える |
 | 6 | 条件は `invalid_shape`・`read_error`。(a) を選んだとき、未完了のrunが無ければ `/codiel:init` で直し、あれば直す内容を示して利用者に書いてもらう |
 
-旧ブロックの案内は、表の下に1回だけ書く。ARCHITECTURE.mdに `metatron:domains` のブロックがあれば、置き場が変わったことと、`config.json` の `domains` に書くJSONを示す。未完了のrunが無ければ `/codiel:init` で移せる。あれば、利用者に書いて保存してもらってから再開し、コミットは再開したrunが行う。既存のrunを再開するときも、最初の評価では `domainMode` が分からず行5に当たるので、行2だけに書かない。
+旧ブロックの案内は、表の下に1回だけ書く。ARCHITECTURE.mdに `metatron:domains` のブロックがあれば、置き場が変わったことと、`config.json` の `domains` に書くJSONを示す。未完了のrunが無ければ `/codiel:init` で移せる。あれば、利用者に書いて保存してもらってから再開し、コミットはrunが終わった後に利用者が行う。既存のrunを再開するときも、最初の評価では `domainMode` が分からず行5に当たるので、行2だけに書かない。
 
 - [ ] **2. `sub-contract.md` の105行目を直す。** `architecture` がnullのときは「なし」とする、と加える。
 - [ ] **3. `initializing-harness` を直す。**
