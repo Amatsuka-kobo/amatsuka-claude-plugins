@@ -1,5 +1,4 @@
 # metatron の検査。手順は plugin-ci.yml にある
-# section-reference-inventory.test.ts は全プラグインの .md を読むが、他のプラグインの .md だけを変えた PR ではこのワークフローは動かない。
 name: metatron
 
 on:

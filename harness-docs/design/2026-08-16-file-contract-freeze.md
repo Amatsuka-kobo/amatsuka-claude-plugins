@@ -6,6 +6,8 @@
   `harness-docs/design/2026-08-16-sandalphon-design.md` §5・§6・§7
 - 適用範囲: `plugins/metatron/`、`plugins/codiel/`、`plugins/sandalphon/`、`plugins/gh-utility/`
 
+> 2026-12-24に、ドメインマップの書式、`metatron.config.json`、metatronとcodielの実装の一致を定めた規定(§1〜§4・§14)は、codielに適用しなくなった。ドメインマップは `.codiel/config.json` の `domains` で持つ。経緯は `2026-12-24-metatron-retirement-design.md` にある。以下は当時の記録として残す。
+
 ## この文書の位置づけ
 
 metatron / codiel / sandalphon の 3 プラグインは、互いのインストールパスを解決できない。

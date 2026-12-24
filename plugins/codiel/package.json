@@ -1,12 +1,9 @@
 {
   "name": "codiel-scripts",
-  "version": "1.5.4",
+  "version": "1.5.5",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "bun run build.ts"
-  },
-  "devDependencies": {
-    "metatron-scripts": "workspace:*"
   }
 }

@@ -213,6 +213,8 @@ test("doc-paths: --dir の起点で JSON 1 行を返し、run を読まない", 
     "unreadable",
     "warnings"
   ])
+  expect(j.architecture).toBe(null)
+  expect(j.unreadable).toBe("domains_missing")
 })
 
 test.each([

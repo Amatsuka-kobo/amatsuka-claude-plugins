@@ -39,29 +39,40 @@ Claude Code 本体は実行環境を同梱しないため、未導入の場合�
 ### `/codiel:init`
 
 対象プロジェクトに Codiel ハーネスを初期化します。
-`.codiel/config.json`(testsDir・runsDir・連携するサービス)と `.gitignore` の Codiel 用の行、
+`.codiel/config.json`(testsDir・runsDir・連携するサービス・ドメインマップ)と `.gitignore` の Codiel 用の行、
 `.codiel/` 配下のディレクトリを用意します。`.gitignore` に足す行は差分を示して承認を得てから書きます。
-既存ファイルへの変更は不足分の追記を基本とし、次の 5 つだけを承認を得てから行うため、再実行は安全です。
+既存ファイルへの変更は不足分の追記を基本とし、次の 6 つだけを承認を得てから行うため、再実行は安全です。
 
 - 以前のバージョンが `CLAUDE.md` に書いた `## Codiel` と `## Codiel ハーネス運用ルール` の削除
 - 以前のバージョンが置いた `.claude/rules/codiel.md` の削除
 - 以前のバージョンが書いた設定の撤去(「以前の版からの移行」の 1.4 の項目を参照)
 - `.codiel/config.json` が構文不正で読めないときの、問題箇所と修正案を示した該当キーだけの修復
 - `.codiel/config.json` の `ticket`・`vcs`・`ticketProject`・`hosts` に使えない値があるときの修正
+- `.codiel/config.json` の `domains` の形が誤っているときの修正
 
 内部では `initializing-harness` スキルの手順に従います。
 
-Codiel は単体で完結します。技術スタック・ディレクトリ構成・禁止事項・変更時の追随といった、より豊かな
-前提をプロジェクトに持たせたい場合は、ARCHITECTURE を専門に扱う metatron の併用を
-検討してください。ARCHITECTURE は metatron の資産で、読み方と更新の仕方は metatron が伝えます。
-Codiel が使うのは、ARCHITECTURE のドメインマップ(開発手順書のドメイン分割と、担当に渡す担当範囲に使う)と、review で
-ARCHITECTURE と実装の食い違いを見ることの 2 つだけです。読むのは、`metatron.config.json` の `document` で選んだリポジトリのルートの文書だけです。
-選べるのは `ARCHITECTURE.md`・`CLAUDE.md`・`AGENTS.md` で、設定が無ければ `ARCHITECTURE.md` を読みます。
-選んだ文書にドメインマップが無いと、ドメインごとの担当範囲を渡せません。
-metatron 0.6 までのように `docs/ARCHITECTURE.md` などに置いたままだとドメインマップを読めず、ドメインごとの担当範囲を渡せません。
-選んだ文書が `metatron.config.json` のあるフォルダの外を指すシンボリックリンクのときも読まず、同じくドメインごとの担当範囲を渡せません。
-`metatron.config.json` が外を指すシンボリックリンクのときは、読まずに既定値を使い、警告を出します。
-metatron を併用するときは 0.7.0 以上と組で使い、`/metatron:update` で文書をルートへ移してください。
+Codiel は、作業をドメイン(フロントエンド・サーバー・文書などの担当範囲)ごとに分けます。
+どのファイルがどのドメインに属すかは、`.codiel/config.json` の `domains` に書いたドメインマップで決まります。
+`/codiel:init` がフォルダの構成から案を作り、承認を得て書きます。自分で書くこともできます。
+
+```json
+{
+  "domains": {
+    "impl": ["src/**"],
+    "docs": ["docs/**", "README.md"]
+  }
+}
+```
+
+ドメインマップが無いときは、担当範囲を分けずに進めてよいかを `/codiel:run` が確かめます。
+新しいフォルダを作った run では、run を終えてからマップに加えてください。
+
+リポジトリのルートに `ARCHITECTURE.md` があれば、Codiel は次の2つに使います。無くても動きます。
+リポジトリの外を指すシンボリックリンクのときは、読まずに警告を出します。
+
+- review で、`ARCHITECTURE.md` と実装の食い違いを確かめる
+- 設計資料の `docs/intents/design/architecture.md` に、コードの層とディレクトリ構成を重ねて書かない
 
 Codiel は `docs/intents/domains/` に持続層を持ちます。領域ごとに 1 ファイルで、intent をまたいで効き続ける
 意図的な制約と、run で起きた失敗の記録を蓄積します。intent-sync は、今回の run の変更で古くなった
@@ -314,6 +325,7 @@ run の途中で書き換えると、テストの保護が外れます。進行�
 `testsDir` と `runsDir` を書き換えるのは、run を止めるか終えてからにしてください。
 値を書き換えると `.gitignore` の E2E の行が合わなくなり、`/codiel:run` が止まります。そのときは
 `/codiel:init` をやり直すと新しい行が足されます。古い行は残るので、消すかどうかは利用者が決めてください。
+`/codiel:run` か `/codiel:init` がドメインマップを書くよう案内したときは、run の途中でも、利用者が `domains` だけを書いて構いません。書いた変更は、run が終わるまでコミットせずに残してください。
 
 E2E のテストは実行のたびに、仕様のディレクトリの `reports/` へ `results.json` と、成功なら `summary.md`、
 失敗なら `failure.md` を置きます(frontend は各ケースの最後の画面の画像も残します)。途中でパスした実行と、
@@ -380,6 +392,12 @@ Workflow の中のエージェントは、利用者と対話できません。�
 更新後の `/codiel:run` が未初期化と判定して止まり、`/codiel:init` を案内します。
 `/codiel:init` をやり直すと、足りない行が足されます。
 `/codiel:init` の成果物は run の外のファイルなので、コミットは利用者が行ってください。
+
+1.5.5 から、ドメインマップの置き場が `ARCHITECTURE.md` の `metatron:domains` のブロックから、`.codiel/config.json` の `domains` に変わりました。
+
+- 更新したら `/codiel:init` を実行してください。ブロックが残っていれば、その中身を案として示し、承認を得て書きます。使われなくなったブロックは消して構いません。実行せずに `/codiel:run` を始めると、移し方を案内したうえで、担当範囲を分けずに進めるかを聞きます。
+- 進行中の run は、終えてから更新してください。更新した後に再開したときは、`config.json` に書く内容を示すので、自分で書き、コミットせずに再開してください。コミットは run が終わってから、ベースブランチで行うか、run ブランチで行って push します。途中でコミットすると、後のフェーズを始められないことがあります。前のフェーズへ戻すときだけは、戻す前にコミットしてください。
+- `metatron.config.json` は読みません。サブフォルダに置いていたプロジェクトでは、`CLAUDE.md`・`README.md`・`ARCHITECTURE.md` を git のルートから読みます。
 
 1.5.1 から、`/codiel:init` は `CLAUDE.md` に `## Codiel` を書きません。run に必要な規則は、run が読むスキルにあります。以前のバージョンが書いた `## Codiel` は残っていても run を始められます。`/codiel:init` をやり直すと、`.claude/rules/codiel.md` と合わせて消すかを聞きます。
 run の外で作業する AI には、次の規則が伝わらなくなります。続けて守らせたいプロジェクトでは、`CLAUDE.md` に自分で書いてください。見出しは `## Codiel` 以外にします。`## Codiel` にすると、`/codiel:init` のたびに消すかを聞かれます。

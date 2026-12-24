@@ -10,23 +10,16 @@
 // 引数の順は問わない。--gitlab-host / --backlog-host は Self-Managed・独自ドメインの
 // ホストを渡す口で、glab・bee の認証確認の対象にもなる。
 //
-// 文書のルート(docRoot)と ARCHITECTURE のパスの解決、ドメインマップの読み取りは
-// `hooks/lib.ts` の findDocRoot / resolveDocPaths / readDomainsResult に任せ、ここに写しを持たない。
-// 規則の正本は metatron の `src/lib/config.ts` と `src/lib/architecture.ts` で、
-// lib.ts との一致は契約 §14 の 2 者比較テストが確かめる。
+// ARCHITECTURE.md のパスの解決とドメインマップの読み取りは、`hooks/lib.ts` の
+// resolveDocPaths / readDomainsResult に任せる。
 //
-// 基準は 2 つあり、どちらか一方に寄せない。
-//   - intent 文書(docs/intents/)と Issue テンプレート : repoRoot(git ルート)
-//   - ARCHITECTURE のパスと contextDocs                : docRoot(契約 §3 規則 1)
-// 2 つが別のディレクトリを指すのは正常な状態であり、フィールド名で区別する。
+// 文書(ARCHITECTURE.md・contextDocs・docs/intents/・Issue テンプレート)は git のルートを基準にする。
+// git 管理外では repoRoot が null になり、docRoot は開始ディレクトリになる。
+// ドメインマップは `.codiel` を持つ最も近い祖先の config.json から読む。
 import { spawnSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
-import {
-  DOC_CONFIG_FILENAME,
-  readDomainsResult,
-  resolveDocPaths
-} from "./hooks/lib.js"
+import { readDomainsResult, resolveDocPaths } from "./hooks/lib.js"
 
 const GIT_TIMEOUT_MS = 5000
 
@@ -110,7 +103,7 @@ const { projectDir, githubHostArg, gitlabHostArg, backlogHostArg } = parseArgs(
   process.argv.slice(2)
 )
 
-// 引数(無ければ `process.cwd()`)を絶対パスにしたもの。実体パスへの解決は findDocRoot が行う。
+// 引数(無ければ `process.cwd()`)を絶対パスにしたもの。実体パスへの解決は findRepoRoot が行う。
 // git の探索には論理パスのまま渡してよい(`--show-toplevel` は実体パスを返す)。
 function resolveStartDir(): string {
   try {
@@ -434,23 +427,9 @@ if (tplDir) {
 // docRoot・文書パス・ドメインマップ(hooks/lib.ts に任せる)
 // ---------------------------------------------------------------------------
 
-// docRoot は resolveDocPaths が内部で findDocRoot を呼んで得た値を使う。
-// 別に呼ぶと、文書パスと docRoot が別々の解決結果になりうるため。
 const docPaths = resolveDocPaths(startDir)
 const docRoot = docPaths.docRoot
-// 存在するファイルだけを返す(ディレクトリや未作成のパスは null)。
-const domains = readDomainsResult(startDir)
-// 外を指す symlink の文書は、読まないので無いものとして扱う。
-const architecturePath =
-  isFile(docPaths.architecture) && domains.unreadable !== "outside_root"
-    ? docPaths.architecture
-    : null
-// docRoot に metatron.config.json があるか。knowledgeTarget の判定に使う。
-const metatronConfig = isFile(path.join(docRoot, DOC_CONFIG_FILENAME))
-
-// 契約 §1: 警告は経路を問わず返す。読み取り専用のこのスクリプトも黙って落とさない。
-// configWarnings は「既定値へ落とした理由」と文書構造の指摘を 1 本で返す。
-const configWarnings = [...docPaths.warnings, ...domains.warnings]
+const { domains } = readDomainsResult(startDir)
 
 // ---------------------------------------------------------------------------
 // intent 文書(repoRoot 基準。ディレクトリの作成は行わない)
@@ -546,12 +525,11 @@ console.log(
       templates,
       blankIssuesEnabled,
       docRoot,
-      configWarnings,
+      configWarnings: docPaths.warnings,
       projectDocs: {
-        architecture: architecturePath,
-        metatronConfig,
-        domainsReadable: domains.domains !== null,
-        domainCount: domains.domains ? Object.keys(domains.domains).length : 0
+        architecture: docPaths.architecture,
+        domainsReadable: domains !== null,
+        domainCount: Object.keys(domains ?? {}).length
       },
       intentsDir,
       existingIntents,

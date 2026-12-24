@@ -86,7 +86,6 @@
 ### 依存と import
 
 - 実装層は他プラグインの `src/` を import しない。同じ規則は各プラグインで独立に実装する。
-- `__test__/` は、2 者比較テストのために他プラグインの `src/` を import してよい。
 - 指示層と参照層に、リポジトリルート固有のパスや他プラグインの名前を書かない。プラグイン内で閉じた表現で書く。
 - `codiel`・`metatron`・`gh-utility` の 3 プラグインは、互いの名前を書いてよい。
 
@@ -164,5 +163,4 @@
 ### 書式の契約
 
 - `plugins/metatron/references/` の `architecture-format.md`・`document-boundary.md`・`config-schema.md`・`writing-discipline.md`・`instruction-placement.md`・`check-format.md` を変えたら、`plugins/metatron/docs/format-change-checklist.md` の該当項目をすべて追随させる。
-- `config-schema.md` を変えたら、metatron と codiel の独立実装を追随させ、2 者比較テストを通す。
 - `plugins/codiel/references/intent-format.md` を変えたら、`plugins/codiel/docs/format-change-checklist.md` の項目をすべて追随させる。

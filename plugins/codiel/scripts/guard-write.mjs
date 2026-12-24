@@ -102,6 +102,9 @@ function resolvePhysicalPath(base, p) {
   }
   return cur;
 }
+function isPlainObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 function realpathOrSelf(dir) {
   try {
     return fs.realpathSync(dir);
@@ -109,7 +112,6 @@ function realpathOrSelf(dir) {
     return dir;
   }
 }
-var LINK_SEPARATOR = process.platform === "win32" ? /[\\/]+/ : /\/+/;
 function pathKey() {
   return Object.keys(process.env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
 }
@@ -144,6 +146,20 @@ function gitRevParse(cwd, args) {
 function findRepoRoot(startDir) {
   const start = realpathOrSelf(path.resolve(startDir));
   return gitToplevel(start) ?? start;
+}
+function readConfigObject(codielRoot) {
+  const file = path.join(codielRoot, ".codiel", "config.json");
+  if (!fs.existsSync(file))
+    return {};
+  let cfg;
+  try {
+    cfg = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    throw new Error(`${file} を JSON として読めません`);
+  }
+  if (!isPlainObject(cfg))
+    throw new Error(`${file} は JSON のオブジェクトにしてください`);
+  return cfg;
 }
 function findProjectRoot(startDir) {
   let dir = startDir;
@@ -384,20 +400,6 @@ function readCodielDirs(codielRoot) {
   const { testsDir, runsDir } = readConfigDirs(codielRoot, false);
   return { testsDir, runsDir };
 }
-function readConfigObject(codielRoot) {
-  const file = path2.join(codielRoot, ".codiel", "config.json");
-  if (!fs2.existsSync(file))
-    return {};
-  let cfg;
-  try {
-    cfg = JSON.parse(fs2.readFileSync(file, "utf8"));
-  } catch {
-    throw new Error(`${file} を JSON として読めません`);
-  }
-  if (typeof cfg !== "object" || cfg === null || Array.isArray(cfg))
-    throw new Error(`${file} は JSON のオブジェクトにしてください`);
-  return cfg;
-}
 function readConfigDirs(codielRoot, withBasic) {
   const obj = readConfigObject(codielRoot);
   return {
@@ -433,7 +435,6 @@ function readSubState(parent, sub) {
   st.ticketProject = parent.state.ticketProject;
   st.ticketHost = parent.state.ticketHost;
   st.imageUpload = parent.state.imageUpload;
-  st.knowledgeTarget = parent.state.knowledgeTarget;
   if (parent.state.domainMode)
     st.domainMode = parent.state.domainMode;
   else

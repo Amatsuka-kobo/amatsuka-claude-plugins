@@ -271,9 +271,7 @@ CLI の出力は常に JSON です。読み取り系は「読めなかった」�
 
 ### Codiel
 
-Codiel は **metatron が無くても動きます。** `/codiel:init` は ARCHITECTURE を作りません。ARCHITECTURE が無いか、ドメインマップが読めないときは、`/codiel:run` がドメイン別の境界を設けずに進めてよいかを確かめ、許可されればドメイン分割なしで進みます。metatron を併用すると、`/metatron:init` がシステム概要・ディレクトリ構成・ドメインマップ・テスト方針・禁止事項まで含む前提を作り、Codiel はそれをそのまま利用します。両者が共有するのはファイルの書式だけで、Codiel が metatron のインストール位置を参照することはありません。
-
-Codiel の `capturing-intent` スキルによる ASIS 探索も、ARCHITECTURE を材料に使います。ドメインマップは探索スコープの決定にも使えます。こちらもファイルを直読するだけで、metatron の CLI には依存しません。
+Codiel は **metatron が無くても動きます。** `/codiel:init` は ARCHITECTURE を作りません。ルートに `ARCHITECTURE.md` があれば、Codiel はレビューで実装との食い違いを確かめます。Codiel 1.5.5 から、ドメインマップは `ARCHITECTURE.md` ではなく `.codiel/config.json` で持ちます。`ARCHITECTURE.md` に書いたマップは、`/codiel:init` で移せます。
 
 ## 移行の注意
 

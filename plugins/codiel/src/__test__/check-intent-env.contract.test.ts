@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process"
 import fs from "node:fs"
 import path from "node:path"
 import {
-  DOMAINS_ARCHITECTURE,
+  DOMAINS_CONFIG,
   fakeBin,
   gitRepo,
   INTENT_DOC,
@@ -45,10 +45,9 @@ function snapshot(dir: string): string[] {
 
 test("ケース 20: 実行前後で対象ディレクトリの内容が変化しない", () => {
   const dir = gitRepo("git@github.com:owner/repo.git")
-  write(dir, "ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
+  write(dir, ".codiel/config.json", DOMAINS_CONFIG)
   write(dir, "CLAUDE.md", "# CLAUDE\n")
   write(dir, "README.md", "# README\n")
-  write(dir, "metatron.config.json", JSON.stringify({ version: 1 }))
   write(
     dir,
     "docs/intents/2026-08-16-add-oauth-login.md",
@@ -72,7 +71,7 @@ test("ケース 20: 実行前後で対象ディレクトリの内容が変化し
 
 test("ケース 21: contextDocs は存在するものだけを列挙する", () => {
   const dir = gitRepo()
-  write(dir, "ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
+  write(dir, "ARCHITECTURE.md", "# ARCHITECTURE\n")
   write(dir, "CLAUDE.md", "# CLAUDE\n")
   write(dir, "README.md", "# README\n")
   const out = runScript(dir)
@@ -89,7 +88,7 @@ test("ケース 21: contextDocs は存在するものだけを列挙する", () 
 
 test("ケース 24: 読み取り権限の無いエントリがあっても exit 0", () => {
   const dir = gitRepo()
-  write(dir, "ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
+  write(dir, ".codiel/config.json", DOMAINS_CONFIG)
   write(
     dir,
     "docs/intents/2026-08-16-ok.md",
@@ -115,11 +114,10 @@ test("ケース 24: 読み取り権限の無いエントリがあっても exit 
 })
 
 // ---------------------------------------------------------------------------
-// 契約 §14 の検証構成(check-intent-env 単体の性質。2 者で揃うべき規則は
-// ケース 16f の expectTwoWayMatch で突き合わせる)
+// docRoot の決め方
 // ---------------------------------------------------------------------------
 
-test("契約 §14: 設定なし + git では docRoot が git ルートになる", () => {
+test("git の中では docRoot が git ルートになる", () => {
   const dir = gitRepo()
   const sub = mkdir(dir, "src/deep")
   const out = runScript(sub)
@@ -127,23 +125,15 @@ test("契約 §14: 設定なし + git では docRoot が git ルートになる"
   expect(out.repoRoot).toBe(dir)
 })
 
-test("契約 §14: 開始ディレクトリ自身の metatron.config.json を採る(inclusive)", () => {
-  const dir = gitRepo()
-  const sub = mkdir(dir, "sub")
-  write(dir, "sub/metatron.config.json", JSON.stringify({ version: 1 }))
-  expect(runScript(sub).docRoot).toBe(sub)
-})
-
-test("契約 §14: シンボリックリンク経由でも実体パスで docRoot を決める", () => {
+test("シンボリックリンク経由でも実体パスで docRoot を決める", () => {
   const base = tmpdir()
   const real = mkdir(base, "real")
-  write(base, "real/metatron.config.json", JSON.stringify({ version: 1 }))
   const link = path.join(base, "link")
   fs.symlinkSync(real, link)
   expect(runScript(link).docRoot).toBe(real)
 })
 
-test("契約 §14: git バイナリが無くても例外を投げず段 3 へ落ちる", () => {
+test("git バイナリが無くても例外を投げず、開始ディレクトリを docRoot にする", () => {
   const dir = tmpdir()
   const out = runScript(dir, [fakeBin({ git: false })])
   expect(out.isGitRepo).toBe(false)
@@ -151,7 +141,7 @@ test("契約 §14: git バイナリが無くても例外を投げず段 3 へ落
   expect(out.docRoot).toBe(dir)
 })
 
-test("契約 §14: ネストした git リポジトリでは内側がルートになる", () => {
+test("ネストした git リポジトリでは内側がルートになる", () => {
   const outer = gitRepo()
   const inner = mkdir(outer, "inner")
   execFileSync("git", ["init", "-q"], { cwd: inner })
@@ -159,56 +149,4 @@ test("契約 §14: ネストした git リポジトリでは内側がルート�
   const out = runScript(sub)
   expect(out.repoRoot).toBe(inner)
   expect(out.docRoot).toBe(inner)
-})
-
-test("契約 §14: Windows 形式の区切りを含む paths があっても、正本はルートの ARCHITECTURE.md に固定される", () => {
-  const dir = gitRepo()
-  write(
-    dir,
-    "metatron.config.json",
-    JSON.stringify({
-      version: 1,
-      paths: { architecture: "arch\\ARCHITECTURE.md" }
-    })
-  )
-  write(dir, "arch/ARCHITECTURE.md", "フォルダの文書\n")
-  write(dir, "ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
-
-  const out = runScript(dir)
-  expect(out.projectDocs.architecture).toBe(path.join(dir, "ARCHITECTURE.md"))
-  expect(out.configWarnings).toEqual([])
-})
-
-test("契約 §14: 壊れた設定・未知の version は全項目を既定値に落とす", () => {
-  const broken = gitRepo()
-  write(broken, "metatron.config.json", "{ this is not json")
-  write(broken, "ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
-  const brokenOut = runScript(broken)
-  expect(brokenOut.docRoot).toBe(broken)
-  expect(brokenOut.projectDocs.architecture).toBe(
-    path.join(broken, "ARCHITECTURE.md")
-  )
-  expect(brokenOut.configWarnings.length).toBe(1)
-
-  const future = gitRepo()
-  write(
-    future,
-    "metatron.config.json",
-    JSON.stringify({
-      version: 99,
-      paths: { architecture: "arch/ARCHITECTURE.md" }
-    })
-  )
-  write(future, "arch/ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
-  write(future, "ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
-  const futureOut = runScript(future)
-  expect(futureOut.projectDocs.architecture).toBe(
-    path.join(future, "ARCHITECTURE.md")
-  )
-  expect(futureOut.configWarnings.length).toBe(1)
-
-  const array = gitRepo()
-  write(array, "metatron.config.json", "[]")
-  const arrayOut = runScript(array)
-  expect(arrayOut.configWarnings.length).toBe(1)
 })

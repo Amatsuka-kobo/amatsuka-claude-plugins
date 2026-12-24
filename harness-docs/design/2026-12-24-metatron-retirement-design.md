@@ -118,12 +118,12 @@ CLAUDE.mdとAGENTS.mdの一方が他方へのシンボリックリンクのと�
 | 読めない理由 | `domains_missing`(ファイルかキーが無い)・`invalid_shape`(値の形が違う)・`read_error`(`config.json` を読めない)の3つにする |
 | 値の検証 | 今と同じ。`domains` の誤りで、`config` など、マップを使わないコマンドは止めない |
 | `doc-paths` の出力 | 項目は変えない。`architecture` は、ファイルが無いときと、実体がリポジトリの外にあるときにnullにする |
-| `orchestrating-runs` §0の手順6の表 | 行5は `domains_missing`、行6は残りの2つで判定する。行2に、下の案内を加える |
+| `orchestrating-runs` §0の手順6の表 | 行5は `domains_missing`、行6は残りの2つで判定する。行2と行5に、下の案内を加える |
 
 `config.json` がJSONとして壊れているときは、今と同じく行1で止まり、`/codiel:init` を案内する。
 
-- 行2には、担当範囲を持つ進行中のrunが、更新後の再開で必ず当たる。ARCHITECTURE.mdの `metatron:domains` のブロックの中身を `domains` として示し、利用者に `config.json` へ書いてもらってから再開する。
-- 行5では、`/codiel:init` でマップを作れることも案内する。
+- 行2と行5では、担当範囲を外すかを聞く前に、ARCHITECTURE.mdの `metatron:domains` のブロックの中身を `domains` として示す。未完了のrunがあれば、利用者に `config.json` へ書いてもらってから再開する。無ければ `/codiel:init` で移す。担当範囲を持つ進行中のrunも、更新後の最初の判定では行5に当たる。
+- 行5では、旧ブロックが無ければ、`/codiel:init` でマップを作れることを案内する。
 - 行6で修復を選んだときも、runがあれば、直す内容を示して利用者に書いてもらう。run中は、今あるhook(`guard-write` と `guard-bash`)がAIによる `config.json` の書き込みを止める。
 - 新しいフォルダは、runが終わった後でマップに加える。
 

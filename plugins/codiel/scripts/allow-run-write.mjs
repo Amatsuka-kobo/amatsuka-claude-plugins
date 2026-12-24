@@ -60,7 +60,6 @@ function resolvePhysicalPath(base, p) {
   }
   return cur;
 }
-var LINK_SEPARATOR = process.platform === "win32" ? /[\\/]+/ : /\/+/;
 function findProjectRoot(startDir) {
   let dir = startDir;
   while (true) {

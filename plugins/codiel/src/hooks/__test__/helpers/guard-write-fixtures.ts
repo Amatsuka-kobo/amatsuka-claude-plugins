@@ -53,7 +53,6 @@ export const INIT_DEFAULTS: Record<string, string> = {
   ticket: "github",
   vcs: "github",
   scale: "standard",
-  "knowledge-target": "metatron",
   "image-upload": "gh-attach,browser"
 }
 
@@ -118,24 +117,13 @@ export const DOMAINS = {
   backend: ["src/server/**", "src/api/**"]
 }
 
-export function writeArchitecture(
-  root: string,
-  domains: Record<string, string[]>,
-  relative = "ARCHITECTURE.md"
-) {
-  const file = path.join(root, relative)
-  fs.mkdirSync(path.dirname(file), { recursive: true })
-  fs.writeFileSync(
-    file,
-    [
-      "# ARCHITECTURE",
-      "",
-      "```json metatron:domains",
-      JSON.stringify(domains, null, 2),
-      "```",
-      ""
-    ].join("\n")
-  )
+// ドメインマップを config.json に加える。既にある設定は残す
+export function writeDomains(root: string, domains: Record<string, string[]>) {
+  const file = path.join(root, ".codiel", "config.json")
+  const config = fs.existsSync(file)
+    ? JSON.parse(fs.readFileSync(file, "utf8"))
+    : {}
+  fs.writeFileSync(file, JSON.stringify({ ...config, domains }))
 }
 
 export const SPEC_DIR = "docs/codiel/tests/units/src/a.ts"
@@ -209,7 +197,7 @@ export function setupGitRun(phase: string, commitCodiel = false): string {
     s.domainMode = "mapped"
     s.domain = null
   })
-  writeArchitecture(main, DOMAINS)
+  writeDomains(main, DOMAINS)
   return main
 }
 
