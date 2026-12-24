@@ -64,6 +64,7 @@ ARCHITECTURE.mdを、作っているものの構造だけが書かれた普通�
 | ドメインマップ | `.codiel/config.json` へ移す | 利用者 |
 | importの検査 | Biomeの標準ルールで行う | 設計者 |
 | `knowledgeTarget` | 廃止し、ARCHITECTURE.mdの有無で決める | 設計者 |
+| codielのバージョン | 1.5.5に上げる | 利用者 |
 
 `metatron.config.json` の `document` でCLAUDE.mdかAGENTS.mdを選んでいるプロジェクトは無いので(2026-12-24、利用者に確認)、その移行は扱わない。
 
@@ -251,4 +252,3 @@ Storyを1件立て、Subtaskを5件置き、上から順に進める。どのSub
 - Codex CLIとGrok Buildが、注入なしで文書を開くか。Subtask 4で、構成を問う質問をそれぞれ1回試す。結果は記録だけに使い、悪化の判定には含めない
 - 分け方の2行で、importの禁止などの残りと `@` での取り込みを防げるか。Subtask 5の比較で確かめる
 - `renames` の表示と設定の書き換えが、公式文書のとおりに動くか。Subtask 5で実機で確かめる
-- codielのバージョンの上げ方。マップの置き場が変わるので、設計の承認のときに利用者に確かめる
