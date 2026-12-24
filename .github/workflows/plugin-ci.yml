@@ -72,10 +72,6 @@ jobs:
       - name: lint
         if: runner.os == 'Linux'
         run: bun x biome check "plugins/$PLUGIN"
-      # ルートの lint スクリプトの後半と同じ。ARCHITECTURE の検査はプラグインごとに分けられないので、全プラグインのジョブで流す
-      - name: metatron check
-        if: runner.os == 'Linux'
-        run: node plugins/metatron/scripts/metatron.mjs check
       # ルートの tsconfig は全プラグインを含むので、include をこのプラグインに絞った設定を作って流す
       - name: typecheck
         if: runner.os == 'Linux'

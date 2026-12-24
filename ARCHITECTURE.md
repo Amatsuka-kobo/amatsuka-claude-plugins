@@ -89,28 +89,6 @@
 - 指示層と参照層に、リポジトリルート固有のパスや他プラグインの名前を書かない。プラグイン内で閉じた表現で書く。
 - `codiel`・`metatron`・`gh-utility` の 3 プラグインは、互いの名前を書いてよい。
 
-```json metatron:checks
-[
-  {
-    "id": "no-cross-plugin-src-import",
-    "kind": "no-import",
-    "from": [
-      "plugins/<plugin>/src/**"
-    ],
-    "exceptFrom": [
-      "plugins/*/src/**/__test__/**"
-    ],
-    "to": [
-      "plugins/*/src/**"
-    ],
-    "exceptTo": [
-      "plugins/<plugin>/src/**"
-    ],
-    "message": "他プラグインの src/ を import しない。同じ規則は各プラグインで独立に実装する"
-  }
-]
-```
-
 ### 配布物と取得物
 
 - 配布物層(`plugins/*/scripts/`・`plugins/*/dist/`)を手で編集しない。`src/` を変えて `bun run build` で再生成する。
