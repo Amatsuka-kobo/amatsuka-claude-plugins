@@ -2,7 +2,7 @@ import type { Questions, SystemOneResult } from "@typesafe-ai/sdk"
 import type { ApiStepValue } from "../evidence.js"
 import { bodyAllowance } from "../jev/budget.js"
 import type { JevCall, JevRequest, QuestionSpec } from "../jev/client.js"
-import type { ApiRequest, ApiResponse } from "./http.js"
+import { type ApiRequest, type ApiResponse, isSensitiveHeader } from "./http.js"
 import type { RecentResponse, RequestSource } from "./loop.js"
 import type {
   LoadedSpec,
@@ -10,7 +10,11 @@ import type {
   OperationParam,
   SecurityScheme
 } from "./openapi.js"
-import { hasUnsafeDotSegment, resolvePlaceholders } from "./template.js"
+import {
+  hasUnsafeDotSegment,
+  referencedInputKeys,
+  resolvePlaceholders
+} from "./template.js"
 
 export const CANDIDATE_LIMIT = 255
 export const LEAF_MAX_DEPTH = 6
@@ -159,6 +163,45 @@ function authForms(value: string, basic: boolean): string[] {
     // クエリで送った値は、URL の中でエンコードされた形になる
     new URLSearchParams([["", form]]).toString().slice(1)
   ])
+}
+
+// Cookie の値は、サーバーが引用符を外すかデコードして返すことがある
+function cookieForms(part: string): string[] {
+  const pair = part.trim()
+  const value = pair.slice(pair.indexOf("=") + 1).trim()
+  const unquoted = value.replace(/^"(.*)"$/, "$1")
+  let decoded = unquoted
+  try {
+    decoded = decodeURIComponent(unquoted)
+  } catch {
+    // 不正な % を含む値は、書かれたままの形だけを照らし合わせる
+  }
+  return [pair, value, unquoted, decoded]
+}
+
+// headers 引数で渡された認証の値が応答に返るときの形を並べる
+function headerAuthForms(name: string, raw: string): string[] {
+  const header = name.toLowerCase()
+  // 前後の空白と改行は送信時に落ちる
+  const value = raw.trim()
+  const forms = authForms(value, false)
+  if (header === "cookie" || header === "set-cookie") {
+    // Set-Cookie の2つ目以降は Path などの属性
+    const parts = value.split(";", header === "cookie" ? undefined : 1)
+    return [
+      ...forms,
+      ...parts.flatMap(cookieForms).flatMap((form) => authForms(form, false))
+    ]
+  }
+  // Bearer・Basic 以外の方式名(Token など)も外す
+  if (header === "authorization" || header === "proxy-authorization")
+    forms.push(...authForms(value.replace(/^\S+\s+/, ""), false))
+  const basic = /^basic\s+(.+)$/i.exec(value)?.[1]
+  if (basic !== undefined)
+    forms.push(
+      ...authForms(Buffer.from(basic, "base64").toString("utf8"), true)
+    )
+  return forms
 }
 
 // 短い認証の値は無関係な値にも部分一致しやすいので、
@@ -727,10 +770,23 @@ export function specSource(args: {
   const operations = Object.fromEntries(
     args.operations.map((op) => [op.name, op])
   )
-  // security は securitySchemes に無い名前も参照しうるので、両方を認証のキーとみなす
+  const authHeaderNames = new Set(
+    Object.values(args.spec.schemes).flatMap((scheme) =>
+      scheme.type === "apiKey" && scheme.in === "header"
+        ? [scheme.paramName.toLowerCase()]
+        : []
+    )
+  )
+  const credentialHeaders = Object.entries(args.headers).filter(
+    ([name]) =>
+      isSensitiveHeader(name) || authHeaderNames.has(name.toLowerCase())
+  )
+  // security は securitySchemes に無い名前も参照しうるので、両方を認証のキーとみなす。
+  // 認証のヘッダーが参照するキーも同じ
   const authKeys = new Set([
     ...Object.keys(args.spec.schemes),
-    ...args.operations.flatMap((op) => op.security?.flat() ?? [])
+    ...args.operations.flatMap((op) => op.security?.flat() ?? []),
+    ...credentialHeaders.flatMap(([, value]) => referencedInputKeys(value))
   ])
   return {
     stateKey: "operations",
@@ -758,17 +814,19 @@ export function specSource(args: {
         schemes,
         ctx.inputs
       )
-      const authHeaders = new Set(
-        Object.keys(auth.headers).map((key) => key.toLowerCase())
+      const givenHeaders = new Set(
+        [...Object.keys(auth.headers), ...Object.keys(args.headers)].map(
+          (key) => key.toLowerCase()
+        )
       )
       const targets = buildTargets(
         {
           ...op,
-          // 認証が同じ場所に付けるパラメータは、値を選ばせない
+          // 認証か headers 引数が同じ場所に付けるパラメータは、値を選ばせない
           parameters: op.parameters.filter(
             (param) =>
               !(param.in === "header"
-                ? authHeaders.has(param.name.toLowerCase())
+                ? givenHeaders.has(param.name.toLowerCase())
                 : param.in === "query" && Object.hasOwn(auth.query, param.name))
           )
         },
@@ -777,14 +835,23 @@ export function specSource(args: {
           Object.entries(ctx.inputs).filter(([key]) => !authKeys.has(key))
         ),
         ctx.recent,
-        Object.entries(ctx.inputs).flatMap(([key, value]) => {
-          if (!authKeys.has(key)) return []
-          const scheme = Object.hasOwn(schemes, key) ? schemes[key] : undefined
-          return authForms(
-            value,
-            scheme?.type === "http" && scheme.scheme === "basic"
-          )
-        })
+        [
+          ...Object.entries(ctx.inputs).flatMap(([key, value]) => {
+            if (!authKeys.has(key)) return []
+            const scheme = Object.hasOwn(schemes, key)
+              ? schemes[key]
+              : undefined
+            return authForms(
+              value,
+              scheme?.type === "http" && scheme.scheme === "basic"
+            )
+          }),
+          ...credentialHeaders.flatMap(([name, value]) => {
+            const resolved = resolvePlaceholders(value, ctx)
+            // 解決できないヘッダーがあると送信しないので、照らし合わせも要らない
+            return resolved.ok ? headerAuthForms(name, resolved.value) : []
+          })
+        ]
       )
       if (!targets.ok)
         return {

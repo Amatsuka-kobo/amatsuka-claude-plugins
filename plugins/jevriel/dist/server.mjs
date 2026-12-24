@@ -28895,6 +28895,80 @@ async function mapWithConcurrency(items, limit, fn) {
   return results;
 }
 
+// src/api/http.ts
+var SENSITIVE_HEADERS = new Set([
+  "authorization",
+  "proxy-authorization",
+  "cookie",
+  "set-cookie",
+  "x-api-key"
+]);
+function isSensitiveHeader(name) {
+  const normalized = name.toLowerCase();
+  return SENSITIVE_HEADERS.has(normalized) || /token|secret|password|session|authorization|(?:^|-)auth(?:-|$)|(?:api|access|subscription)-?key/.test(normalized);
+}
+function redact(headers, forceMask = new Set) {
+  const forced = new Set([...forceMask].map((name) => name.toLowerCase()));
+  return Object.fromEntries(Object.entries(headers).map(([name, value]) => {
+    const sensitive = isSensitiveHeader(name) || forced.has(name.toLowerCase());
+    return [name, sensitive ? "[redacted]" : value];
+  }));
+}
+function sanitizeUrl(value) {
+  const url = new URL(value);
+  url.username = "";
+  url.password = "";
+  const emptyValues = [...url.searchParams.keys()].map((key) => [key, ""]);
+  url.search = new URLSearchParams(emptyValues).toString();
+  return url.toString();
+}
+function isHostAllowed(host, allowed) {
+  const normalizedHost = host.toLowerCase();
+  return allowed.some((entry) => {
+    const normalizedEntry = entry.toLowerCase();
+    if (!normalizedEntry.startsWith("*."))
+      return normalizedHost === normalizedEntry;
+    return normalizedHost.endsWith(normalizedEntry.slice(1));
+  });
+}
+function defaultAllowedHosts(originUrl) {
+  return [new URL(originUrl).host];
+}
+function parseBody(contentType, text) {
+  const mediaType = contentType?.split(";", 1)[0].trim().toLowerCase() ?? "";
+  if (mediaType !== "application/json" && !mediaType.endsWith("+json"))
+    return text;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+async function sendRequest(req, timeoutMs, fetchImpl) {
+  const init = {
+    method: req.method,
+    headers: req.headers,
+    redirect: "manual",
+    signal: AbortSignal.timeout(timeoutMs)
+  };
+  if (req.body !== undefined)
+    init.body = req.body;
+  const response = await fetchImpl(req.url, init);
+  const text = await response.text();
+  const headers = {};
+  response.headers.forEach((value, name) => {
+    headers[name] = value;
+  });
+  const contentType = response.headers.get("content-type");
+  return {
+    status: response.status,
+    headers,
+    body: parseBody(contentType, text),
+    contentType,
+    bodyBytes: Buffer.byteLength(text, "utf8")
+  };
+}
+
 // src/api/template.ts
 var PLACEHOLDER = /{{([^{}]+)}}/g;
 function lookup(token, ctx) {
@@ -28917,6 +28991,12 @@ function lookup(token, ctx) {
     value = value[key];
   }
   return value;
+}
+function referencedInputKeys(text) {
+  return [...text.matchAll(PLACEHOLDER)].flatMap(([, token]) => {
+    const parts = token.split(".");
+    return parts[0] === "inputs" && parts.length === 2 ? [parts[1]] : [];
+  });
 }
 function resolvePlaceholders(text, ctx) {
   let unresolved;
@@ -29132,6 +29212,34 @@ function authForms(value, basic) {
     form,
     new URLSearchParams([["", form]]).toString().slice(1)
   ]);
+}
+function cookieForms(part) {
+  const pair = part.trim();
+  const value = pair.slice(pair.indexOf("=") + 1).trim();
+  const unquoted = value.replace(/^"(.*)"$/, "$1");
+  let decoded = unquoted;
+  try {
+    decoded = decodeURIComponent(unquoted);
+  } catch {}
+  return [pair, value, unquoted, decoded];
+}
+function headerAuthForms(name, raw) {
+  const header = name.toLowerCase();
+  const value = raw.trim();
+  const forms = authForms(value, false);
+  if (header === "cookie" || header === "set-cookie") {
+    const parts = value.split(";", header === "cookie" ? undefined : 1);
+    return [
+      ...forms,
+      ...parts.flatMap(cookieForms).flatMap((form) => authForms(form, false))
+    ];
+  }
+  if (header === "authorization" || header === "proxy-authorization")
+    forms.push(...authForms(value.replace(/^\S+\s+/, ""), false));
+  const basic = /^basic\s+(.+)$/i.exec(value)?.[1];
+  if (basic !== undefined)
+    forms.push(...authForms(Buffer.from(basic, "base64").toString("utf8"), true));
+  return forms;
 }
 function containsAuthValue(value, authValues) {
   const text = String(value);
@@ -29493,9 +29601,12 @@ function isDocumented(responses, status) {
 }
 function specSource(args) {
   const operations = Object.fromEntries(args.operations.map((op) => [op.name, op]));
+  const authHeaderNames = new Set(Object.values(args.spec.schemes).flatMap((scheme) => scheme.type === "apiKey" && scheme.in === "header" ? [scheme.paramName.toLowerCase()] : []));
+  const credentialHeaders = Object.entries(args.headers).filter(([name]) => isSensitiveHeader(name) || authHeaderNames.has(name.toLowerCase()));
   const authKeys = new Set([
     ...Object.keys(args.spec.schemes),
-    ...args.operations.flatMap((op) => op.security?.flat() ?? [])
+    ...args.operations.flatMap((op) => op.security?.flat() ?? []),
+    ...credentialHeaders.flatMap(([, value]) => referencedInputKeys(value))
   ]);
   return {
     stateKey: "operations",
@@ -29515,16 +29626,22 @@ function specSource(args) {
         throw new TypeError(`Unknown operation: ${name}`);
       const { schemes } = args.spec;
       const auth = applyAuth(selectSecurity(op.security, schemes, ctx.inputs) ?? [], schemes, ctx.inputs);
-      const authHeaders = new Set(Object.keys(auth.headers).map((key) => key.toLowerCase()));
+      const givenHeaders = new Set([...Object.keys(auth.headers), ...Object.keys(args.headers)].map((key) => key.toLowerCase()));
       const targets = buildTargets({
         ...op,
-        parameters: op.parameters.filter((param) => !(param.in === "header" ? authHeaders.has(param.name.toLowerCase()) : param.in === "query" && Object.hasOwn(auth.query, param.name)))
-      }, Object.fromEntries(Object.entries(ctx.inputs).filter(([key]) => !authKeys.has(key))), ctx.recent, Object.entries(ctx.inputs).flatMap(([key, value]) => {
-        if (!authKeys.has(key))
-          return [];
-        const scheme = Object.hasOwn(schemes, key) ? schemes[key] : undefined;
-        return authForms(value, scheme?.type === "http" && scheme.scheme === "basic");
-      }));
+        parameters: op.parameters.filter((param) => !(param.in === "header" ? givenHeaders.has(param.name.toLowerCase()) : param.in === "query" && Object.hasOwn(auth.query, param.name)))
+      }, Object.fromEntries(Object.entries(ctx.inputs).filter(([key]) => !authKeys.has(key))), ctx.recent, [
+        ...Object.entries(ctx.inputs).flatMap(([key, value]) => {
+          if (!authKeys.has(key))
+            return [];
+          const scheme = Object.hasOwn(schemes, key) ? schemes[key] : undefined;
+          return authForms(value, scheme?.type === "http" && scheme.scheme === "basic");
+        }),
+        ...credentialHeaders.flatMap(([name, value]) => {
+          const resolved = resolvePlaceholders(value, ctx);
+          return resolved.ok ? headerAuthForms(name, resolved.value) : [];
+        })
+      ]);
       if (!targets.ok)
         return {
           ok: false,
@@ -29561,77 +29678,6 @@ function specSource(args) {
         isDocumented: (status) => isDocumented(op.responses, status)
       };
     }
-  };
-}
-
-// src/api/http.ts
-var SENSITIVE_HEADERS = new Set([
-  "authorization",
-  "proxy-authorization",
-  "cookie",
-  "set-cookie",
-  "x-api-key"
-]);
-function redact(headers, forceMask = new Set) {
-  const forced = new Set([...forceMask].map((name) => name.toLowerCase()));
-  return Object.fromEntries(Object.entries(headers).map(([name, value]) => {
-    const normalized = name.toLowerCase();
-    const sensitive = SENSITIVE_HEADERS.has(normalized) || /token|secret|password/.test(normalized) || forced.has(normalized);
-    return [name, sensitive ? "[redacted]" : value];
-  }));
-}
-function sanitizeUrl(value) {
-  const url = new URL(value);
-  url.username = "";
-  url.password = "";
-  const emptyValues = [...url.searchParams.keys()].map((key) => [key, ""]);
-  url.search = new URLSearchParams(emptyValues).toString();
-  return url.toString();
-}
-function isHostAllowed(host, allowed) {
-  const normalizedHost = host.toLowerCase();
-  return allowed.some((entry) => {
-    const normalizedEntry = entry.toLowerCase();
-    if (!normalizedEntry.startsWith("*."))
-      return normalizedHost === normalizedEntry;
-    return normalizedHost.endsWith(normalizedEntry.slice(1));
-  });
-}
-function defaultAllowedHosts(originUrl) {
-  return [new URL(originUrl).host];
-}
-function parseBody(contentType, text) {
-  const mediaType = contentType?.split(";", 1)[0].trim().toLowerCase() ?? "";
-  if (mediaType !== "application/json" && !mediaType.endsWith("+json"))
-    return text;
-  try {
-    return JSON.parse(text);
-  } catch {
-    return text;
-  }
-}
-async function sendRequest(req, timeoutMs, fetchImpl) {
-  const init = {
-    method: req.method,
-    headers: req.headers,
-    redirect: "manual",
-    signal: AbortSignal.timeout(timeoutMs)
-  };
-  if (req.body !== undefined)
-    init.body = req.body;
-  const response = await fetchImpl(req.url, init);
-  const text = await response.text();
-  const headers = {};
-  response.headers.forEach((value, name) => {
-    headers[name] = value;
-  });
-  const contentType = response.headers.get("content-type");
-  return {
-    status: response.status,
-    headers,
-    body: parseBody(contentType, text),
-    contentType,
-    bodyBytes: Buffer.byteLength(text, "utf8")
   };
 }
 
@@ -31699,7 +31745,7 @@ function registerApiTools(server, deps) {
     inputSchema: apiCheckInput
   }, (args) => handleApiCheck(args, deps));
   server.registerTool("api_run_goal", {
-    description: "Pick and send HTTP requests one at a time toward a goal, then judge whether the goal and every assertion hold. Assertions are judged against the last response only. baseUrl is always required, together with exactly one of requests (named templates) or spec (an OpenAPI document). With spec, call api_list_operations first, then supply its suggestedInputs keys and one input per security scheme name; a scheme-name input is used only for authentication, so supply a parameter of the same name under a different key; when a required value has no candidate at all, the run ends stuck with reason missing_input. A spec run uses only GET, POST, PUT, and PATCH unless include.methods replaces that list, accepts at most 253 supported operations, and can change the target. Stops after maxSteps (default 15). The goal, the assertions, the operations, and the responses are sent to an external service for judging, so leave secrets out of them; input values are not sent directly. Returns not_configured when TYPESAFE_API_KEY is unset.",
+    description: "Pick and send HTTP requests one at a time toward a goal, then judge whether the goal and every assertion hold. Assertions are judged against the last response only. baseUrl is always required, together with exactly one of requests (named templates) or spec (an OpenAPI document). With spec, call api_list_operations first, then supply its suggestedInputs keys and one input per security scheme name; an input named like a scheme, or referenced as {{inputs.*}} by a credential header in headers, is used only for authentication, so supply a parameter value under a different key; when a required value has no candidate at all, the run ends stuck with reason missing_input. A spec run uses only GET, POST, PUT, and PATCH unless include.methods replaces that list, accepts at most 253 supported operations, and can change the target. Stops after maxSteps (default 15). The goal, the assertions, the operations, and the responses are sent to an external service for judging, so leave secrets out of them; input values are not sent directly. Returns not_configured when TYPESAFE_API_KEY is unset.",
     inputSchema: apiRunGoalInput
   }, (args) => handleApiRunGoal(args, deps));
   server.registerTool("api_list_operations", {
