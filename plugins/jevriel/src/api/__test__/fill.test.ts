@@ -1306,6 +1306,12 @@ describe("specSource", () => {
         in: "header",
         paramName: "X-API-Key"
       },
+      customKey: {
+        name: "customKey",
+        type: "apiKey",
+        in: "header",
+        paramName: "x-custom"
+      },
       api_key: {
         name: "api_key",
         type: "apiKey",
@@ -1316,7 +1322,8 @@ describe("specSource", () => {
     const build = async (
       overrides: Partial<Operation>,
       inputs: Record<string, string>,
-      body?: unknown
+      body?: unknown,
+      headers: Record<string, string> = {}
     ) => {
       const jev = fakeJev()
       const op = operation({
@@ -1327,7 +1334,7 @@ describe("specSource", () => {
       const result = await specSource({
         spec: { ...loadedSpec, schemes },
         operations: [op],
-        headers: {}
+        headers
       }).build(
         op.name,
         {
@@ -1545,6 +1552,87 @@ describe("specSource", () => {
         queryOp,
         { bearerAuth: "DUMMY-TOKEN" },
         { token: "DUMMY-TOKEN", id: "42", name: "alice" }
+      )
+      expect(jev).toHaveBeenCalledTimes(1)
+      expect(jev.mock.calls[0]?.[0].questions.p1).toHaveProperty("options", {
+        c1: 'response steps.login.body.id: "42"',
+        c2: 'response steps.login.body.name: "alice"'
+      })
+    })
+
+    const basicHeader = `Basic ${Buffer.from("alice:pw").toString("base64")}`
+    it.each([
+      ["Authorization", "Bearer DUMMY-TOKEN", "DUMMY-TOKEN"],
+      ["Authorization", "Bearer DUMMY-TOKEN", "Bearer DUMMY-TOKEN"],
+      ["authorization", "Bearer DUMMY-TOKEN", "t=DUMMY-TOKEN;"],
+      ["Authorization", "Token DUMMY-TOKEN", "DUMMY-TOKEN"],
+      ["Authorization", "Bearer 1234567", "1234567"],
+      ["Authorization", basicHeader, basicHeader.slice(6)],
+      ["Authorization", basicHeader, "pw"],
+      ["Cookie", "session=DUMMY-SESSION", "DUMMY-SESSION"],
+      ["Cookie", "a=1; session=DUMMY=SESSION; b=2", "DUMMY=SESSION"],
+      ["Cookie", "a=1; b=2", "2"],
+      ["Cookie", 'session="DUMMY-SESSION"', "DUMMY-SESSION"],
+      ["Cookie", "sid=s%3ADUMMY%2FSESSION", "s:DUMMY/SESSION"],
+      ["Cookie", "sid=DUMMY%SESSION", "DUMMY%SESSION"],
+      ["Set-Cookie", "session=DUMMY-SESSION; Path=/", "DUMMY-SESSION"],
+      ["Authorization", " Bearer DUMMY-TOKEN\n", "DUMMY-TOKEN"],
+      ["Api-Key", "DUMMY-TOKEN", "DUMMY-TOKEN"],
+      ["X-Auth-Token", "DUMMY-TOKEN", "DUMMY-TOKEN"],
+      ["X-Custom", "DUMMY-CUSTOM", "DUMMY-CUSTOM"]
+    ])("never fills from a response that contains the credential of %s: %s", async (name, header, value) => {
+      for (const [op, note] of [
+        [queryOp, "q"],
+        [pathOp("userId"), "userId"]
+      ] as Array<[Partial<Operation>, string]>) {
+        const { result, jev } = await build(
+          op,
+          {},
+          { value },
+          { [name]: header }
+        )
+        expect(result).toEqual({ ok: false, stuck: "missing_input", note })
+        expect(jev).not.toHaveBeenCalled()
+      }
+    })
+
+    it.each([
+      ["Accept", "application/json", "application/json"],
+      ["Authorization", "Bearer 1234567", "x1234567"],
+      ["Cookie", "session=1234567", "x1234567"],
+      ["Cookie", "session=", "42"],
+      ["Set-Cookie", "session=DUMMY-SESSION; Path=/", "Path=/"],
+      ["X-Password", "blue 42", "42"]
+    ])("still fills from an unrelated value with %s: %s", async (name, header, value) => {
+      const { result } = await build(queryOp, {}, { value }, { [name]: header })
+      expect(result).toMatchObject({
+        ok: true,
+        request: {
+          url: `https://api.example.test/api/items?q=${encodeURIComponent(value)}`
+        }
+      })
+    })
+
+    it("compares the value after inputs placeholders are resolved", async () => {
+      const { result } = await build(
+        pathOp("userId"),
+        { oauth: "DUMMY-TOKEN" },
+        { value: "DUMMY-TOKEN" },
+        { Authorization: "Bearer {{inputs.oauth}}" }
+      )
+      expect(result).toEqual({
+        ok: false,
+        stuck: "missing_input",
+        note: "userId"
+      })
+    })
+
+    it("keeps header credentials in responses out of the Jev options", async () => {
+      const { jev } = await build(
+        queryOp,
+        {},
+        { token: "DUMMY-TOKEN", id: "42", name: "alice" },
+        { Authorization: "Bearer DUMMY-TOKEN" }
       )
       expect(jev).toHaveBeenCalledTimes(1)
       expect(jev.mock.calls[0]?.[0].questions.p1).toHaveProperty("options", {

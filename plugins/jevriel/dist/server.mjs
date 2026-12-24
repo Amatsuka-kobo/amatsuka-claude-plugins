@@ -28895,6 +28895,80 @@ async function mapWithConcurrency(items, limit, fn) {
   return results;
 }
 
+// src/api/http.ts
+var SENSITIVE_HEADERS = new Set([
+  "authorization",
+  "proxy-authorization",
+  "cookie",
+  "set-cookie",
+  "x-api-key"
+]);
+function isSensitiveHeader(name) {
+  const normalized = name.toLowerCase();
+  return SENSITIVE_HEADERS.has(normalized) || /token|secret|password|session|authorization|(?:^|-)auth(?:-|$)|(?:api|access|subscription)-?key/.test(normalized);
+}
+function redact(headers, forceMask = new Set) {
+  const forced = new Set([...forceMask].map((name) => name.toLowerCase()));
+  return Object.fromEntries(Object.entries(headers).map(([name, value]) => {
+    const sensitive = isSensitiveHeader(name) || forced.has(name.toLowerCase());
+    return [name, sensitive ? "[redacted]" : value];
+  }));
+}
+function sanitizeUrl(value) {
+  const url = new URL(value);
+  url.username = "";
+  url.password = "";
+  const emptyValues = [...url.searchParams.keys()].map((key) => [key, ""]);
+  url.search = new URLSearchParams(emptyValues).toString();
+  return url.toString();
+}
+function isHostAllowed(host, allowed) {
+  const normalizedHost = host.toLowerCase();
+  return allowed.some((entry) => {
+    const normalizedEntry = entry.toLowerCase();
+    if (!normalizedEntry.startsWith("*."))
+      return normalizedHost === normalizedEntry;
+    return normalizedHost.endsWith(normalizedEntry.slice(1));
+  });
+}
+function defaultAllowedHosts(originUrl) {
+  return [new URL(originUrl).host];
+}
+function parseBody(contentType, text) {
+  const mediaType = contentType?.split(";", 1)[0].trim().toLowerCase() ?? "";
+  if (mediaType !== "application/json" && !mediaType.endsWith("+json"))
+    return text;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+async function sendRequest(req, timeoutMs, fetchImpl) {
+  const init = {
+    method: req.method,
+    headers: req.headers,
+    redirect: "manual",
+    signal: AbortSignal.timeout(timeoutMs)
+  };
+  if (req.body !== undefined)
+    init.body = req.body;
+  const response = await fetchImpl(req.url, init);
+  const text = await response.text();
+  const headers = {};
+  response.headers.forEach((value, name) => {
+    headers[name] = value;
+  });
+  const contentType = response.headers.get("content-type");
+  return {
+    status: response.status,
+    headers,
+    body: parseBody(contentType, text),
+    contentType,
+    bodyBytes: Buffer.byteLength(text, "utf8")
+  };
+}
+
 // src/api/template.ts
 var PLACEHOLDER = /{{([^{}]+)}}/g;
 function lookup(token, ctx) {
@@ -29132,6 +29206,34 @@ function authForms(value, basic) {
     form,
     new URLSearchParams([["", form]]).toString().slice(1)
   ]);
+}
+function cookieForms(part) {
+  const pair = part.trim();
+  const value = pair.slice(pair.indexOf("=") + 1).trim();
+  const unquoted = value.replace(/^"(.*)"$/, "$1");
+  let decoded = unquoted;
+  try {
+    decoded = decodeURIComponent(unquoted);
+  } catch {}
+  return [pair, value, unquoted, decoded];
+}
+function headerAuthForms(name, raw) {
+  const header = name.toLowerCase();
+  const value = raw.trim();
+  const forms = authForms(value, false);
+  if (header === "cookie" || header === "set-cookie") {
+    const parts = value.split(";", header === "cookie" ? undefined : 1);
+    return [
+      ...forms,
+      ...parts.flatMap(cookieForms).flatMap((form) => authForms(form, false))
+    ];
+  }
+  if (header === "authorization" || header === "proxy-authorization")
+    forms.push(...authForms(value.replace(/^\S+\s+/, ""), false));
+  const basic = /^basic\s+(.+)$/i.exec(value)?.[1];
+  if (basic !== undefined)
+    forms.push(...authForms(Buffer.from(basic, "base64").toString("utf8"), true));
+  return forms;
 }
 function containsAuthValue(value, authValues) {
   const text = String(value);
@@ -29497,6 +29599,8 @@ function specSource(args) {
     ...Object.keys(args.spec.schemes),
     ...args.operations.flatMap((op) => op.security?.flat() ?? [])
   ]);
+  const authHeaderNames = new Set(Object.values(args.spec.schemes).flatMap((scheme) => scheme.type === "apiKey" && scheme.in === "header" ? [scheme.paramName.toLowerCase()] : []));
+  const credentialHeaders = Object.entries(args.headers).filter(([name]) => isSensitiveHeader(name) || authHeaderNames.has(name.toLowerCase()));
   return {
     stateKey: "operations",
     list: Object.fromEntries(args.operations.map((op) => [
@@ -29519,12 +29623,18 @@ function specSource(args) {
       const targets = buildTargets({
         ...op,
         parameters: op.parameters.filter((param) => !(param.in === "header" ? authHeaders.has(param.name.toLowerCase()) : param.in === "query" && Object.hasOwn(auth.query, param.name)))
-      }, Object.fromEntries(Object.entries(ctx.inputs).filter(([key]) => !authKeys.has(key))), ctx.recent, Object.entries(ctx.inputs).flatMap(([key, value]) => {
-        if (!authKeys.has(key))
-          return [];
-        const scheme = Object.hasOwn(schemes, key) ? schemes[key] : undefined;
-        return authForms(value, scheme?.type === "http" && scheme.scheme === "basic");
-      }));
+      }, Object.fromEntries(Object.entries(ctx.inputs).filter(([key]) => !authKeys.has(key))), ctx.recent, [
+        ...Object.entries(ctx.inputs).flatMap(([key, value]) => {
+          if (!authKeys.has(key))
+            return [];
+          const scheme = Object.hasOwn(schemes, key) ? schemes[key] : undefined;
+          return authForms(value, scheme?.type === "http" && scheme.scheme === "basic");
+        }),
+        ...credentialHeaders.flatMap(([name, value]) => {
+          const resolved = resolvePlaceholders(value, ctx);
+          return resolved.ok ? headerAuthForms(name, resolved.value) : [];
+        })
+      ]);
       if (!targets.ok)
         return {
           ok: false,
@@ -29561,77 +29671,6 @@ function specSource(args) {
         isDocumented: (status) => isDocumented(op.responses, status)
       };
     }
-  };
-}
-
-// src/api/http.ts
-var SENSITIVE_HEADERS = new Set([
-  "authorization",
-  "proxy-authorization",
-  "cookie",
-  "set-cookie",
-  "x-api-key"
-]);
-function redact(headers, forceMask = new Set) {
-  const forced = new Set([...forceMask].map((name) => name.toLowerCase()));
-  return Object.fromEntries(Object.entries(headers).map(([name, value]) => {
-    const normalized = name.toLowerCase();
-    const sensitive = SENSITIVE_HEADERS.has(normalized) || /token|secret|password/.test(normalized) || forced.has(normalized);
-    return [name, sensitive ? "[redacted]" : value];
-  }));
-}
-function sanitizeUrl(value) {
-  const url = new URL(value);
-  url.username = "";
-  url.password = "";
-  const emptyValues = [...url.searchParams.keys()].map((key) => [key, ""]);
-  url.search = new URLSearchParams(emptyValues).toString();
-  return url.toString();
-}
-function isHostAllowed(host, allowed) {
-  const normalizedHost = host.toLowerCase();
-  return allowed.some((entry) => {
-    const normalizedEntry = entry.toLowerCase();
-    if (!normalizedEntry.startsWith("*."))
-      return normalizedHost === normalizedEntry;
-    return normalizedHost.endsWith(normalizedEntry.slice(1));
-  });
-}
-function defaultAllowedHosts(originUrl) {
-  return [new URL(originUrl).host];
-}
-function parseBody(contentType, text) {
-  const mediaType = contentType?.split(";", 1)[0].trim().toLowerCase() ?? "";
-  if (mediaType !== "application/json" && !mediaType.endsWith("+json"))
-    return text;
-  try {
-    return JSON.parse(text);
-  } catch {
-    return text;
-  }
-}
-async function sendRequest(req, timeoutMs, fetchImpl) {
-  const init = {
-    method: req.method,
-    headers: req.headers,
-    redirect: "manual",
-    signal: AbortSignal.timeout(timeoutMs)
-  };
-  if (req.body !== undefined)
-    init.body = req.body;
-  const response = await fetchImpl(req.url, init);
-  const text = await response.text();
-  const headers = {};
-  response.headers.forEach((value, name) => {
-    headers[name] = value;
-  });
-  const contentType = response.headers.get("content-type");
-  return {
-    status: response.status,
-    headers,
-    body: parseBody(contentType, text),
-    contentType,
-    bodyBytes: Buffer.byteLength(text, "utf8")
   };
 }
 

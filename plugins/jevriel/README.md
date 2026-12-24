@@ -104,7 +104,18 @@ sudo npx playwright install-deps chromium
 
 直前までの応答に認証の値が含まれていても、その値はパラメータの候補に入れません。認証の値が8文字以上なら、`Bearer <値>` のように前後に文字が付いたものも除きます。8文字未満なら、全体が一致する値と、先頭の `Bearer`・`Basic` を外すと一致する値だけを除きます。basic では、base64 にした形とパスワードの部分も同じように除きます。URL の中でエンコードされた形も除く対象です。
 
-ログインの応答で新しく発行されたトークンのように、`inputs` に無い値は除きません。`headers` 引数に直接書いた認証の値も同じです。また、達成の判定のために、応答の本文は認証の値を含んだまま Jev へ送られます。
+`headers` 引数で渡した認証の値も、同じ条件で候補から除きます。認証の値とみなすのは、次のヘッダーの値です。
+
+- `Authorization`・`Proxy-Authorization`・`Cookie`・`Set-Cookie`
+- 名前に `token`・`secret`・`password`・`session`・`api-key`・`access-key`・`subscription-key` を含むヘッダー
+- `X-Auth-Key` のように、ハイフンで区切った語に `auth` があるヘッダー
+- `securitySchemes` の apiKey が `header` として宣言しているヘッダー
+
+`Authorization` では、`Token` のような `Bearer`・`Basic` 以外の方式名を外した値も除きます。`Digest` のように方式名の後ろが複数の項目に分かれるときは、個々の項目の値までは除きません。
+
+`Cookie` では個々の値も除きます。`page=1` のような短い値があると、応答の `1` も候補から外れます。値に `{{inputs.*}}` を書いたときは、置き換えた後の値で比べます。
+
+ログインの応答で新しく発行されたトークンのように、認証用の `inputs` にも上のヘッダーにも無い値は除きません。また、達成の判定のために、応答の本文は認証の値を含んだまま Jev へ送られます。
 
 パラメータの名前が scheme 名と同じときも、そのキーの値はパラメータに使いません。パラメータの値は、scheme 名と重ならない別のキーで `inputs` に用意してください(scheme とパスのパラメータがどちらも `token` なら、認証の値を `inputs.token`、パスの値を `inputs.token_param` に入れます)。`api_list_operations` の `suggestedInputs` には、scheme 名と同じパラメータ名もそのまま載ります。
 
