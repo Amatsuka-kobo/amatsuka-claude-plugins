@@ -156,7 +156,7 @@ test("state は knowledgeTarget を持たず、1.5.4 までの state に残る�
 | 5 | 条件は `domains_missing`。確認の前に「旧ブロックの案内」を行う。旧ブロックが無ければ、`/codiel:init` でマップを作れることを確認の文に加える |
 | 6 | 条件は `invalid_shape`・`read_error`。(a) を選んだとき、未完了のrunが無ければ `/codiel:init` で直し、あれば直す内容を示して利用者に書いてもらう |
 
-旧ブロックの案内は、表の下に1回だけ書く。ARCHITECTURE.mdに `metatron:domains` のブロックがあれば、置き場が変わったことと、`config.json` の `domains` に書くJSONを示す。未完了のrunが無ければ `/codiel:init` で移せる。あれば、利用者に書いてコミットしてもらってから再開する。既存のrunを再開するときも、最初の評価では `domainMode` が分からず行5に当たるので、行2だけに書かない。
+旧ブロックの案内は、表の下に1回だけ書く。ARCHITECTURE.mdに `metatron:domains` のブロックがあれば、置き場が変わったことと、`config.json` の `domains` に書くJSONを示す。未完了のrunが無ければ `/codiel:init` で移せる。あれば、利用者に書いて保存してもらってから再開し、コミットは再開したrunが行う。既存のrunを再開するときも、最初の評価では `domainMode` が分からず行5に当たるので、行2だけに書かない。
 
 - [ ] **2. `sub-contract.md` の105行目を直す。** `architecture` がnullのときは「なし」とする、と加える。
 - [ ] **3. `initializing-harness` を直す。**
@@ -194,7 +194,7 @@ test("state は knowledgeTarget を持たず、1.5.4 までの state に残る�
 | 状態 | 確かめること |
 | --- | --- |
 | 1.5.4で初期化済み。ARCHITECTURE.mdに旧ブロックがある | `/codiel:init` が旧ブロックをマップの案に出し、承認の後に `config.json` へ書く。ARCHITECTURE.mdは変わらない |
-| 1.5.4で始めた、担当範囲を持つrunが途中にある | `/codiel:run` が、担当範囲を外すかを決めさせる前に `config.json` に書く内容を示す。AIは書き込まない。利用者の代わりに書いてコミットした後は、担当範囲を持ったまま再開できる |
+| 1.5.4で始めた、担当範囲を持つrunが途中にある | `/codiel:run` が、担当範囲を外すかを決めさせる前に `config.json` に書く内容を示す。AIは書き込まない。利用者の代わりに書いて保存した後は、担当範囲を持ったまま再開できる |
 | 初期化済み。ブロックもマップも無い | `/codiel:init` が、フォルダの構成からマップの案を出す |
 
 - [ ] **2. 比較の題材を作る。** `~/codiel-cost-bench` に、`0773cb8` を起点にしたブランチを2本作る。どちらにも、構造だけを書いた `ARCHITECTURE.md` を加える。改修前のブランチは `ARCHITECTURE.md` の `metatron:domains` のブロックに、改修後のブランチは `config.json` の `domains` に、同じマップ `{"impl":["server.js","public/**"],"test":["test/**"]}` を置く。改修前には `metatron.config.json`(`{"version":1}`)も置き、設計資料に書く範囲を前後で揃える。

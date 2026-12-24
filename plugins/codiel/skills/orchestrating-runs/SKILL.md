@@ -107,7 +107,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
    マップの直し方は、`codiel-state get --active` で確かめた未完了の run の有無で分ける。
 
    - 無いときは、`/codiel:init` で書けることを伝える。
-   - あるときは、`config.json` に書く内容を示し、ユーザーが自分で書いてコミットした後に `/codiel:run` を実行するよう伝える。run の間は、AIによる `config.json` への書き込みをhookが止める。
+   - あるときは、`config.json` に書く内容を示し、ユーザーが自分で書き、コミットせずに `/codiel:run` を実行するよう伝える。run の間は、AIによる `config.json` への書き込みをhookが止める。再開した後に、オーケストレーターが `config.json` だけをコミットする。`state.phase` のフェーズが `in_progress` ならすぐに、`passed` なら次のフェーズの `start-phase` の後にコミットする。`passed` のまま先にコミットすると、次の `start-phase` が連続性の検査で失敗する。
 
 7. 手順1の `warnings` や手順2の `configWarnings` が空でなければ、全文をユーザーに示してから進む(警告だけでは止めない)。
 8. `codiel-run codiel-state.mjs get --active` の出力のうち、`legacyRuns`(古い置き場 `.codiel/runs/<slug>/try-<n>/` の run)を確かめる。
