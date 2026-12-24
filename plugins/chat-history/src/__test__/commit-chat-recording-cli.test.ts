@@ -3,7 +3,6 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { runTs } from "../../src/testing/run-ts.js"
 import {
   atomicWriteJson,
   createInitialState,
@@ -11,6 +10,7 @@ import {
   getStatePaths,
   type RecordingLock
 } from "../chat-recording-state.js"
+import { runTs } from "../testing/run-ts.js"
 
 const SCRIPT = fileURLToPath(
   new URL("../commit-chat-recording.ts", import.meta.url)
