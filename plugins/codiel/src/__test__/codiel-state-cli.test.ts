@@ -31,8 +31,6 @@ function mainWithRun(slug = "demo"): string {
     "none",
     "--scale",
     "standard",
-    "--knowledge-target",
-    "metatron",
     "--image-upload",
     "gh-attach,browser"
   ])

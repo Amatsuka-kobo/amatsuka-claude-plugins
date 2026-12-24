@@ -53,7 +53,6 @@ export const INIT_DEFAULTS: Record<string, string> = {
   ticket: "github",
   vcs: "github",
   scale: "standard",
-  "knowledge-target": "metatron",
   "image-upload": "gh-attach,browser"
 }
 

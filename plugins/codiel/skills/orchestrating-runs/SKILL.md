@@ -63,7 +63,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 
    手順1・2のコマンドのどれかが非ゼロで終わったとき、または出力が JSON として解析できないときは、標準エラー出力を示してプラグインの再インストールか再ビルドを案内し、run を作らず止める。ただし、`config` と `gitignore` が `.codiel/config.json` の不正で終了コード1になったときは、標準エラー出力の理由を控えて C・D の欠落として扱い、手順6の行1で `.codiel/config.json` の修正か `/codiel:init` の再実行を案内して止める。
 
-3. 手順2の出力から次の値を決めて固定する。新規 run では `capturing-intent` が `codiel-state init` の `--ticket`・`--vcs`・`--image-upload`・`--knowledge-target`・`--domain-mode` に渡す(再開時の再判定は `references/resume.md` に従う)。
+3. 手順2の出力から次の値を決めて固定する。新規 run では `capturing-intent` が `codiel-state init` の `--ticket`・`--vcs`・`--image-upload`・`--domain-mode` に渡す(再開時の再判定は `references/resume.md` に従う)。
 
    | 項目 | 判断 |
    | --- | --- |
@@ -71,7 +71,6 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
    | コードを置くサービス `vcs` | `config` の `vcs` を、`ticket` と同じに決める |
    | `imageUpload.ghAttach` | `ticket` か `vcs` が `github` かつ `ghAttachSupported` が `true` なら `true`、それ以外は `false` |
    | `imageUpload.browser` | `ticket` か `vcs` が `github` かつセッションでブラウザを操作できるツールが使えるなら `true`、それ以外は `false` |
-   | `knowledgeTarget` | `projectDocs.architecture` が非 null かつ `projectDocs.metatronConfig` が `true` なら `metatron`、それ以外は `intents` |
 
    `config` の `ticket`・`vcs` に `auto`・`none` 以外の値が書かれているときは、そのサービスを使えることを確かめる。使えなければ `none` に替えずに止め、足りないものと直し方を示す。新規 run は作らず、既存 run は `stop` せず状態を保って終了する。
 

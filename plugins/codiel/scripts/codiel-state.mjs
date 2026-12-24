@@ -1059,8 +1059,7 @@ function newSubState(parent, entry) {
     ticket: pst.ticket,
     vcs: pst.vcs,
     scale: entry.scale,
-    imageUpload: pst.imageUpload,
-    knowledgeTarget: pst.knowledgeTarget
+    imageUpload: pst.imageUpload
   }, "sub");
   st.baseBranch = `codiel/${pst.runId}`;
   if (entry.scale === "light")
@@ -1081,7 +1080,6 @@ function readSubState(parent, sub) {
   st.ticketProject = parent.state.ticketProject;
   st.ticketHost = parent.state.ticketHost;
   st.imageUpload = parent.state.imageUpload;
-  st.knowledgeTarget = parent.state.knowledgeTarget;
   if (parent.state.domainMode)
     st.domainMode = parent.state.domainMode;
   else
@@ -1477,10 +1475,6 @@ function main(argv, root = process.cwd()) {
     const services = servicesOf(flags);
     const issue = issueOf(flags, services.ticket);
     const scale = oneOf(flags, "scale", ["standard", "light"]);
-    const knowledgeTarget = oneOf(flags, "knowledge-target", [
-      "metatron",
-      "intents"
-    ]);
     const upload = imageUpload(flags, services);
     const domainMode = "domain-mode" in flags ? oneOf(flags, "domain-mode", ["mapped", "unscoped"]) : undefined;
     const mode = "mode" in flags ? oneOf(flags, "mode", ["standard", "workflow"]) : "standard";
@@ -1504,8 +1498,7 @@ function main(argv, root = process.cwd()) {
       branch: bools.has("intent-only") ? null : `codiel/${slug}`,
       ...services,
       scale,
-      imageUpload: upload,
-      knowledgeTarget
+      imageUpload: upload
     }, mode);
     if (flags["base-branch"])
       state.baseBranch = flags["base-branch"];

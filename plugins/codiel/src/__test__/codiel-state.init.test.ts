@@ -27,7 +27,6 @@ test("init は slug から識別子を作り、version 2 の state を書く", (
   expect(st.vcs).toBe("github")
   expect("integration" in st).toBe(false)
   expect(st.scale).toBe("standard")
-  expect(st.knowledgeTarget).toBe("metatron")
   expect(st.imageUpload).toStrictEqual({ ghAttach: true, browser: true })
   expect(st.baseBranch).toBe("main")
   expect(st.status).toBe("active")
@@ -71,8 +70,6 @@ test("init は --slug と --intent を必須とする", () => {
     "github",
     "--scale",
     "standard",
-    "--knowledge-target",
-    "metatron",
     "--image-upload",
     "none"
   ])
@@ -220,28 +217,20 @@ test("imageUpload は、ticket か vcs のどちらかが github なら記録す
   }
 })
 
-// --- knowledgeTarget ---
+// --- 廃止した knowledgeTarget ---
 
-test("init は --knowledge-target を必須とし、metatron と intents だけを記録する", () => {
+test("state は knowledgeTarget を持たず、1.5.4 までの state に残る値は読み飛ばす", () => {
   const root = tmpProject()
-  const missing = init(root, "demo", { "knowledge-target": null })
-  expect(missing.code).toBe(1)
-  expect(missing.err).toMatch(/--knowledge-target が必要です/)
-  const bad = init(root, "demo", { "knowledge-target": "adr" })
-  expect(bad.code).toBe(1)
-  expect(bad.err).toMatch(/不正な --knowledge-target: adr/)
-  expect(fs.existsSync(statePath(root, "demo"))).toBe(false)
-  expect(
-    init(root, "one", { "knowledge-target": "metatron" }).out.state
-      .knowledgeTarget
-  ).toBe("metatron")
-  run(root, ["stop", "--slug", "one", "--reason", "test"])
-  expect(
-    init(root, "two", { "knowledge-target": "intents" }).out.state
-      .knowledgeTarget
-  ).toBe("intents")
-  const saved = JSON.parse(fs.readFileSync(statePath(root, "two"), "utf8"))
-  expect(saved.knowledgeTarget).toBe("intents")
+  init(root)
+  const file = statePath(root, "demo")
+  const saved = JSON.parse(fs.readFileSync(file, "utf8"))
+  expect("knowledgeTarget" in saved).toBe(false)
+  fs.writeFileSync(
+    file,
+    JSON.stringify({ ...saved, knowledgeTarget: "metatron" })
+  )
+  expect(run(root, ["get", "--slug", "demo"]).code).toBe(0)
+  expect(run(root, ["start-phase", "intent", "--slug", "demo"]).code).toBe(0)
 })
 
 // --- 旧 state の candidates ---

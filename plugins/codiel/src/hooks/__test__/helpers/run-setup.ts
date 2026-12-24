@@ -15,8 +15,6 @@ export const INIT_FLAGS = [
   "github",
   "--scale",
   "standard",
-  "--knowledge-target",
-  "metatron",
   "--image-upload",
   "gh-attach,browser"
 ]
