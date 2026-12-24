@@ -814,17 +814,19 @@ export function specSource(args: {
         schemes,
         ctx.inputs
       )
-      const authHeaders = new Set(
-        Object.keys(auth.headers).map((key) => key.toLowerCase())
+      const givenHeaders = new Set(
+        [...Object.keys(auth.headers), ...Object.keys(args.headers)].map(
+          (key) => key.toLowerCase()
+        )
       )
       const targets = buildTargets(
         {
           ...op,
-          // 認証が同じ場所に付けるパラメータは、値を選ばせない
+          // 認証か headers 引数が同じ場所に付けるパラメータは、値を選ばせない
           parameters: op.parameters.filter(
             (param) =>
               !(param.in === "header"
-                ? authHeaders.has(param.name.toLowerCase())
+                ? givenHeaders.has(param.name.toLowerCase())
                 : param.in === "query" && Object.hasOwn(auth.query, param.name))
           )
         },

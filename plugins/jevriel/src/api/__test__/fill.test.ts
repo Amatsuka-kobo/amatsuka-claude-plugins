@@ -1651,7 +1651,8 @@ describe("specSource", () => {
     >)("never fills the %s from an input that a credential header refers to", async (_label, op, value, note) => {
       for (const headers of [
         { Authorization: "Bearer {{inputs.accessToken}}" },
-        { cookie: "a=1; session={{inputs.accessToken}}" }
+        { cookie: "a=1; session={{inputs.accessToken}}" },
+        { "X-Custom": "{{inputs.accessToken}}" }
       ] as Array<Record<string, string>>) {
         const { result, jev } = await build(
           op,
@@ -1677,6 +1678,30 @@ describe("specSource", () => {
           url: "https://api.example.test/api/users/42",
           headers: { Authorization: "Basic alice:DUMMY-TOKEN" }
         }
+      })
+      expect(jev).not.toHaveBeenCalled()
+    })
+
+    it("lets the headers argument supply a required header parameter", async () => {
+      const { result, jev } = await build(
+        {
+          parameters: [
+            param({
+              name: "X-Api-Key",
+              in: "header",
+              style: "simple",
+              explode: false
+            })
+          ]
+        },
+        { accessToken: "DUMMY-TOKEN" },
+        undefined,
+        { "x-api-key": "{{inputs.accessToken}}" }
+      )
+      expect(result).toMatchObject({
+        ok: true,
+        request: { headers: { "x-api-key": "DUMMY-TOKEN" } },
+        values: []
       })
       expect(jev).not.toHaveBeenCalled()
     })
