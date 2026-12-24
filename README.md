@@ -159,7 +159,7 @@ agy plugin install https://github.com/Amatsuka-kobo/amatsuka-claude-plugins/tree
 
 変更ごとの intent とは別に、領域ごとの持続層(`docs/intents/domains/<領域>.md`)に目的と意図的な制約を残し、次の run の聞き取り・設計・レビューの前提にします。runの変更で古くなった持続層の記述は改訂・削除し、intentとdiscussの記録から判断できないときは人の承認を得ます。run で決まった設計は、データモデル・API 一覧・画面遷移などの種別ごとに `docs/intents/design/` の設計資料へ残します。basic-design の設計資料があるプロジェクトでは、`docs/intents/design/` の代わりに basic-design の成果物を更新します。課題とコードは、GitHub・GitLab・Backlog のどれにも置けます。課題とコードを別々のサービスに置くことも、コードを Cloudflare Artifacts に置くこともできます。どのサービスとも連携せずに、手元だけで進めることもできます。
 
-Codiel を使って開発するには、`/codiel:init` で Codiel 専用の設定ファイル、.gitignore などの最低限のハーネスを構築することが前提になります。
+Codiel を使って開発するには、`/codiel:init` で Codiel 専用の設定ファイル、.gitignore などの最低限のハーネスを構築することが前提になります。作業の担当範囲を分けるドメインマップも、`/codiel:init` がフォルダの構成から案を作り、承認を得て設定ファイルに書きます。
 
 `/codiel:run` で開発を始めます。Issue の番号(Backlog では課題キー)か URL、前回の run で作成された intent 文書のパス、やりたいことを書いた文を渡すことができます。文を渡すと、その文を原文として聞き取りを始めます。何も渡さない場合、何を達成したいか(TOBE)と、現在何が問題か(ASIS)の聞き取りが発生します。Issue の内容と聞き取りの内容から Intent 文書としてユーザーがこの run を通して何をしたいかを最初に確定させます。Intent 文書のドラフトは先にファイルへ書き、会話には要点とパスだけを示して承認を取ります。Claude が自分の判断で `/codiel:run` を起動し、依頼が README や設計書のような文書の作成・編集だけのときは、run を作らずに抜けて直接直します。run が書く文書・Issue・PR・コミットメッセージは、見出しも含めて会話で使っている言語になります。
 
@@ -209,15 +209,9 @@ runが順調に進む間に人が関わるのは、intentの承認・discuss・�
 
 ### Codiel / Metatron の関係
 
-この 2 つのプラグインは連携することができます。(それぞれ独立して使用することも可)
+この2つのプラグインは、それぞれ独立して使えます。
 
-Codiel は、intent をまたいで効き続ける意図的な制約と、run で起きた失敗の記録を、intent の持続層に残します。Metatron の有無によらず、すべての run で残します。
-
-Metatron も Codiel が無いところで、ARCHITECTURE を管理するプラグインとして単体でハーネス資産を提供します。
-
-Metatron を併用した Codiel は、システム概要・ディレクトリ構成・禁止事項・テスト方針を含むプロジェクト知識をもって効率的かつ安全に開発を進められます。
-
-2つのプラグインは、プラグインの生成ファイル(ARCHITECTURE / intent 文書)とコンテキストで相互補完を行います。
+Codielは、リポジトリのルートに `ARCHITECTURE.md` があれば、レビューで実装との食い違いを確かめます。Metatronが無くても動きます。作業の担当範囲を分けるドメインマップは、`ARCHITECTURE.md` から `.codiel/config.json` に移りました。1.5.4までのCodielを使っていたプロジェクトでは、`/codiel:init` で移してください。
 
 ---
 

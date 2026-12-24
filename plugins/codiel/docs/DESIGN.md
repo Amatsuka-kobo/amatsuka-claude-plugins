@@ -387,7 +387,6 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
   "vcs": "github",                        // コードを置くサービス。"github" | "gitlab" | "backlog" | "artifacts" | "none"。1.3 までの integration は、読むときにこの 2 つへ直す
   "scale": "standard",                    // "standard" | "light"
   "imageUpload": { "ghAttach": true, "browser": false },
-  "knowledgeTarget": "metatron",          // "metatron" | "intents"。プロジェクトが metatron.config.json を持ち、metatron が構造の文書を管理しているか
   "status": "active",                     // run の状態。active | awaiting_human | awaiting_outcome | completed | rejected | stopped
   "phase": "implement",            // 現在フェーズ
   // phases の各フェーズは、status・attempts・verdict・note を持つ。verdict は skip・モードに合わず飛ばしたときの
@@ -546,10 +545,6 @@ intent にだけ残す。
 | review | 読む。制約への違反は severity high の所見にする。`## 見送った所見` と同じ対象・内容の指摘は、新しい根拠が無ければ所見に出さない |
 | intent-sync | 書く。取り込みを行う唯一のフェーズ。intent の `## 意図的な制約` の表の行を、確認で取り込まないと答えた行を除いてすべて取り込み、未写しの失敗の記録を写す。今回の変更で古くなった `## 目的`・`## 意図的な制約`・`## 非ゴール`・`## 失敗の記録`・`## 見送った所見` の記述を、人かアドバイザーの承認を得て改訂・削除する |
 | finalize | 最後の intent-sync より後に出た失敗の記録を `## 失敗の記録` に、triage で見送った所見を `## 見送った所見` に書き足す。ほかのエントリとセクションは書き換えない(見送り直したエントリの `date` と `reason` を除く) |
-
-`knowledgeTarget` は、プロジェクトが `metatron.config.json` を持ち、metatron が構造の文書を管理しているかを
-表す値である。intent フェーズの承認ゲートで決め、state.json に記録する。設計資料の `architecture.md` に書く
-範囲の判定に使う。
 
 2026-11-19 までは、ADR の 3 条件を満たす判断を `[ADR 候補]` の印つきで持続層に書き、metatron が ADR へ
 移して参照形に縮めていた。metatron の ADR 機能の廃止に合わせてこの分担をやめた。経緯は
@@ -872,7 +867,7 @@ Codiel は Agent 定義を同梱せず、作業の担い手(委譲するか、�
 codiel が書くのは各フェーズの作業の単位・入出力・書いてよい範囲の契約だけである。単位を委譲するか、
 どの定義に委譲するかは、セッションに注入された運用方針に任せ、方針が無ければ Claude Code の既定の判断に任せる。
 方針が無いときの既定の委譲先(1.0.x の `general-purpose` / `Explore`)は置かない。
-ドメインの境界(どのパスが frontend/backend/data か)は ARCHITECTURE.md の**ドメインマップ**(§9)で
+ドメインの境界(どのパスが frontend/backend/data か)は `.codiel/config.json` の**ドメインマップ**(§18)で
 宣言し、dev-plan のドメイン分割と、担当への契約で渡す担当範囲に使う。
 
 以前は frontmatter の `tools` で権限を最小化した Agent を同梱し、「できないことは暴走もできない」を
@@ -953,22 +948,20 @@ dev-plan のドメインも同じ考え方である。hooks はエージェン�
 承認を得て消す(§18)。`.gitignore` には `codiel-state gitignore` の `missing` の行を、差分を示して
 承認を得てから足す。以前のバージョンが書いた CLAUDE.md の「## Codiel」「## Codiel ハーネス運用ルール」と
 `.claude/rules/codiel.md` は、承認を得て消す。
-ARCHITECTURE は `/codiel:init` の対象ではない。ドメインマップの生成は metatron が行う。codiel は
-ドメインマップを作らない。
+ARCHITECTURE は `/codiel:init` の対象ではない。ドメインマップは `/codiel:init` が案を作り、承認を得て
+`.codiel/config.json` に書く(§18)。
 GOTCHAS は `/codiel:init` の対象ではない。codiel は台帳を作らない。
-`/codiel:run` は資産配置を行わず、C + D が揃っていることを初期化済みと判定する。`/codiel:init` は、これに加えて B(以前のバージョンが書いた CLAUDE.md のセクションと `.claude/rules/codiel.md` が無いこと)を見る。C は `.codiel/config.json` が JSON のオブジェクトとして読めること。`/codiel:init` の C は、これに加えて旧設定が無いことを見る(§18)。D は `.codiel/runs` / `.codiel/reports` の 2 ディレクトリが存在し、`codiel-state gitignore` の `missing` が空であること。D は `/codiel:run` と `/codiel:init` で同じ条件にする。テストの仕様の置き場と run の文書の置き場(`testsDir`・`runsDir`)は、キーが無くても既定値(`docs/codiel/tests`・`docs/codiel/runs`)で動くため、C の判定には含めない。連携するサービス(`ticket`・`vcs`)も、キーが無ければ自動判定で動くため、`/codiel:run` は見ない。`/codiel:init` だけが、キーが無ければサービスを聞く。いずれかが揃っていないときは未初期化として、欠けた項目を名指しして `/codiel:init` を案内して終了する。
+`/codiel:run` は資産配置を行わず、C + D が揃っていることを初期化済みと判定する。`/codiel:init` は、これに加えて B(以前のバージョンが書いた CLAUDE.md のセクションと `.claude/rules/codiel.md` が無いこと)を見る。C は `.codiel/config.json` が JSON のオブジェクトとして読めること。`/codiel:init` の C は、これに加えて旧設定が無いことを見る(§18)。D は `.codiel/runs` / `.codiel/reports` の 2 ディレクトリが存在し、`codiel-state gitignore` の `missing` が空であること。D は `/codiel:run` と `/codiel:init` で同じ条件にする。テストの仕様の置き場と run の文書の置き場(`testsDir`・`runsDir`)は、キーが無くても既定値(`docs/codiel/tests`・`docs/codiel/runs`)で動くため、C の判定には含めない。連携するサービス(`ticket`・`vcs`)も、キーが無ければ自動判定で動くため、`/codiel:run` は見ない。`/codiel:init` だけが、キーが無ければサービスを聞く。ドメインマップ(`domains`)も `/codiel:init` だけが無ければ案を作り、`/codiel:run` は C + D と別に §0 の表で判定する。いずれかが揃っていないときは未初期化として、欠けた項目を名指しして `/codiel:init` を案内して終了する。
 
-以下 2 節の見出しは既定パスであり、`metatron.config.json` で変更されうる。
 本節が記す ARCHITECTURE の節構成と GOTCHAS のエントリ書式は執筆当時の設計であり、
-現行の正本はファイル契約(`harness-docs/design/2026-08-16-file-contract-freeze.md` §4・§7)である。
-**以下の列挙は当時の決定の記録として残す。現在の仕様として参照しない** ——
-節構成は契約 §4-1 の 7 節に、GOTCHAS のエントリ書式は契約 §7 の新書式に置き換わっている。
+ARCHITECTURE の構成は codiel では定めず、GOTCHAS は廃止した。
+**以下の列挙は当時の決定の記録として残し、現在の仕様として参照しない。**
 
 ### ARCHITECTURE(既定 `docs/ARCHITECTURE.md`)
 
 プロジェクトの技術的前提を宣言する。**Codiel はこれがないと run を開始しない**(フェイルクローズド)。
 
-執筆当時は次の項目を置くと決めた(**現行の節構成は契約 §4-1 が正本**)。
+執筆当時は次の項目を置くと決めた。
 
 - 技術スタック(言語・フレームワーク・主要ライブラリとバージョン方針)
 - ディレクトリ構成と各領域の責務
@@ -983,8 +976,8 @@ GOTCHAS は `/codiel:init` の対象ではない。codiel は台帳を作らな�
 - コーディング規約・ブランチ/PR 規約(命名・ベースブランチ)・Definition of Done
 
 このうち**ドメインマップの役割**(実装とレビューの委譲先の選択と担当範囲の基準、
-`generic` への縮退)は現在も生きている判断である。ブロックの記法(マーカー名を含む)は
-契約 §1 が正本であり、`codiel:domains` から `metatron:domains` へ変わっている。
+`generic` への縮退)は現在も生きている判断である。置き場は 1.5.5 で `.codiel/config.json` の
+`domains` に移した(§18)。
 
 ### GOTCHAS(既定 `docs/GOTCHAS.md`)
 
@@ -1007,7 +1000,7 @@ K12 は 2026-10-02 のユーザー決定で、正本は設計書 `harness-docs/d
 
 残したのは次の 2 つだけである。
 
-1. §0 のドメインマップの抽出。`mapped` / `unscoped` の判定と、担当範囲の割り当てに使う。抽出のために ARCHITECTURE のパスを解決する手順は、この目的に限って残す。`knowledgeTarget` の判定では ARCHITECTURE の有無と docRoot の `metatron.config.json` の有無(`projectDocs.metatronConfig`)だけを使い、ARCHITECTURE の中身は読まない。
+1. §0 のドメインマップの読み取り。`mapped` / `unscoped` の判定と、担当範囲の割り当てに使う。1.5.5 からは `.codiel/config.json` を読む(§18)。
 2. review の単位に ARCHITECTURE のパスを渡すこと。`reviewing-diffs/references/doc.md` の観点が、ARCHITECTURE と実装の乖離を見るためである。作業の契約の「前提」の ARCHITECTURE の行は、レビューの単位(implement・review・再レビュー)のときだけ書く。
 
 外した規則は、各フェーズの入力列の ARCHITECTURE・GOTCHAS、`implementing`・`writing-design-docs`・`preparing-design-agendas`・`writing-dev-plans`・`capturing-intent` の読む規則、finalize の乖離の一覧化、`references/failures.md` とそれを指す参照(ゲートの STOP(1.4 で廃止した。§18)・誤検知の退避・incident・fix-loop の設計漏れ)である。
@@ -1068,8 +1061,8 @@ Codiel を使わない作業まで縛る規則なので、代わりの仕組み�
 
 ARCHITECTURE / GOTCHAS を読む規律と、失敗を台帳へ記録する手順は、codiel のどこにも置かない(K12)。
 失敗は持続層の `## 失敗の記録` に残す(「失敗の記録を持続層に残す理由」)。
-`orchestrating-runs` に残るのは、§0 のドメインマップの抽出と、review の単位へ ARCHITECTURE のパスを渡す
-作業の契約の行だけである。
+`orchestrating-runs` に残るのは、1.5.4 までのドメインマップの移し方の案内(§18)と、review の単位へ
+ARCHITECTURE のパスを渡す作業の契約の行だけである。
 
 ## 10. ディレクトリ構成(プラグイン側)
 
@@ -1196,7 +1189,7 @@ Claude Code のプラグイン導入状態は `~/.claude/plugins/installed_plugi
 `codielHandoffCandidate` は `.codiel/` の存在だけで判定していた。環境スクリプトの責務は、Codiel の器を
 委譲先の候補として検出した事実を返すことにあり、実行可否の判定は Codiel の preflight が担う。
 
-Codiel は ARCHITECTURE のドメイン定義を読めないときも、`unscoped` モードで汎用担当の単位を始められる。
+Codiel はドメインマップを読めないときも、`unscoped` モードで汎用担当の単位を始められる。
 そのため `projectDocs.domainsReadable: false` は、委譲が必ず失敗することを意味しない。
 ドメイン定義の可読性を委譲候補の条件に含めると、Codiel が受け入れられる正当な委譲経路まで塞ぐ。
 `codielHandoffCandidate` と `codielHarness.dirExists` の同値は、委譲判断用の事実と生の検出事実を分けるために残していた。
@@ -1538,6 +1531,19 @@ hook が run を除くのは、`worktreeRoot` が今の作業ツリーと違い�
 - 今のブランチが run のブランチかで見分ける案。run のブランチを作る前・intent-only の run・detached HEAD で、run 自身の保護まで外れる。
 - state を書くたびに `worktreeRoot` を記録する案。別の作業ツリーから `wait-clear` と `stop` で run を片付けただけで、adjust のコミットを持つ作業ツリーの制限が外れ、無関係な方に移る。
 - `.codiel/runs` がリンクかで見分ける案。run を進めている作業ツリー自身が、リンクで共有していることがある。
+
+### ドメインマップを設定ファイルで持つ(#832)
+
+1.5.5 で、ドメインマップの置き場を ARCHITECTURE.md の `metatron:domains` のブロックから、`.codiel/config.json` の `domains` に移した。値の形は変えていない。経緯は `harness-docs/design/2026-12-24-metatron-retirement-design.md` にある。
+
+ドメインマップの読み手は codiel だけである。ARCHITECTURE.md に置くと、構造を説明する文書に機械が読む定義が混ざり、codiel は Markdown のブロックと `metatron.config.json` を metatron と同じ規則で解釈し続ける必要があった。metatron の廃止を決めたので、codiel が自分の設定として持つ。
+
+- マップを読めない理由(`unreadable`)は、`domains_missing`・`invalid_shape`・`read_error` の 3 つにした。1.5.4 までの `architecture_missing`・`block_missing`・`invalid_json`・`outside_root` は、起き得ないか `domains_missing` と `read_error` に含まれる。
+- `domains` の誤りでは、`config`・`gitignore` など、マップを使わないコマンドを止めない。
+- 旧ブロックを読む処理はコードに残さず、`/codiel:init` と `/codiel:run` を実行するモデルが読んで移し方を示す。移行が済めば要らない処理だからである。
+- `/codiel:run` の案内は、担当範囲を分けずに進めるかを聞く前に出す。担当範囲を持つ run の再開でも、§0 の最初の評価では `domainMode` が分からず、この質問に当たるためである。
+- ARCHITECTURE.md は git のルートの 1 つだけを見る。review と、設計資料の `architecture.md` に書く範囲の判定に使う。範囲の判定は ARCHITECTURE.md の有無だけで決まるので、state の `knowledgeTarget` を廃止した。
+- §16・§17 の、設定ファイルと ARCHITECTURE を開いた後に照合する処理は、スクリプトが中身を読まなくなったので削除した。リポジトリの外を指す ARCHITECTURE.md は、パスを返さず警告を出す。
 
 ### 既知の限界
 
