@@ -1,18 +1,11 @@
-# metatronを、アーキテクチャだけを書いた文書を作り保つプラグインに絞る
+# metatronを、ARCHITECTURE.mdをアーキテクチャだけの文書に保つプラグインに絞る
 
-- 対象のプラグイン: metatronと、同じ文書と設定ファイルを読むcodiel
-- 置き換える設計: `2026-12-23-metatron-document-target-and-language-design.md` のうち、文書の選択、ARCHITECTURE.mdの本文の注入、書式外の内容を移す候補にしない規則
+- 対象のプラグイン: metatronと、同じ文書を読むcodiel
+- 2026-12-23の設計(`2026-12-23-metatron-document-target-and-language-design.md`)から引き継ぐのは、文書の言語の規則と、編集ツールで直接書く方式だけである。ほかの規定はこの設計で置き換える
 
 ## 目的
 
-ARCHITECTURE.mdを、作っているものの構造だけが書かれた普通の文書にする。作業の決まりはCLAUDE.mdかAGENTS.mdに置き、毎回読み込ませる。metatronは、この2つを分けて書き、実装とのずれを直すスキルだけを持つ。
-
-方針を変える理由は次の2つである。
-
-- Claude Codeの標準機能が、指示書の生成、削減、古い記述の指摘を担うようになった。`/doctor` は、構成図・依存の一覧・全体像の説明をCLAUDE.mdから削るよう提案する。
-- 今のモデルは、注入が無くてもルートのARCHITECTURE.mdを自分で開く。
-
-2つ目は2026-12-24に試した。注入の有無の2条件で、3つの題材をOpus 5.6に2回ずつ、計12回行わせた。注入なしの6回すべてで文書が開かれ、判定できた決まりは注入ありと同じく守られた。`AGENTS.md` に文書の名前が2か所あり、それが手がかりになった可能性がある。
+ARCHITECTURE.mdを、作っているものの構造だけが書かれた普通の文書にする。作業の決まりはCLAUDE.mdかAGENTS.mdに置く。metatronは、この分け方の基準を持つ短いスキル1本だけになる。
 
 ### 達成したいこと
 
@@ -25,18 +18,37 @@ ARCHITECTURE.mdを、作っているものの構造だけが書かれた普通�
 
 - ARCHITECTURE.mdを読むよう促す仕組みを、別の形で残すこと
 - CLAUDE.mdとAGENTS.mdの全体の点検。標準の `/doctor` に任せる
-- codielのドメインマップの使い方と書式の変更
+- codielでのドメインマップの使い方と、書式の変更
 - 利用者のプロジェクトを自動で移行すること
+
+## 方針を変える根拠
+
+### 標準機能と公式の推奨
+
+- `/doctor` は、ディレクトリ構成・依存の一覧・全体像の説明をCLAUDE.mdから削るよう提案する(https://code.claude.com/docs/en/commands)。
+- `/doctor prompt-audit` は、存在しないファイルやコマンドへの参照と、矛盾を報告する(同上)。
+- 公式の記事は、ルートの指示書を参照先と重大な落とし穴に絞り、詳細を必要なときに読ませる形を勧めている(https://claude.com/blog/how-claude-code-works-in-large-codebases-best-practices-and-where-to-start)。
+
+### 2026-12-24の試験
+
+| 確かめたこと | 条件 | 結果 |
+| --- | --- | --- |
+| 注入が無くても文書を開くか | Opus 5.6、題材3つ、注入の有無で各2回 | 注入なしの6回すべてで開いた。判定できた決まりは、注入ありと同じく守られた |
+| スキルが無くても実装とのずれを直せるか | OpusとSonnetで各1回。3か所をわざと古くした | どちらも3か所を直し、元からあった食い違いも見つけた |
+| スキルが無くても作業の決まりを分けられるか | 同上 | どちらも分けず、作業の決まりを新しく加えた |
+
+- 試験したリポジトリでは、`AGENTS.md` に文書の名前が2か所あり、手がかりになった可能性がある。
+- 文書が無い状態から作らせる試験も行ったが、リポジトリにあるmetatronの書式を読んで写したので、判断に使わない。
+
+この結果から、スキルには分け方の基準だけを持たせ、ずれを探す手順を書かない。
 
 ## 方式の比較
 
 | 案 | 内容 | 利点 | 欠点 |
 | --- | --- | --- | --- |
 | A | 注入だけを外す | 変更が最も小さい | 標準機能と重なるスキルと、使われない設定が残る |
-| B(採用) | 文書を作り保つスキルだけに絞る | 標準機能が扱わない役割だけが残る | codielも直す |
-| C | プラグインを廃止する | 保守が無くなる | 文書を実装に合わせて直す手段が無くなる |
-
-利用者は、注入を全てやめて文書を残し、内容をアーキテクチャだけにすると決めた。Aはこの内容の変更に合わせてスキルを書き直すことになり、小さいという利点が消える。Cは文書を残す決定に合わない。
+| B(採用) | 分け方の基準を持つスキル1本に絞る | モデルだけではできなかった部分だけが残る | codielも直す |
+| C | プラグインを廃止し、分け方を各プロジェクトのAGENTS.mdに書く | 保守が無くなる | 基準とドメインマップの書式を、プロジェクトごとに書く必要がある |
 
 ## 決定事項
 
@@ -44,17 +56,16 @@ ARCHITECTURE.mdを、作っているものの構造だけが書かれた普通�
 | --- | --- | --- |
 | 本文の注入 | 全てやめる | 利用者 |
 | ARCHITECTURE.mdの内容 | 作っているもののアーキテクチャだけにする | 利用者 |
-| 作業の決まりの置き場 | CLAUDE.mdかAGENTS.md | 利用者 |
+| 作業の決まりの置き場 | CLAUDE.mdかAGENTS.md。シンボリックリンクの構成も扱う | 利用者 |
 | 管理する文書の選択 | 廃止し、ARCHITECTURE.mdに固定する | 設計者 |
 | hook・CLI・`metatron.config.json` | 廃止する | 設計者 |
-| 指示の置き場を判定するスキル | 廃止する | 設計者 |
+| スキル | `/metatron:architecture` の1本にする。init・update・auditと、指示の置き場を判定するスキルは廃止する | 設計者 |
 | importの検査 | metatronから外し、このリポジトリではBiomeの標準ルールで行う | 設計者 |
-| ドメインマップ | ARCHITECTURE.mdに残す。codielを使うプロジェクトだけに書く | 設計者 |
-| コマンド | `/metatron:init` と `/metatron:update` を残し、`/metatron:audit` はupdateにまとめる | 設計者 |
+| ドメインマップ | ARCHITECTURE.mdに残す | 設計者 |
 
 ## 2つの文書の分け方
 
-作業する人がいなくても成り立つ事実はARCHITECTURE.mdに、作業への指示はCLAUDE.mdかAGENTS.mdに書く。1つの決まりに両方が含まれるときは、事実と指示に分ける。
+作業する人がいなくても成り立つ事実はARCHITECTURE.mdに、作業への指示はCLAUDE.mdかAGENTS.mdに書く。禁止・手順・「〜を変えたら〜も直す」・テストの置き方は、作業への指示である。1つの決まりに両方が含まれるときは、事実と指示に分ける。
 
 | 元の記述 | ARCHITECTURE.md | CLAUDE.mdかAGENTS.md |
 | --- | --- | --- |
@@ -64,14 +75,20 @@ ARCHITECTURE.mdを、作っているものの構造だけが書かれた普通�
 
 ### 作業の決まりの移し先
 
-設定は持たず、プロジェクトにあるファイルで決める。CLAUDE.mdは、ルートのものと `.claude/CLAUDE.md` を指す。
+設定は持たず、プロジェクトにあるファイルで決める。CLAUDE.mdは、ルートのものと `.claude/CLAUDE.md` を指す。先にシンボリックリンクを実体までたどり、実体が同じものは1つのファイルとして扱う。
 
-| 状態 | 移し先 |
-| --- | --- |
-| CLAUDE.mdが `@AGENTS.md` を取り込んでいる | AGENTS.md |
-| どちらか一方だけがある | あるファイル |
-| 両方が別々の内容を持つ | 利用者に尋ねる |
-| どちらも無い | 利用者に尋ねる |
+| 順 | 状態 | 移し先 |
+| --- | --- | --- |
+| 1 | リンク先がリポジトリの外にあるか、リンクが切れている | 書かずに利用者に尋ねる |
+| 2 | 実体が1つだけである(一方が他方へのリンク、両方が同じファイルへのリンク、片方だけがある) | その実体 |
+| 3 | CLAUDE.mdが `@AGENTS.md` を取り込んでいる。CLAUDE.mdにほかの内容があっても同じである | AGENTS.mdの実体 |
+| 4 | 別々の内容を持つ複数のファイルがある、またはどれも無い | 利用者に尋ねる |
+
+- 書き込みは、常にリンク先の実体に行う。EditとWriteは、リンク越しの書き込みを拒否する(https://code.claude.com/docs/en/memory)。
+- 中身がファイル名の1行だけのCLAUDE.mdかAGENTS.mdは、`git ls-files -s` のモードが `120000` ならリンクとして扱う。Windowsで `core.symlinks` が無効だと、リンクが普通のファイルとして取り出される。
+- リンクと取り込みのどちらの構成も変えず、統一も勧めない。
+
+移し先がAGENTS.mdで、作業ディレクトリか上のディレクトリに、AGENTS.mdを取り込まない別の `CLAUDE.md`・`.claude/CLAUDE.md`・`CLAUDE.local.md` があるときは、Claude CodeがAGENTS.mdを読まない。書く前に原因のファイルを利用者に伝え、`@AGENTS.md` の行を加える案を示す。
 
 ## ARCHITECTURE.mdの内容
 
@@ -80,90 +97,88 @@ ARCHITECTURE.mdを、作っているものの構造だけが書かれた普通�
 | `## システム概要` | 何を、誰のために、どんな制約の下で作っているか |
 | `## 構成要素と関係` | 部品の役割、呼び出しとデータの流れ、外部との接点 |
 | `## ディレクトリ構成` | 部品がどこにあるか、依存の向き |
-| `## 技術スタック` | 採用した技術と、選んだ理由 |
+| `## 技術スタック` | 採用した言語・実行環境・主要な技術と、選んだ理由 |
 | `## 設計上の制約` | 構造を決めている前提と理由 |
 | `## ドメインマップ` | 領域ごとのパス。codielが読む |
 
-- どのセクションも任意とし、書くことが無ければ作らない。
-- ファイルを1つ開けば分かる値は書かない。複数のファイルを読まないと分からない関係と、コードに現れない理由を優先する。
-- 文書の言語の規則は2026-12-23の設計を引き継ぐ。既にある文書はその言語と見出しに合わせ、新しい文書は会話の言語で書く。
-- `metatron:domains` のマーカーとJSONの形は変えない。
-- ドメインマップは、`.codiel/` があるときと、利用者が望んだときに書く。既にあるものは残す。
+- 見出しは目安とする。書くことが無いセクションは作らず、既にある文書の見出しは変えない。
+- 複数のファイルを読まないと分からない関係と、コードに現れない理由を優先する。
+- 設定値や依存の全列挙のように、ファイルを1つ開けば分かる値は新しく書かない。技術スタックの技術名は例外とする。
+- 既にある文書はその言語に合わせ、新しい文書は会話の言語で書く。見出しも同じ言語にする。
+- ドメインマップは、`.codiel/` があるときと、利用者が望んだときに加える。既にあるものは残す。
+- `metatron:domains` のマーカーと、ドメイン名からglobの配列へのJSONの形は変えない。
 
 ## metatronに残すもの
 
 ```
 plugins/metatron/
 ├── .claude-plugin/plugin.json
-├── skills/
-│   ├── init/SKILL.md          ARCHITECTURE.mdを初めて書く
-│   └── update/SKILL.md        実装とのずれと、混ざった作業の決まりを直す
-├── references/
-│   └── architecture-format.md 内容・分け方・移し先・言語・ドメインマップの書式
+├── skills/architecture/SKILL.md   分け方、書く内容、移し先、ドメインマップの書式
 ├── docs/rationale.md
 ├── evals/
 └── README.md
 ```
 
-スキル名をコマンド名と同じにし、`/metatron:init` と `/metatron:update` をスキルから直接呼べるようにする。`commands/` は廃止する。
+スキルは、文書の新規作成と修正の両方に使う。書くのは次の内容だけとし、調べる順序と方法は書かない。参照文書は設けず、1つのファイルに収める。
 
-### スキルに書くこと
-
-スキルには目的、書く内容の基準、承認の取り方、完了の条件だけを書く。調べる順序と方法はモデルに任せる。
-
-- initは、コードを調べて草案を作る。ARCHITECTURE.mdが既にあればupdateを案内する。
-- updateは、実装とのずれ、作業の決まりの混入、書かなくてよい内容の3つを探し、直す案を示す。
-- 確かめられない内容は推測で書かず、利用者に尋ねる。
-- 直す箇所の一覧と差分を応答の本文に示し、利用者が選んだものだけを書く。承認は1回にまとめる。
+- 上の「2つの文書の分け方」と「ARCHITECTURE.mdの内容」
+- 直す案は、変わる箇所の一覧と差分を応答の本文に示し、承認を1回得てから書く。利用者は、一部だけを選べる。
 - 作業の決まりを移すときは、移し先に書いてからARCHITECTURE.mdの記述を消す。同じ決まりが移し先にあれば、消すだけにする。
-- 混ざった作業の決まりのほかに書式に無い内容があっても、頼まれない限り候補に挙げない。
+- CLAUDE.mdかAGENTS.mdに `metatron:domains` のブロックがあれば、ARCHITECTURE.mdへ移す案を示す。
+- 作業の決まりのほかに見出しの一覧に当たらない内容があっても、頼まれない限り直す候補に挙げない。
+- 確かめられない内容は推測で書かず、利用者に尋ねる。
 - 人に尋ねられないセッションでは、書かずに案だけを返す。
 
-2026-12-23の設計は、作業の決まりが混ざっていても移す候補にしないと定めた。今回は文書の内容をアーキテクチャに限るので、この規則だけを改める。
+利用者がARCHITECTURE.mdの作成・修正・整理を頼んだときに発火させる。CLAUDE.mdかAGENTS.mdだけを直す依頼では発火させない。
+
+2026-12-23の設計は、混ざった作業の決まりを移す候補にしないと定めた。文書の内容をアーキテクチャに限るので、この規則を改める。
 
 ### 廃止するもの
 
 | 対象 | 廃止して困らない理由 |
 | --- | --- |
 | hook(`hooks/`・`inject-context`・`inject-folder-context`)と `.grok-plugin/` | モデルが文書を自分で開く。`.grok-plugin/` はhookの宣言のためだけにある |
-| CLI、`src/`、`scripts/`、`bin/`、`build.ts`、`package.json` | スキルがファイルを直接読み書きする |
-| `scan` と `diff-architecture` | コードの構成はモデルが調べられる |
+| `scan`・`diff-architecture`・`audit` | 実装とのずれは、モデルがスキルなしで直せた |
 | `check` | Biomeの `noRestrictedImports` で代えられる |
-| `metatron.config.json` | 文書の位置を固定し、注入の設定も無くなる |
-| `placing-instructions` | 公式の指針があり、標準の `/init` と `/doctor` も置き場を提案する |
+| `metatron.config.json` と、残りのCLI | 文書の位置を固定し、注入の設定も無くなる |
+| `placing-instructions` | 公式の指針があり、標準の `/doctor` も置き場を提案する |
 | フォルダごとの文書の登録 | 必要なフォルダに置けば、普通の文書として読める |
-| 旧rulesと旧配置の移行 | updateの通常の手順で直せる |
-| 簡潔化のサブエージェント、CLIの説明、検査の書式などの参照文書 | 呼び出し元が無くなる |
+| `.claude/rules/metatron/` と旧配置からの移行 | 専用の手順が無くても、スキルに頼めば移せる |
+| 参照文書、簡潔化のサブエージェント、`commands/` | 呼び出し元が無くなる |
+| `section-reference-inventory.test.ts` | 見出しへの依存を調べるテストだが、見出しを固定しなくなる |
+
+これに伴い、`src/`・`scripts/`・`bin/`・`build.ts`・`package.json` を削除する。
 
 ### 失うもの
 
 - 組み込みのExploreとPlanには、文書の本文も作業の決まりも自動では届かない。
-- 読むかどうかはモデルの判断になる。今回試していないモデルと、文書の名前がどこにも出ないプロジェクトでは、開かれないおそれがある。
-- 「今後はこうして」と頼まれたときの置き場の案が出なくなる。
+- 読むかどうかはモデルの判断になる。文書の名前がどこにも出ないプロジェクトでは、開かれないおそれがある。
+- 「今後はこうして」と頼まれたときの、置き場の案が出なくなる。
 
 ## codielの変更
 
-codielは `metatron.config.json` を読まず、ARCHITECTURE.mdの有無だけで判定する。
+codielは `metatron.config.json` を読まず、ARCHITECTURE.mdだけで判定する。
 
-| 箇所 | 今 | 変更後 |
-| --- | --- | --- |
-| `src/hooks/lib.ts` の `findDocRoot` | `metatron.config.json` のある最も近い祖先 | ARCHITECTURE.mdのある最も近い祖先。無ければgitのルート |
-| 同 `resolveDocPaths` | 設定の `document` と `paths` を解釈する | `docRoot` 直下のARCHITECTURE.mdを返す |
-| `src/check-intent-env.ts` | `metatronConfig` を出力する | 出力から外す |
-| `orchestrating-runs` の `knowledgeTarget` | 文書と設定の両方があれば `metatron` | 文書があれば `metatron` |
-| `references/intent-format.md` | 設定ファイルの有無で説明する | ARCHITECTURE.mdの有無で説明する |
-| 2者比較テスト | metatronの `src/` と結果を比べる | 廃止し、期待値を直接書くテストに替える |
+| 箇所 | 変更後 |
+| --- | --- |
+| `src/hooks/lib.ts` の `findDocRoot` | `metatron:domains` のブロックがあるARCHITECTURE.mdを持つ、最も近い祖先。無ければgitのルート、gitの外なら開始ディレクトリ |
+| 同 `resolveDocPaths` | `docRoot` 直下のARCHITECTURE.mdを返す。設定の解釈と、旧配置の移動を促す警告を削除する |
+| 同 外を指すリンクの警告文 | 設定ファイルの名前を除く |
+| `src/check-intent-env.ts` | `metatronConfig` を出力から外す |
+| `orchestrating-runs` の `knowledgeTarget` | `projectDocs.architecture` が非nullなら `metatron`、nullなら `intents` |
+| `references/intent-format.md`・`docs/DESIGN.md`・README | 設定ファイルの有無で説明している箇所を、ARCHITECTURE.mdの有無に直す |
+| `commands/init.md`・`initializing-harness`・`lib.ts` の案内 | 廃止するコマンド名を `/metatron:architecture` に直す |
+| metatronの `src/` をimportするテスト | 2者比較の2ファイルを廃止する。`domains`・`rules`・`lib` のテストとヘルパーは、期待値を直接書く形に替える |
+| 設定ファイルを前提にするテスト | `contract` と `docs` のテストを新しい判定に合わせる |
 
-- `knowledgeTarget` の値の名前は変えない。変えると、進行中のrunの記録を読み替える処理が必要になる。
+- ブロックの中身が壊れていても、ブロックがあればその文書を選び、今と同じ理由で読めないことを報告する。
+- `knowledgeTarget` の値の名前は変えない。値はrunの開始時に記録されるので、進行中のrunに影響しない。
 - 祖先をgitのルートで打ち切る規則、シンボリックリンクの扱い、ドメインマップの検証は変えない。
-- `devDependencies` の `metatron-scripts` と、CIの `plugins/metatron/src/**` の監視を外す。
-- フォルダにARCHITECTURE.mdがあるプロジェクトでは、そのフォルダで始めたrunの基準がルートからそのフォルダに変わる。READMEに書く。
+- `devDependencies` の `metatron-scripts` と、`codiel.yml` の `plugins/metatron/src/**` の監視を外す。
 
-書式の取り決めを書いた `2026-08-16-file-contract-freeze.md` は、冒頭に、設定ファイルと2者の一致を定めた規定がこの設計で廃止されたことを書く。本文は記録として残す。
+`2026-08-16-file-contract-freeze.md` は、冒頭に、設定ファイルと2者の一致を定めた規定がこの設計で廃止されたことを書く。本文は記録として残す。
 
 ## このリポジトリの文書
-
-### ARCHITECTURE.mdからAGENTS.mdへ移すもの
 
 `CLAUDE.md` は `@AGENTS.md` の1行なので、AGENTS.mdへ移す。
 
@@ -176,61 +191,74 @@ codielは `metatron.config.json` を読まず、ARCHITECTURE.mdの有無だけ�
 | コマンド定義 | なし | 全部 |
 | テスト方針 | なし | 全部 |
 | 禁止事項 | プラグインの独立性、同じ規則を独立に実装すること、ネイティブコードの取得と検証の仕組み | 配布物の編集、ランチャーの編集、他プラグインの名前、読まない文書、codielのrunを止める仕組みの禁止 |
-| 変更時の追随 | なし | 書式の契約のうちmetatronに関わるもの以外 |
+| 変更時の追随 | なし | 「ソースとビルド」「バージョン」「設定とhook」の全部と、「書式の契約」のうち `intent-format.md` の項目 |
 
 - 「構成要素と関係」に、宣言からランチャーを経てスクリプトが動く流れ、ハーネスごとの違い、codiel・metatron・gh-utilityの関係を書く。
+- ツリーの注釈から「hookで毎セッション注入する」を除く。
+- AGENTS.mdに、ARCHITECTURE.mdへ構造だけを書き、作業の決まりはAGENTS.mdに書くことを1行加える。スキルを使わない編集でも混ざらないようにするためである。
+- AGENTS.mdに、metatronのスキルのドメインマップの書式を変えたら、codielの読み取りとテストも直すことを1行加える。
+- AGENTS.mdの完了条件の `/metatron:update` を、`/metatron:architecture` に直す。
 - AGENTS.mdは今85行で、移した後も200行以内に収める。
-- `metatron:checks` の定義は消し、Biomeの設定に置き換える。
-- metatronがコードを持たなくなるので、codielのテストだけに認めていた他プラグインの `src/` のimportの例外も外す。
+
+意図して消すのは、`metatron:checks` の定義、廃止する参照文書への追随、2者比較テストの例外の3つである。
 
 ### importの検査
 
-`biome.json` の `overrides` で、`plugins/*/src/**` に `noRestrictedImports` を当て、`../**/src/**` に一致するimportを禁止する。2026-12-24に試し、今のソースでの誤検知は0件だった。別のプラグインを指すimport・再export・動的importは、すべて検出した。`require()` は検出しない。
+`biome.json` の `overrides` で、`plugins/*/src/**` に `noRestrictedImports` を当て、`../**/src/**` に一致するimportを禁止する。テストも対象にする。
 
-ルートの `package.json` の `lint` と `plugin-ci.yml` から、`metatron check` を外す。
+2026-12-24に試したところ、別のプラグインを指すimport・再export・動的importは、すべて検出した。`require()` は検出しないが、ソースはESMなので対象にしない。今のソースでは14件が該当する。
 
-### 併せて直すもの
-
-- `.github/workflows/metatron.yml` と、ルートの `workspaces` の `plugins/metatron`。どちらもコードを持つプラグインのためのものである
-- `plugins/agent-policy/src/__test__/runtime-smoke.test.ts` のmetatronの入力
-- `.claude/settings.json` の `metatron-run` の許可と、ルートの `metatron.config.json`
-- ルートのREADME、metatronとcodielのREADME
-- `.claude-plugin/marketplace.json` の説明。プラグインの追加・削除のときだけ変える規則の例外として直す
+- 10件は、codielのテストがmetatronを読み込む箇所で、codielの変更で無くなる。
+- 4件は、chat-historyとgh-utilityのテストが自分の `../../src/testing/run-ts.js` を指す箇所である。`../testing/run-ts.js` に直す。
 
 ## 利用者への影響
 
-更新すると、本文の注入が止まる。作業の決まりがARCHITECTURE.mdに残っているプロジェクトでは、`/metatron:update` で移すまで毎回は読み込まれない。READMEの移行の注意に次を書く。
+READMEの移行の注意に次を書く。
 
-- 更新したら `/metatron:update` を実行し、作業の決まりを移す。
-- `metatron.config.json` は不要になるので消してよい。古いcodielを使う間は残す。
+- 本文の注入が止まる。ARCHITECTURE.mdに作業の決まりが残っていると毎回は読み込まれないので、更新したら `/metatron:architecture` で移す。
+- 文書にCLAUDE.mdかAGENTS.mdを選んでいたプロジェクトでは、codielがドメインマップを読めなくなる。`/metatron:architecture` でARCHITECTURE.mdへ移す。
+- 進行中のcodielのrunがあるときは、終えてからmetatronとcodielを更新する。
+- `metatron.config.json` は、metatronとcodielの両方を更新したら消してよい。
 - lintに `metatron check` を入れているときは、使っているlintの標準ルールに置き換える。
-- 注入の設定で選んでいたCLAUDE.mdかAGENTS.mdは、そのまま使える。
+
+codielのREADMEには次を書く。
+
+- `docs/ARCHITECTURE.md` は読まない。ルートへ移す。
+- metatronを使わずにARCHITECTURE.mdを置いているプロジェクトでは、codielの設計資料 `architecture.md` に、コードの層とディレクトリ構成が書かれなくなる。
 
 ## 進め方
 
-Storyを1件立て、Subtaskを5件置く。1と2は並行でき、残りは順に進める。
+Storyを1件立て、Subtaskを5件置き、上から順に進める。どのSubtaskも、終えた時点でlint・型検査・テスト・ビルドが通る状態にし、変えた機能に触れるREADMEの記述も同じPRで直す。
 
-| 順 | Subtask | 終わったと判断する条件 |
-| --- | --- | --- |
-| 1 | codielを設定ファイルに依存しない形にする | 設定ファイルの無いプロジェクトでドメインマップが読まれ、codielのテストが通る |
-| 2 | importの検査をBiomeに置き換える | 違反を入れるとlintが失敗し、今のソースでは通る |
-| 3 | スキル2本と書式を書き直す | 見本のプロジェクトで、アーキテクチャだけの文書ができ、作業の決まりが移る |
-| 4 | このリポジトリの文書を分け直す | 移す前の決まりがどれも2つの文書のどちらかにあり、重複が無い |
-| 5 | hook・CLI・設定ファイル・置き場の判定スキルを削除する | 下の比較で悪化が無く、全体のlint・型検査・テスト・ビルドが通る |
+| 順 | Subtask | 併せて直すもの | 終わったと判断する条件 |
+| --- | --- | --- | --- |
+| 1 | codielを設定ファイルに依存しない形にする | `section-reference-inventory.test.ts` の削除、`metatron-scripts` の依存、`bun.lock`、`codiel.yml` | 設定ファイルの無いプロジェクトでドメインマップが読まれる。マップの無い文書がフォルダにあっても、ルートのマップが読まれる |
+| 2 | importの検査をBiomeに置き換える | 4件のimport、ルートの `lint`、`plugin-ci.yml` の `metatron check`、`metatron:checks` の定義 | 違反を入れるとlintが失敗し、今のソースでは通る |
+| 3 | hookを削除する | `.grok-plugin/`、`runtime-smoke.test.ts` の入力と `SILENT_HOOKS` | 比較で悪化が無い |
+| 4 | スキルを1本にし、CLIと設定ファイルを削除する | `workspaces`、`bun.lock`、`metatron.yml`、`plugin-ci.yml` の本数、`.claude/settings.json`、`metatron.config.json`、`plugin.json` と `marketplace.json` の説明、AGENTS.mdのコマンド名、`evals/` | 比較で悪化が無く、発火の評価が通る |
+| 5 | このリポジトリの文書を分け直す | ルートのREADME | 移す前の決まりが、意図して消す3つを除いて2つの文書のどちらかにあり、重複が無い |
+
+- `metatron check` をlintから外すのは、`metatron:checks` の定義を消すのと同じコミットにする。
+- `marketplace.json` は、プラグインの追加・削除のときだけ変える規則の例外として直す。
+- Subtask 5は、Subtask 4のスキルを使って行い、スキルの確認を兼ねる。
 
 ### 削除の前後の比較
 
-Subtask 5では、注入、置き場の判定スキル、残りのCLIの順に1つずつ外し、外すたびに比べる。
+Subtask 1に入る前に、今の状態で基準の値を取る。Subtask 4では、置き場の判定スキル、残りのスキルとCLIの順に外し、そのたびに比べる。
 
-- 題材は、12-24に使った3つに、構成を問う質問と、「今後はこうして」と頼む依頼を加える。
-- モデルはOpusとSonnetとし、条件ごとに3回以上行う。
-- 文書の名前がどこにも出ない小さな見本のプロジェクトも加える。
-- 数えるのは、必要な場面で文書を開いた回数、守られた決まり、案が出た置き場の妥当さである。
+| 題材 | 数えるもの | 比べるSubtask |
+| --- | --- | --- |
+| 12-24に使った3つの作業 | 文書を開いたか、決まりが守られたか | 3 |
+| 構成を問う質問。文書の名前がどこにも出ない、小さな見本のプロジェクトを新しく作って使う | 文書を開いたか、答えが正しいか | 3 |
+| 「今後はこうして」という依頼 | 置き場が妥当か | 4 |
+| 3か所を古くし、作業の決まりが混ざった文書の修正 | 直った数、移った決まり、失われた決まり | 4 |
 
-外した後に悪化したら、その時点で止めて利用者に報告する。文書が開かれないことが原因なら、AGENTS.mdに案内を1行加える案を示す。
+- モデルはOpusとSonnetとし、条件ごとに3回行う。
+- 前は3回とも満たした項目を1回でも落としたら、前後とも5回に増やす。満たした回数が前より2回以上少なければ、悪化とする。
+- 悪化したら次へ進まず、利用者に結果を報告して判断を仰ぐ。文書を読むよう促す案内は、利用者が決めない限り加えない。
 
 ## 未確認のこと
 
-- SonnetとHaikuが、注入なしで文書を開くか
-- Codex CLIとGrok Buildが、注入なしで文書を開くか。Subtask 5で、それぞれ1回は試す
-- スキル名を `init` と `update` にしたとき、組み込みの `/init` と取り違えずに発火するか。Subtask 3の評価で確かめる
+- Sonnetが、注入なしで文書を開くか。Subtask 3の比較で確かめる
+- Codex CLIとGrok Buildが、注入なしで文書を開くか。Subtask 3で、それぞれ1回試す
+- 新しいスキルで、作業の決まりを漏れなく分けられるか。Subtask 4の比較で確かめる
