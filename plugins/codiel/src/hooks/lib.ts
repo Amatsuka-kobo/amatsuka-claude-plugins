@@ -82,6 +82,24 @@ export function hasDanglingLink(abs: string): boolean {
 export const STATE_JSON_PATH_RE =
   /[/\\]\.codiel[/\\]runs[/\\].+[/\\](state\.json|archive[/\\][^/\\]+\.json)$/iu
 
+// Windows で同じファイルを指す別の書き方を、元の名前に直す(#820)。区切りごとに `:` から後ろ
+// (`::$DATA`・`::$INDEX_ALLOCATION`)と末尾の `.`・空白を落とし、短縮名(8.3 形式)を戻す。
+// `.json` の短縮名は `ST12AB~1.JSO` にもなり、元の名前が決まらないので、すべて state.json とみなす。ほかの OS では別のファイルの名前なので、保護する対象かの判定だけに使う
+export function windowsCanonicalPath(abs: string): string {
+  // `\\?\C:\` と `C:\` は同じ場所だが、path.relative は別のルートとして比べる
+  const p = abs.replace(/^[/\\]{2}[?.][/\\](?=[a-z]:)/i, "")
+  const { root } = path.win32.parse(p)
+  const rest = p.slice(root.length).replace(/[^/\\]+/g, (seg) => {
+    if (seg === "." || seg === "..") return seg
+    return seg
+      .replace(/:.*$/s, "")
+      .replace(/[. ]+$/, "")
+      .replace(/^.*~\d+\.jso$/i, "state.json")
+      .replace(/^codiel~\d+$/i, ".codiel")
+  })
+  return root + rest
+}
+
 // p が dir そのものか、その配下か
 export function isUnder(p: string, dir: string): boolean {
   const rel = path.relative(dir, p)
