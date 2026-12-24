@@ -271,7 +271,7 @@ Claude Code のほか、Codex CLI・Grok Build・Antigravity からも使えま�
 
 ### native-japanese
 
-日本語で書く出力に、翻訳調や決まり文句を避けて結論から書く規律を渡すプラグインです。
+日本語で書く出力に、翻訳調・擬人化・決まり文句を避けて結論から書く規律を渡すプラグインです。
 
 Claude Code のほか、Codex CLI と Grok Build でも使えます。届く働きはハーネスごとに違い、プラグインの README に表があります。
 
