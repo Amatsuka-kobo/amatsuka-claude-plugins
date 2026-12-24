@@ -18,7 +18,7 @@ AGENTS.md の「AIハーネスを作成・編集するとき」に合わせ、�
 
 ## 分岐の一覧
 
-「効く範囲」は、その分岐が判定する条件である。「run」は active か awaiting_human の run が cwd・`cd`・`-C` の先にあること、「workflow」は親の run が workflow フェーズにあることを指す。
+「効く範囲」は、その分岐が判定する条件である。「run」は active か awaiting_human の run が cwd・`cd`・`-C` の先にあること(`.codiel/runs` をリンクで共有した別の作業ツリーの run は除く。#824)、「workflow」は親の run が workflow フェーズにあることを指す。
 
 | # | 行 | 判定 | 止めるもの | 効く範囲 | 守るもの | 止めないときの代償 | 区分 | 方針 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |

@@ -208,6 +208,7 @@ function readState(p) {
   }
   return st;
 }
+var isUnfinished = (st) => st.status === "active" || st.status === "awaiting_human";
 function runDir(root, slug) {
   return path2.join(root, ".codiel", "runs", slug);
 }
@@ -261,13 +262,27 @@ function allRuns(root, broken = []) {
   }
   return found;
 }
+function isForeignRun(root, state) {
+  if (typeof state.worktreeRoot !== "string")
+    return false;
+  const same = (a, b) => {
+    const [x, y] = [a, b].map((p) => fs2.statSync(p, { bigint: true }));
+    return x.dev === y.dev && x.ino === y.ino;
+  };
+  const runsOf = (dir) => path2.join(dir, ".codiel", "runs");
+  try {
+    return !same(state.worktreeRoot, root) && same(runsOf(state.worktreeRoot), runsOf(root));
+  } catch {
+    return false;
+  }
+}
 function findActiveRun(root) {
   let best = null;
   for (const r of allRuns(root)) {
     const st = r.state;
     if (r.legacy)
       continue;
-    if (st.status !== "active" && st.status !== "awaiting_human")
+    if (!isUnfinished(st) || isForeignRun(root, st))
       continue;
     if (!best || st.updatedAt > best.state.updatedAt)
       best = {

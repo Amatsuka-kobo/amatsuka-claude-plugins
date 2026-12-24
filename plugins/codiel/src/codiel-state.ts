@@ -97,6 +97,9 @@ export interface RunState {
   createdAt: string
   updatedAt: string
   baseBranch?: string
+  // run を進めている作業ツリー(`.codiel` を持つディレクトリ)の実体パス。writeState が書く。
+  // 1.5.3 までの state とサブの state は持たない
+  worktreeRoot?: string
   // ドメインマップの使い方(設計書 2026-09-15 §5.1)。"mapped" は dev-plan をドメインごとに分け、
   // 担当に担当範囲を渡す。"unscoped" はドメインマップを使わないことを run 開始時に明示選択した状態。
   // init で --domain-mode を省くとキーを持たない。
@@ -485,8 +488,20 @@ export function readState(p: string): RunState {
   }
   return st
 }
+const isUnfinished = (st: RunState): boolean =>
+  st.status === "active" || st.status === "awaiting_human"
+
 export function writeState(p: string, state: RunState): void {
   state.updatedAt = new Date().toISOString()
+  // 別の作業ツリーから再開した run に追随するよう、進行中の run を書くたびに記録する。
+  // 終端の run では変えない。別の作業ツリーから stop を呼んだだけで、持ち主が移るのを防ぐ
+  const runs = path.dirname(path.dirname(p))
+  if (
+    isUnfinished(state) &&
+    path.basename(runs) === "runs" &&
+    path.basename(path.dirname(runs)) === ".codiel"
+  )
+    state.worktreeRoot = fs.realpathSync(path.resolve(runs, "../.."))
   const tmp = `${p}.tmp`
   fs.writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`)
   fs.renameSync(tmp, p)
@@ -565,7 +580,29 @@ function allRuns(root: string, broken: string[] = []): LoadedRun[] {
   return found
 }
 
-// hooks が使う active run の検索。1.2 以前の置き場の run は、run が無いときと同じにする(1.3 設計書 2.2)。
+// `.codiel/runs` をリンクで共有した、別の作業ツリーの run か(#824)。
+// 記録された作業ツリーが今もあり、同じ記録を持つと確かめられたときだけ true を返す。
+// 確かめられないとき(記録が無い・作業ツリーが消えたか移動した)は、制限が外れないよう false にする
+function isForeignRun(root: string, state: RunState): boolean {
+  if (typeof state.worktreeRoot !== "string") return false
+  // パスの文字列では比べない。大文字と小文字を区別しないファイルシステムで、自分の run を別物と見誤るため
+  const same = (a: string, b: string): boolean => {
+    const [x, y] = [a, b].map((p) => fs.statSync(p, { bigint: true }))
+    return x.dev === y.dev && x.ino === y.ino
+  }
+  const runsOf = (dir: string): string => path.join(dir, ".codiel", "runs")
+  try {
+    return (
+      !same(state.worktreeRoot, root) &&
+      same(runsOf(state.worktreeRoot), runsOf(root))
+    )
+  } catch {
+    return false
+  }
+}
+
+// hooks が使う active run の検索。別の作業ツリーの run と、1.2 以前の置き場の run
+// (1.3 設計書 2.2)は、run が無いときと同じにする。
 // `get --active` より狭く、active と awaiting_human だけを返す。
 // awaiting_outcome は outcome の自動同期のために `get --active` にだけ含める。
 export function findActiveRun(root: string): ActiveRun | null {
@@ -573,7 +610,7 @@ export function findActiveRun(root: string): ActiveRun | null {
   for (const r of allRuns(root)) {
     const st = r.state
     if (r.legacy) continue
-    if (st.status !== "active" && st.status !== "awaiting_human") continue
+    if (!isUnfinished(st) || isForeignRun(root, st)) continue
     if (!best || st.updatedAt > best.state.updatedAt)
       best = {
         dir: path.dirname(r.statePath),
@@ -585,13 +622,20 @@ export function findActiveRun(root: string): ActiveRun | null {
 }
 
 // adjust の途中で止めた run(stopped で adjustBaseHead を持つもの)すべて。この run があるうちは、
-// adjust で入れたコミットを adjust-end の検査の前に出させないため、hook がプロジェクト全体の
+// adjust で入れたコミットを adjust-end の検査の前に出させないため、hook が、その run の作業ツリーの
 // push と PR の作成を拒み、init と別の slug の reopen も失敗する(#438)
 // state を読めない run は、止めた adjust の run かを確かめられないので、安全側に倒して数える(#440)
-export function stoppedAdjustRuns(root: string): { runId: string }[] {
+// hook は hereOnly を渡し、別の作業ツリーの run を除く。init と reopen は、リンクで共有する run をすべて数える
+export function stoppedAdjustRuns(
+  root: string,
+  hereOnly = false
+): { runId: string }[] {
   const broken: string[] = []
   const runs = allRuns(root, broken).flatMap((r) =>
-    !r.legacy && r.state.status === "stopped" && r.state.adjustBaseHead
+    !r.legacy &&
+    r.state.status === "stopped" &&
+    r.state.adjustBaseHead &&
+    !(hereOnly && isForeignRun(root, r.state))
       ? [{ runId: r.state.runId }]
       : []
   )
@@ -603,7 +647,7 @@ export const STOPPED_ADJUST_GUIDE =
   "自分で codiel-state reopen を呼ばずに、人へ伝えてください。解除するには、人がその run の intent のパスで /codiel:run を実行して再開し(戻り先は人が決める)、adjust-end で adjust を終えます。adjust の途中で stop すると、また同じ拒否に戻ります。その run を再開せずに捨てるときは、codiel-state reopen --slug <slug> --to <adjust 以外のフェーズ> の後に stop で止めます(adjustBaseHead が消える)。止めた adjust の run が2つ以上あるときは、1つずつこのどちらかで片付けます。state.json を読めない run も、止めた adjust の run かを確かめられないので数えます。その run の state を人が直すか、run のディレクトリを人が片付けるまで拒みます"
 
 // adjust の途中で止めた別の slug の run があれば失敗させる。その run があるうちは hook が
-// プロジェクト全体の push と PR の作成を拒むので、別の run を始めると、その run は PR を出せず、
+// その作業ツリーの push と PR の作成を拒むので、別の run を始めると、その run は PR を出せず、
 // 止めた run も別の run が進行中のため reopen できなくなる(#438)
 function stoppedAdjustProblem(
   root: string,

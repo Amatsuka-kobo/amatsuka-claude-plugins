@@ -899,8 +899,12 @@ function readState(p) {
   }
   return st;
 }
+var isUnfinished = (st) => st.status === "active" || st.status === "awaiting_human";
 function writeState(p, state) {
   state.updatedAt = new Date().toISOString();
+  const runs = path3.dirname(path3.dirname(p));
+  if (isUnfinished(state) && path3.basename(runs) === "runs" && path3.basename(path3.dirname(runs)) === ".codiel")
+    state.worktreeRoot = fs3.realpathSync(path3.resolve(runs, "../.."));
   const tmp = `${p}.tmp`;
   fs3.writeFileSync(tmp, `${JSON.stringify(state, null, 2)}
 `);
@@ -965,9 +969,23 @@ function allRuns(root, broken = []) {
   }
   return found;
 }
-function stoppedAdjustRuns(root) {
+function isForeignRun(root, state) {
+  if (typeof state.worktreeRoot !== "string")
+    return false;
+  const same = (a, b) => {
+    const [x, y] = [a, b].map((p) => fs3.statSync(p, { bigint: true }));
+    return x.dev === y.dev && x.ino === y.ino;
+  };
+  const runsOf = (dir) => path3.join(dir, ".codiel", "runs");
+  try {
+    return !same(state.worktreeRoot, root) && same(runsOf(state.worktreeRoot), runsOf(root));
+  } catch {
+    return false;
+  }
+}
+function stoppedAdjustRuns(root, hereOnly = false) {
   const broken = [];
-  const runs = allRuns(root, broken).flatMap((r) => !r.legacy && r.state.status === "stopped" && r.state.adjustBaseHead ? [{ runId: r.state.runId }] : []);
+  const runs = allRuns(root, broken).flatMap((r) => !r.legacy && r.state.status === "stopped" && r.state.adjustBaseHead && !(hereOnly && isForeignRun(root, r.state)) ? [{ runId: r.state.runId }] : []);
   return [...runs, ...broken.map((runId) => ({ runId }))];
 }
 var STOPPED_ADJUST_GUIDE = "自分で codiel-state reopen を呼ばずに、人へ伝えてください。解除するには、人がその run の intent のパスで /codiel:run を実行して再開し(戻り先は人が決める)、adjust-end で adjust を終えます。adjust の途中で stop すると、また同じ拒否に戻ります。その run を再開せずに捨てるときは、codiel-state reopen --slug <slug> --to <adjust 以外のフェーズ> の後に stop で止めます(adjustBaseHead が消える)。止めた adjust の run が2つ以上あるときは、1つずつこのどちらかで片付けます。state.json を読めない run も、止めた adjust の run かを確かめられないので数えます。その run の state を人が直すか、run のディレクトリを人が片付けるまで拒みます";
