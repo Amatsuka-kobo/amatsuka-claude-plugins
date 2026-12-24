@@ -61,7 +61,7 @@
     },
     "plugins/jevriel": {
       "name": "jevriel-scripts",
-      "version": "0.3.3-dev",
+      "version": "0.3.4-dev",
       "dependencies": {
         "@modelcontextprotocol/sdk": "^1.32.3",
         "@typesafe-ai/sdk": "0.6.0",

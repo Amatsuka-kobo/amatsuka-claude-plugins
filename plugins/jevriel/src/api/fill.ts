@@ -2,7 +2,7 @@ import type { Questions, SystemOneResult } from "@typesafe-ai/sdk"
 import type { ApiStepValue } from "../evidence.js"
 import { bodyAllowance } from "../jev/budget.js"
 import type { JevCall, JevRequest, QuestionSpec } from "../jev/client.js"
-import type { ApiRequest, ApiResponse } from "./http.js"
+import { type ApiRequest, type ApiResponse, isSensitiveHeader } from "./http.js"
 import type { RecentResponse, RequestSource } from "./loop.js"
 import type {
   LoadedSpec,
@@ -159,6 +159,27 @@ function authForms(value: string, basic: boolean): string[] {
     // クエリで送った値は、URL の中でエンコードされた形になる
     new URLSearchParams([["", form]]).toString().slice(1)
   ])
+}
+
+// headers 引数で渡された認証の値が応答に返るときの形を並べる
+function headerAuthForms(name: string, value: string): string[] {
+  if (name.toLowerCase() === "cookie")
+    return [
+      value,
+      ...value.split(";").flatMap((part) => {
+        const pair = part.trim()
+        return [pair, pair.slice(pair.indexOf("=") + 1)]
+      })
+    ].flatMap((form) => authForms(form, false))
+  const basic = /^basic\s+(.+)$/i.exec(value)?.[1]
+  return [
+    ...authForms(value, false),
+    // Bearer・Basic 以外の方式名(Token など)も外す
+    ...authForms(value.replace(/^\S+\s+/, ""), false),
+    ...(basic === undefined
+      ? []
+      : authForms(Buffer.from(basic, "base64").toString("utf8"), true))
+  ]
 }
 
 // 短い認証の値は無関係な値にも部分一致しやすいので、
@@ -732,6 +753,17 @@ export function specSource(args: {
     ...Object.keys(args.spec.schemes),
     ...args.operations.flatMap((op) => op.security?.flat() ?? [])
   ])
+  const authHeaderNames = new Set(
+    Object.values(args.spec.schemes).flatMap((scheme) =>
+      scheme.type === "apiKey" && scheme.in === "header"
+        ? [scheme.paramName.toLowerCase()]
+        : []
+    )
+  )
+  const credentialHeaders = Object.entries(args.headers).filter(
+    ([name]) =>
+      isSensitiveHeader(name) || authHeaderNames.has(name.toLowerCase())
+  )
   return {
     stateKey: "operations",
     list: Object.fromEntries(
@@ -777,14 +809,23 @@ export function specSource(args: {
           Object.entries(ctx.inputs).filter(([key]) => !authKeys.has(key))
         ),
         ctx.recent,
-        Object.entries(ctx.inputs).flatMap(([key, value]) => {
-          if (!authKeys.has(key)) return []
-          const scheme = Object.hasOwn(schemes, key) ? schemes[key] : undefined
-          return authForms(
-            value,
-            scheme?.type === "http" && scheme.scheme === "basic"
-          )
-        })
+        [
+          ...Object.entries(ctx.inputs).flatMap(([key, value]) => {
+            if (!authKeys.has(key)) return []
+            const scheme = Object.hasOwn(schemes, key)
+              ? schemes[key]
+              : undefined
+            return authForms(
+              value,
+              scheme?.type === "http" && scheme.scheme === "basic"
+            )
+          }),
+          ...credentialHeaders.flatMap(([name, value]) => {
+            const resolved = resolvePlaceholders(value, ctx)
+            // 解決できない部分があっても、直接書かれた残りの値は照らし合わせる
+            return headerAuthForms(name, resolved.ok ? resolved.value : value)
+          })
+        ]
       )
       if (!targets.ok)
         return {
