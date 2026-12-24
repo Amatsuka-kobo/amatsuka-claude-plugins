@@ -18,7 +18,7 @@ AGENTS.md の「AIハーネスを作成・編集するとき」に合わせ、�
 
 ## 分岐の一覧
 
-「効く範囲」は、その分岐が判定する条件である。「run」は active か awaiting_human の run が cwd・`cd`・`-C` の先にあること、「workflow」は親の run が workflow フェーズにあることを指す。
+「効く範囲」は、その分岐が判定する条件である。「run」は active か awaiting_human の run が cwd・`cd`・`-C` の先にあること(`.codiel/runs` をリンクで共有した別の作業ツリーの run は除く。#824)、「workflow」は親の run が workflow フェーズにあることを指す。
 
 | # | 行 | 判定 | 止めるもの | 効く範囲 | 守るもの | 止めないときの代償 | 区分 | 方針 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -31,7 +31,7 @@ AGENTS.md の「AIハーネスを作成・編集するとき」に合わせ、�
 | 7 | 2471 | deny | フェーズに合わない `gh pr create`。pr フェーズで test-loop の合格の後だけ通し、adjust の間は通さない(`lib.ts` の `ghPostPhaseProblem`)。`gh issue create` はフェーズで拒まない | run | test-loop を経ない PR | 外部に公開され、通知が飛ぶ | 安全 | 残す。別名の `gh pr new` が workflow の外で #7 と #13〜#19 を、`gh issue new` が本文の検査(#14〜#19)を抜ける穴を塞ぐ(#594)。別名は `ghInvocationsOf` で `create` に読み替える。`postCommandDirs` の `GH_STATE_COMMANDS` との比較に当てるのは PR だけである |
 | 8 | 2551 | deny | フェーズに合わない push。pr・fix-loop・triage・finalize で test-loop の合格の後だけ通す(`lib.ts` の `pushPhaseProblem`) | run(workflow を除く) | test-loop を経た成果物 | テストを経ないコードがリモートと PR に出る | 安全 | 残す。読み方の F1 を絞る |
 | 9 | 2488 | deny | adjust の間の push | run | adjust-end の検査 | 検査の前のコミットが PR に出る | 安全 | 残す |
-| 10 | 2569 | deny | adjust の途中で止めた run があるときの push と PR の作成 | `.codiel/runs` があるプロジェクト | 同上 | 同上 | 安全 | 残す |
+| 10 | 2569 | deny | adjust の途中で止めた run があるときの push と PR の作成 | 止めた run の作業ツリー(別の作業ツリーの run は除く。#824) | 同上 | 同上 | 安全 | 残す |
 | 11 | 2536 | deny | test-loop の合格の前のサブの push | workflow | サブの test-loop | テストを経ないコードがサブの PR に出る | 安全 | 残す |
 | 12 | 2479 | deny | `gh api`・`curl`・hub による PR の作成 | run | codiel のラベルとフェーズの検査 | ラベルの無い PR を codiel が追えない | 手順へ回す | 残す |
 | 13 | 2560 | deny | `--label codiel` の無い `gh pr create` | run | 同上 | 同上 | 手順へ回す | 残す |

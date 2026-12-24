@@ -410,7 +410,9 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
     "attempts": 0 } } },
   "testCode": { "units": {} },
   "testLoop": { "units": {} },
-  "pr": { "url": null }
+  "pr": { "url": null },
+  // run を進めている作業ツリーの実体パス。hooks が、別の作業ツリーの run を除くのに使う(§18)
+  "worktreeRoot": "<絶対パス>"
 }
 ```
 
@@ -836,7 +838,7 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
 - `syncing-intents`(領域を外したとき): `resume` の後に `domains` から外れた領域の失敗の記録を消しても、手元の記録にはまだ `写し先` の行が付いていないので、後の run が写し直せる。
 - `syncing-intents`(`steps/intent-sync/report.md`): 領域ごとの行を1回の追記で書き、`取り込み:` を末尾に置くのは、途中で止まったときに `取り込み:` の有無だけで全行が揃っているかを判定できるようにするためである。
 - `reviewing-diffs`(application 観点の「スキーマとデータ」。1.2 までは data 観点): 不可逆な操作は、観点ファイルが、design.md に根拠と既存データの移行・切り戻しの手順があるかを確かめる。
-- `orchestrating-runs`(active な run の数): 同時に active にできる run を1つに限るのは、hooks の `findActiveRun` が active な run は1つだけという前提で動くためである。
+- `orchestrating-runs`(active な run の数): 同時に active にできる run を1つに限るのは、hooks の `findActiveRun` が、1つの作業ツリーで active な run は1つだけという前提で動くためである。`.codiel/runs` をリンクで共有する作業ツリーの run も数える。
 - `orchestrating-runs`(`skip-phase`): `codiel-state` の `SKIPPABLE` は `discuss`・`design`・`test-spec`・`test-code`・`fix-loop` の5フェーズだけを持ち、`discuss` と `design` の `skip-phase` は `state.scale` が `light` のときだけ成功する。
 - `orchestrating-runs`(`stop` の後片付けの順): `waits` が空になってから worktree を削除するのは、委譲が止まる前に、書き込み中の worktree を消さないためである。
 - `orchestrating-runs`(待ちの消し忘れ): 待ちの記録が残っている間は `stop-guard` が停止を止めないので、消し忘れた待ちがあると、未完了のままの停止を検出できなくなる。
@@ -1336,7 +1338,7 @@ GitHub リポジトリを持たないプロジェクトで何も残らない。�
 - adjust の間、run の `status` は `awaiting_human` で、run 全体の項目 `adjust`(`from`・`fromRunStatus`・`fromPhaseStatus`・`startHead`・`startTree`・`at`)で見分ける。
 - 入るのは、triage の後(state の `adjustEnabled` が false の run を除く。§3)と、どのフェーズの途中でもユーザーの発言で割り込んだときである。割り込みの合図はスキルの文面で見分け、hook は足していない。
 - 終えるとき、AI が変えたものから戻り先を提案し、人が決める。`continue` は、割り込みなら割り込む前の status に戻り、triage の後の adjust なら finalize へ進む。`continue` の条件は、`startHead..HEAD` で変わったファイルが run の intent 文書だけで、作業ツリーが `startTree` から変わっていないことである。作業ツリーの比較では、intent 文書・codiel の置き場・`docs/chat/` の会話記録を数えない(#755)。
-- adjust の間は、`gh issue create` を許し、`git push` と PR の作成を拒む。adjust の途中で止めた run(`adjustBaseHead` を持つ stopped の run)があるときも、その run を再開して `adjust-end` を通すまで、宛先を問わずプロジェクト全体の push と PR の作成を拒み、別の slug の run の `init` と `reopen` も失敗させる(#438)。宛先を読んで照らす方式は、シェルの書き方で迂回できたため使わない。止めた adjust の run 自身の `reopen` は解除の手段なので通す。捨てるときは `reopen --to <adjust 以外>` の後に `stop` で止め、`adjustBaseHead` を消す。副作用として、止めた run を脇に置いたまま無関係な push をすることはできない。state.json を読めない run(直下の state.json を持つもの)も、止めた adjust の run かを確かめられないので同じに数える(#440)。
+- adjust の間は、`gh issue create` を許し、`git push` と PR の作成を拒む。adjust の途中で止めた run(`adjustBaseHead` を持つ stopped の run)があるときも、その run を再開して `adjust-end` を通すまで、宛先を問わず、その run の作業ツリーの push と PR の作成を拒み(#824)、別の slug の run の `init` と `reopen` も失敗させる(#438)。宛先を読んで照らす方式は、シェルの書き方で迂回できたため使わない。止めた adjust の run 自身の `reopen` は解除の手段なので通す。捨てるときは `reopen --to <adjust 以外>` の後に `stop` で止め、`adjustBaseHead` を消す。副作用として、止めた run を脇に置いたまま、同じ作業ツリーで無関係な push をすることはできない。state.json を読めない run(直下の state.json を持つもの)も、止めた adjust の run かを確かめられないので同じに数える(#440)。
 - adjust の間に使える `codiel-state` のコマンドは、`get`・`subs`・`sub-reset`・`sub-drop`・`sub-update`・`stop`・`adjust-end` などに限る。
 
 ### レビューの刷新
@@ -1522,6 +1524,20 @@ PermissionRequest の hook(`allow-run-write`)を足し、run の記録への Wri
 - PreToolUse の `updatedInput` で書き込み先を実体のパスに変える案。確認は消えるが、エージェントが指定したパスと書いたパスが食い違う。
 - 契約の `<報告>` を実体のパスにする案。作業ディレクトリの外への書き込みとして、同じく確認が出る。
 - `additionalDirectories` への登録を案内する案。確認は消えるが、利用者がプロジェクトごとに設定することになる。
+
+### 別の作業ツリーの run を hook の対象から外した(#824)
+
+`.codiel/runs` をリンクで共有すると、hook は別の作業ツリーの run を見つけ、run と無関係な worktree の push とセッションの終了を止めていた。`state.json` に、どの作業ツリーの run かの記録が無かったためである。
+
+`codiel-state` は、親の run の `init`・`start-phase`・`adjust-start`・`reopen`・`claim` で、作業ツリーの実体パスを `worktreeRoot` に記録する。`claim` は記録を移すだけのコマンドで、別の worktree で再開したときに、run のブランチへ切り替えた後で呼ぶ。切り替えに失敗したときに、制限だけが移るのを防ぐ。`resume` は切り替えの前にも使うので、記録を変えない。adjust の間の再開は state を書く操作を含まず、ほかのコマンドでは制限が移らないためである。
+
+hook が run を除くのは、`worktreeRoot` が今の作業ツリーと違い、両方の `.codiel/runs` の実体が同じときだけである。`worktreeRoot` が無いか、その場所が消えたか、別の記録を持つときは、run の保護が外れないように今までどおり制限を当てる。`.codiel` 全体をリンクにしたときも同じである。`config.json` が同じファイルになり、単位の worktree の実体パスからは、どちらの作業ツリーかを見分けられない。adjust の途中で止めた run による拒否にも、同じ判定を使う。
+
+次の案は採らなかった。
+
+- 今のブランチが run のブランチかで見分ける案。run のブランチを作る前・intent-only の run・detached HEAD で、run 自身の保護まで外れる。
+- state を書くたびに `worktreeRoot` を記録する案。別の作業ツリーから `wait-clear` と `stop` で run を片付けただけで、adjust のコミットを持つ作業ツリーの制限が外れ、無関係な方に移る。
+- `.codiel/runs` がリンクかで見分ける案。run を進めている作業ツリー自身が、リンクで共有していることがある。
 
 ### 既知の限界
 

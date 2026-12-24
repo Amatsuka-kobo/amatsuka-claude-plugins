@@ -906,6 +906,10 @@ function writeState(p, state) {
 `);
   fs3.renameSync(tmp, p);
 }
+function ownRun(root, st) {
+  if (st.mode !== "sub")
+    st.worktreeRoot = fs3.realpathSync(root);
+}
 function runDir(root, slug) {
   return path3.join(root, ".codiel", "runs", slug);
 }
@@ -965,16 +969,31 @@ function allRuns(root, broken = []) {
   }
   return found;
 }
-function stoppedAdjustRuns(root) {
+var isUnfinished = (st) => st.status === "active" || st.status === "awaiting_human";
+function isForeignRun(root, state) {
+  if (typeof state.worktreeRoot !== "string")
+    return false;
+  const same = (a, b) => {
+    const [x, y] = [a, b].map((p) => fs3.statSync(p, { bigint: true }));
+    return x.dev === y.dev && x.ino === y.ino;
+  };
+  const runsOf = (dir) => path3.join(dir, ".codiel", "runs");
+  try {
+    return !same(path3.join(state.worktreeRoot, ".codiel"), path3.join(root, ".codiel")) && same(runsOf(state.worktreeRoot), runsOf(root));
+  } catch {
+    return false;
+  }
+}
+function stoppedAdjustRuns(root, hereOnly = false) {
   const broken = [];
-  const runs = allRuns(root, broken).flatMap((r) => !r.legacy && r.state.status === "stopped" && r.state.adjustBaseHead ? [{ runId: r.state.runId }] : []);
+  const runs = allRuns(root, broken).flatMap((r) => !r.legacy && r.state.status === "stopped" && r.state.adjustBaseHead && !(hereOnly && isForeignRun(root, r.state)) ? [{ runId: r.state.runId }] : []);
   return [...runs, ...broken.map((runId) => ({ runId }))];
 }
 var STOPPED_ADJUST_GUIDE = "自分で codiel-state reopen を呼ばずに、人へ伝えてください。解除するには、人がその run の intent のパスで /codiel:run を実行して再開し(戻り先は人が決める)、adjust-end で adjust を終えます。adjust の途中で stop すると、また同じ拒否に戻ります。その run を再開せずに捨てるときは、codiel-state reopen --slug <slug> --to <adjust 以外のフェーズ> の後に stop で止めます(adjustBaseHead が消える)。止めた adjust の run が2つ以上あるときは、1つずつこのどちらかで片付けます。state.json を読めない run も、止めた adjust の run かを確かめられないので数えます。その run の state を人が直すか、run のディレクトリを人が片付けるまで拒みます";
 function stoppedAdjustProblem(root, slug, verb) {
   const stopped = stoppedAdjustRuns(root).filter((r) => r.runId !== slug);
   if (stopped.length > 0)
-    fail(`adjust の途中で止めた run があります: ${stopped.map((r) => r.runId).join(", ")}。この run があるうちは push と PR の作成が止まるので、この run を${verb}できません。${STOPPED_ADJUST_GUIDE}`);
+    fail(`adjust の途中で止めた run があります: ${stopped.map((r) => r.runId).join(", ")}。この run があるうちは、その作業ツリーの push と PR の作成が止まるので、この run を${verb}できません。${STOPPED_ADJUST_GUIDE}`);
 }
 function legacyMessage(slug, st) {
   return `codiel: .codiel/runs/${slug} は 1.2 以前の codiel で始めた run(status: ${st.status})であり、1.3 では続けられない。` + `1.2 のうちに終えるか、\`codiel-state stop --slug ${slug} --reason migrate\` で止めてから、intent のファイル名と frontmatter の run を新しい slug に付け直して \`/codiel:run\` で始める。`;
@@ -1636,6 +1655,7 @@ var ADJUST_ALLOWED = new Set([
   "stop",
   "adjust-end",
   "wait-clear",
+  "claim",
   "set-integration",
   "clear-test-edit"
 ]);
@@ -1878,6 +1898,7 @@ function main(argv, root = process.cwd()) {
       state.domainMode = domainMode;
     state.adjustEnabled = ["1", "true", "on"].includes(process.env.AMATSUKA_CODIEL_ENABLE_ADJUST_PHASE?.trim().toLowerCase() ?? "");
     const p = runStatePath(root, slug);
+    ownRun(root, state);
     writeState(p, state);
     return ok({ statePath: p, state });
   }
@@ -2246,6 +2267,7 @@ function main(argv, root = process.cwd()) {
       ignorePaths: beforeIntent ? [st.intent] : [],
       adjustStartHead: baseHead
     });
+    ownRun(root, st);
     if (target === "adjust") {
       beginAdjust(root, st, baseHead);
       if (fromOutcome)
@@ -2294,6 +2316,7 @@ function main(argv, root = process.cwd()) {
     if (waits.length > 0)
       fail(`待ちが残っています: ${waits.map((w) => w.id).join(", ")}。完了を待つか、委譲を止めて待ちを片付けてから呼んでください`);
     beginAdjust(root, st);
+    ownRun(root, st);
     writeState(latest.statePath, st);
     return ok({ statePath: latest.statePath, state: st });
   }
@@ -2440,6 +2463,7 @@ function main(argv, root = process.cwd()) {
     st.phases[phase].status = "in_progress";
     st.phase = phase;
     delete st.testEdit;
+    ownRun(root, st);
     writeState(latest.statePath, st);
     return ok({ statePath: latest.statePath, state: st });
   }
@@ -2558,6 +2582,14 @@ function main(argv, root = process.cwd()) {
     for (const ph of Object.values(latest.state.phases))
       if (ph.status === "awaiting_human")
         ph.status = "in_progress";
+    writeState(latest.statePath, latest.state);
+    return ok({ statePath: latest.statePath, state: latest.state });
+  }
+  if (cmd === "claim") {
+    const latest = load();
+    if (!isUnfinished(latest.state))
+      fail(`進行中の run ではありません(${latest.state.status})。止まった run は codiel-state reopen で再開してください`);
+    ownRun(root, latest.state);
     writeState(latest.statePath, latest.state);
     return ok({ statePath: latest.statePath, state: latest.state });
   }

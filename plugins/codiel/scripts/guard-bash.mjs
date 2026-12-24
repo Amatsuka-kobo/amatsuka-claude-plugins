@@ -335,13 +335,28 @@ function allRuns(root, broken = []) {
   }
   return found;
 }
+var isUnfinished = (st) => st.status === "active" || st.status === "awaiting_human";
+function isForeignRun(root, state) {
+  if (typeof state.worktreeRoot !== "string")
+    return false;
+  const same = (a, b) => {
+    const [x, y] = [a, b].map((p) => fs2.statSync(p, { bigint: true }));
+    return x.dev === y.dev && x.ino === y.ino;
+  };
+  const runsOf = (dir) => path2.join(dir, ".codiel", "runs");
+  try {
+    return !same(path2.join(state.worktreeRoot, ".codiel"), path2.join(root, ".codiel")) && same(runsOf(state.worktreeRoot), runsOf(root));
+  } catch {
+    return false;
+  }
+}
 function findActiveRun(root) {
   let best = null;
   for (const r of allRuns(root)) {
     const st = r.state;
     if (r.legacy)
       continue;
-    if (st.status !== "active" && st.status !== "awaiting_human")
+    if (!isUnfinished(st) || isForeignRun(root, st))
       continue;
     if (!best || st.updatedAt > best.state.updatedAt)
       best = {
@@ -352,9 +367,9 @@ function findActiveRun(root) {
   }
   return best;
 }
-function stoppedAdjustRuns(root) {
+function stoppedAdjustRuns(root, hereOnly = false) {
   const broken = [];
-  const runs = allRuns(root, broken).flatMap((r) => !r.legacy && r.state.status === "stopped" && r.state.adjustBaseHead ? [{ runId: r.state.runId }] : []);
+  const runs = allRuns(root, broken).flatMap((r) => !r.legacy && r.state.status === "stopped" && r.state.adjustBaseHead && !(hereOnly && isForeignRun(root, r.state)) ? [{ runId: r.state.runId }] : []);
   return [...runs, ...broken.map((runId) => ({ runId }))];
 }
 var STOPPED_ADJUST_GUIDE = "自分で codiel-state reopen を呼ばずに、人へ伝えてください。解除するには、人がその run の intent のパスで /codiel:run を実行して再開し(戻り先は人が決める)、adjust-end で adjust を終えます。adjust の途中で stop すると、また同じ拒否に戻ります。その run を再開せずに捨てるときは、codiel-state reopen --slug <slug> --to <adjust 以外のフェーズ> の後に stop で止めます(adjustBaseHead が消える)。止めた adjust の run が2つ以上あるときは、1つずつこのどちらかで片付けます。state.json を読めない run も、止めた adjust の run かを確かめられないので数えます。その run の state を人が直すか、run のディレクトリを人が片付けるまで拒みます";
@@ -384,6 +399,7 @@ var ADJUST_ALLOWED = new Set([
   "stop",
   "adjust-end",
   "wait-clear",
+  "claim",
   "set-integration",
   "clear-test-edit"
 ]);
@@ -2036,7 +2052,7 @@ try {
       emit("deny", "run 中の PR には `--label codiel` を付けてください");
   }
   if (pushLike || extra.pr || createsPr) {
-    const stopped = roots.flatMap((r) => stoppedAdjustRuns(r));
+    const stopped = roots.flatMap((r) => stoppedAdjustRuns(r, true));
     if (stopped.length > 0)
       emit("deny", `adjust の途中で止めた run(${stopped.map((r) => r.runId).join(", ")})があるので、push と PR の作成は拒みます。${STOPPED_ADJUST_GUIDE}`);
   }
