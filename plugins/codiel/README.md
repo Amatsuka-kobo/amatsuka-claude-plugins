@@ -243,7 +243,7 @@ triage の後の adjust は既定で無効で、run はそのまま finalize へ
 発言で割り込んだときと、PR 待ちの run を再開したときは、値に関係なく adjust に入ります。triage まで済んだ run を `stop` して再開し、戻り先に adjust を選んだときも同じです。
 
 - 修正は `codiel(adjust): <要約> (<slug>)` でコミットします。adjust の間は、`git push` と PR の作成を hook が拒みます。PR の作成を拒むのは GitHub だけです。
-- adjust の途中で `stop` した run があるうちは、hook がプロジェクト全体の push と PR の作成を拒み、別の run も始められません。adjust で入れたコミットを、`adjust-end` の検査の前に出させないためです。AI はこの拒否を受けると、自分で再開せずに人へ伝えます。
+- adjust の途中で `stop` した run があるうちは、hook がその run の作業ツリーからの push と PR の作成を、ブランチを問わず拒みます。別の run も始められません。adjust で入れたコミットを、`adjust-end` の検査の前に出させないためです。AI はこの拒否を受けると、自分で再開せずに人へ伝えます。
   - 解除するには、その run の intent のパスで `/codiel:run` を実行して再開し(戻り先は人が決めます)、`adjust-end` で adjust を終えます。adjust の途中でもう一度 `stop` すると、同じ拒否に戻ります。
   - 再開せずに捨てるときは、`codiel-state reopen --slug <slug> --to <adjust 以外のフェーズ>` の後に `stop` で止めます。adjust で入れたコミットの印(`adjustBaseHead`)が消えます。
   - 進行中の run が別にあると再開できないので、先にその run を止めます。止めた adjust の run が2つ以上あるときは、1つずつ上のどちらかで片付けます。
@@ -491,6 +491,7 @@ PR・Issue・コメントの投稿を検査するのは、`gh` と GitHub の AP
   - 1 つのコマンドに本文付きの投稿が複数あるとき、一部の本文にマーカーが無いこと。マーカーはコマンド全体で探します。
   - スクリプトのファイルの中の push と PR の作成(`python3 deploy.py`・`./push.sh`)
   - コマンド名を変数で渡した起動(`$G push`)
+  - run と無関係な worktree から、run のブランチを名指しした push(`git push origin codiel/<slug>`)、`GIT_DIR` か `--git-dir` で run の作業ツリーを指した push、run の作業ツリーのファイルを絶対パスで指した編集
   - 操作の語や書き込み先の前にプロセス置換を書いた形(`git 2> >(tee log) push`・`cp <(cat in) .codiel/config.json`)。`git` では、フェーズの条件が当たりません。
   - 引用符が閉じていないなど、字句解析できない行で、`2>&1` や `>|` の後ろに書いた引数
   - 引用符で囲んだ `<` か `>` だけの引数(`rm -r '<' .codiel/runs`)。リダイレクトと読むので、次の語を見落とします。
@@ -501,6 +502,12 @@ PR・Issue・コメントの投稿を検査するのは、`gh` と GitHub の AP
   - PR のマージ(`gh pr merge`・`pulls/<番号>/merge`・GraphQL の `mergePullRequest`)。マージが運ぶのは既にリモートにある PR のコミットだけで、手元の未検査のコミットを運ばないためです。サブ PR を親ブランチへ入れる手順もこれに当たります。
   - Bash による `.codiel/config.json` の書き換えのうち、symlink を通したパスと、`truncate`・`perl -i`・`python3 -c` など、拒否の対象に挙げたコマンド以外による書き込み
 - guard-write は、プロジェクトとリポジトリの外(一時ディレクトリやプラグインのデータ置き場)への Edit・Write を判定せずに通します。run の間も、バックグラウンドで動く他のプラグイン(会話の記録など)が外の一時ファイルを書けるようにするためです。外のパスが symlink を通してプロジェクトの中を指すとき(symlink の後ろの `..` を含む)と、指す先がまだ無い symlink のときは、中への書き込みとして判定します。
+- `.codiel/runs` をシンボリックリンクにして複数の worktree で共有しても、hook の制限が当たるのは、run を進めている作業ツリーだけです(1.5.4 から)。run と無関係な worktree では、push・PR の作成・セッションの終了・`.codiel/config.json` の編集を止めません。`state.json` の直接の編集は、どの worktree からも拒みます。
+  - 別の worktree で run を再開すると、`codiel-state` がフェーズの開始か引き継ぎ(`claim`)のときに記録を書き換え、制限がその worktree に移ります。`/codiel:run` で再開すると、run のブランチに切り替えた後に引き継ぎます。run のブランチを元の worktree が使っている間は切り替えられないので、元の worktree で再開してください。
+  - 1.5.3 までに記録した run と、作業ツリーが消えた run は、どの作業ツリーの run かを確かめられないので、共有するすべての worktree に制限が当たります。1.5.3 までの進行中の run は、再開するか次のフェーズを始めると絞られます。
+  - `.codiel` のディレクトリ全体をリンクにしたときも、共有するすべての worktree に制限が当たります。共有するときは、`.codiel/runs` だけをリンクにしてください。
+  - `.codiel` の無い worktree を run の作業ツリーの下(`.claude/worktrees/` など)に作ると、上の階層の `.codiel` を見つけるので、run と無関係でも制限が当たります。`.codiel/config.json` をコミットしておくと避けられます。
+  - 同時に進められる run は、共有するすべての worktree を合わせて1つです。
 - run の記録(`.codiel/runs/<slug>/`)への Edit・Write には、Claude Code の許可の確認を出しません。run が active か awaiting_human の間、allow-run-write が自動で許可します。`.codiel/runs` を別の作業ツリーへのシンボリックリンクにしていても、報告を書くたびに確認が出ることはありません。リンク先は `.codiel/runs` という名前の場所に限ります。`state.json` とサブの `archive/*.json`、記録の外へ出るリンクを通した書き込み、plan モード、Bash での書き込みは対象外です。確認なしで書かせたくないときは、`permissions.deny` に `Edit(.codiel/runs/**)` を書くと、そちらが優先されます。ただし、run は報告を書けなくなります。`permissions.ask` の規則と、ほかのプラグインの hook が求めた確認は、自動で許可されます。
 - 書き込む内容の秘密情報は検査しません。秘密情報の混入は、review の security 観点が差分の文脈から所見にします。
 - force push と main・master への push は、迷う書き方も止めます。heredoc でシェルへ渡す本文の push を拾うため、引用符の中や引数の中でも読みます。次のようなコマンドも拒まれます。

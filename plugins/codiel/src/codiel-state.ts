@@ -97,6 +97,9 @@ export interface RunState {
   createdAt: string
   updatedAt: string
   baseBranch?: string
+  // run を進めている作業ツリー(`.codiel` を持つディレクトリ)の実体パス。ownRun が書く。
+  // 1.5.3 までに始めて再開していない state と、サブの state は持たない
+  worktreeRoot?: string
   // ドメインマップの使い方(設計書 2026-09-15 §5.1)。"mapped" は dev-plan をドメインごとに分け、
   // 担当に担当範囲を渡す。"unscoped" はドメインマップを使わないことを run 開始時に明示選択した状態。
   // init で --domain-mode を省くとキーを持たない。
@@ -492,6 +495,13 @@ export function writeState(p: string, state: RunState): void {
   fs.renameSync(tmp, p)
 }
 
+// run を進める作業ツリーを root にする(#824)。run を始める・進める・引き継ぐコマンドだけが呼ぶ。
+// wait-clear と stop は、別の作業ツリーから run を片付けるときにも使うので呼ばない。
+// resume は、再開の手順で run のブランチへ切り替える前にも使うので呼ばない
+function ownRun(root: string, st: RunState): void {
+  if (st.mode !== "sub") st.worktreeRoot = fs.realpathSync(root)
+}
+
 function runDir(root: string, slug: string): string {
   return path.join(root, ".codiel", "runs", slug)
 }
@@ -565,7 +575,36 @@ function allRuns(root: string, broken: string[] = []): LoadedRun[] {
   return found
 }
 
-// hooks が使う active run の検索。1.2 以前の置き場の run は、run が無いときと同じにする(1.3 設計書 2.2)。
+const isUnfinished = (st: RunState): boolean =>
+  st.status === "active" || st.status === "awaiting_human"
+
+// `.codiel/runs` をリンクで共有した、別の作業ツリーの run か(#824)。
+// 記録された作業ツリーが今もあり、同じ記録を持つと確かめられたときだけ true を返す。
+// 確かめられないとき(記録が無い・作業ツリーが消えたか移動した)は、制限が外れないよう false にする。
+// `.codiel` 全体をリンクで共有するときも false にする。config.json が同じファイルになり、
+// 単位の worktree の実体パスから、どちらの作業ツリーかを見分けられないためである
+function isForeignRun(root: string, state: RunState): boolean {
+  if (typeof state.worktreeRoot !== "string") return false
+  // パスの文字列では比べない。大文字と小文字を区別しないファイルシステムで、自分の run を別物と見誤るため
+  const same = (a: string, b: string): boolean => {
+    const [x, y] = [a, b].map((p) => fs.statSync(p, { bigint: true }))
+    return x.dev === y.dev && x.ino === y.ino
+  }
+  const runsOf = (dir: string): string => path.join(dir, ".codiel", "runs")
+  try {
+    return (
+      !same(
+        path.join(state.worktreeRoot, ".codiel"),
+        path.join(root, ".codiel")
+      ) && same(runsOf(state.worktreeRoot), runsOf(root))
+    )
+  } catch {
+    return false
+  }
+}
+
+// hooks が使う active run の検索。別の作業ツリーの run と、1.2 以前の置き場の run
+// (1.3 設計書 2.2)は、run が無いときと同じにする。
 // `get --active` より狭く、active と awaiting_human だけを返す。
 // awaiting_outcome は outcome の自動同期のために `get --active` にだけ含める。
 export function findActiveRun(root: string): ActiveRun | null {
@@ -573,7 +612,7 @@ export function findActiveRun(root: string): ActiveRun | null {
   for (const r of allRuns(root)) {
     const st = r.state
     if (r.legacy) continue
-    if (st.status !== "active" && st.status !== "awaiting_human") continue
+    if (!isUnfinished(st) || isForeignRun(root, st)) continue
     if (!best || st.updatedAt > best.state.updatedAt)
       best = {
         dir: path.dirname(r.statePath),
@@ -585,13 +624,20 @@ export function findActiveRun(root: string): ActiveRun | null {
 }
 
 // adjust の途中で止めた run(stopped で adjustBaseHead を持つもの)すべて。この run があるうちは、
-// adjust で入れたコミットを adjust-end の検査の前に出させないため、hook がプロジェクト全体の
+// adjust で入れたコミットを adjust-end の検査の前に出させないため、hook が、その run の作業ツリーの
 // push と PR の作成を拒み、init と別の slug の reopen も失敗する(#438)
 // state を読めない run は、止めた adjust の run かを確かめられないので、安全側に倒して数える(#440)
-export function stoppedAdjustRuns(root: string): { runId: string }[] {
+// hook は hereOnly を渡し、別の作業ツリーの run を除く。init と reopen は、リンクで共有する run をすべて数える
+export function stoppedAdjustRuns(
+  root: string,
+  hereOnly = false
+): { runId: string }[] {
   const broken: string[] = []
   const runs = allRuns(root, broken).flatMap((r) =>
-    !r.legacy && r.state.status === "stopped" && r.state.adjustBaseHead
+    !r.legacy &&
+    r.state.status === "stopped" &&
+    r.state.adjustBaseHead &&
+    !(hereOnly && isForeignRun(root, r.state))
       ? [{ runId: r.state.runId }]
       : []
   )
@@ -603,7 +649,7 @@ export const STOPPED_ADJUST_GUIDE =
   "自分で codiel-state reopen を呼ばずに、人へ伝えてください。解除するには、人がその run の intent のパスで /codiel:run を実行して再開し(戻り先は人が決める)、adjust-end で adjust を終えます。adjust の途中で stop すると、また同じ拒否に戻ります。その run を再開せずに捨てるときは、codiel-state reopen --slug <slug> --to <adjust 以外のフェーズ> の後に stop で止めます(adjustBaseHead が消える)。止めた adjust の run が2つ以上あるときは、1つずつこのどちらかで片付けます。state.json を読めない run も、止めた adjust の run かを確かめられないので数えます。その run の state を人が直すか、run のディレクトリを人が片付けるまで拒みます"
 
 // adjust の途中で止めた別の slug の run があれば失敗させる。その run があるうちは hook が
-// プロジェクト全体の push と PR の作成を拒むので、別の run を始めると、その run は PR を出せず、
+// その作業ツリーの push と PR の作成を拒むので、別の run を始めると、その run は PR を出せず、
 // 止めた run も別の run が進行中のため reopen できなくなる(#438)
 function stoppedAdjustProblem(
   root: string,
@@ -613,7 +659,7 @@ function stoppedAdjustProblem(
   const stopped = stoppedAdjustRuns(root).filter((r) => r.runId !== slug)
   if (stopped.length > 0)
     fail(
-      `adjust の途中で止めた run があります: ${stopped.map((r) => r.runId).join(", ")}。この run があるうちは push と PR の作成が止まるので、この run を${verb}できません。${STOPPED_ADJUST_GUIDE}`
+      `adjust の途中で止めた run があります: ${stopped.map((r) => r.runId).join(", ")}。この run があるうちは、その作業ツリーの push と PR の作成が止まるので、この run を${verb}できません。${STOPPED_ADJUST_GUIDE}`
     )
 }
 
@@ -1621,6 +1667,7 @@ const ADJUST_ALLOWED = new Set([
   "stop",
   "adjust-end",
   "wait-clear",
+  "claim",
   "set-integration",
   // clear-test-edit は、テストの保護を外したまま残さないための解除で、wait-clear と同じく状態を問わず通す
   "clear-test-edit"
@@ -1993,6 +2040,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
         ""
     )
     const p = runStatePath(root, slug)
+    ownRun(root, state)
     writeState(p, state)
     return ok({ statePath: p, state })
   }
@@ -2507,6 +2555,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       ignorePaths: beforeIntent ? [st.intent] : [],
       adjustStartHead: baseHead
     })
+    ownRun(root, st)
     if (target === "adjust") {
       // 止めて再開するだけで、adjust で入れたコミットが continue の検査を経ずに finalize で push されないよう、
       // 止める前の起点を引き継ぐ。PR 待ちから戻すときは、今の HEAD が起点になる
@@ -2561,6 +2610,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
         `待ちが残っています: ${waits.map((w) => w.id).join(", ")}。完了を待つか、委譲を止めて待ちを片付けてから呼んでください`
       )
     beginAdjust(root, st)
+    ownRun(root, st)
     writeState(latest.statePath, st)
     return ok({ statePath: latest.statePath, state: st })
   }
@@ -2759,6 +2809,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     st.phase = phase
     // 前のフェーズで消し忘れた保護の解除を持ち越さない
     delete st.testEdit
+    ownRun(root, st)
     writeState(latest.statePath, st)
     return ok({ statePath: latest.statePath, state: st })
   }
@@ -2912,6 +2963,19 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     latest.state.status = "active"
     for (const ph of Object.values(latest.state.phases))
       if (ph.status === "awaiting_human") ph.status = "in_progress"
+    writeState(latest.statePath, latest.state)
+    return ok({ statePath: latest.statePath, state: latest.state })
+  }
+
+  // 進行中の run を、呼んだ作業ツリーで引き継ぐ。別の worktree で再開すると、
+  // 次の start-phase まで hook の制限が当たらないので、run のブランチへ切り替えた後に呼ぶ(#824)
+  if (cmd === "claim") {
+    const latest = load()
+    if (!isUnfinished(latest.state))
+      fail(
+        `進行中の run ではありません(${latest.state.status})。止まった run は codiel-state reopen で再開してください`
+      )
+    ownRun(root, latest.state)
     writeState(latest.statePath, latest.state)
     return ok({ statePath: latest.statePath, state: latest.state })
   }

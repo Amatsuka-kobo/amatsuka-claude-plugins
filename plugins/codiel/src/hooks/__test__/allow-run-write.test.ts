@@ -11,6 +11,7 @@ import {
   setupRun,
   statePathFor
 } from "./helpers/guard-write-fixtures.js"
+import { cli } from "./helpers/run-setup.js"
 
 const HOOK = fileURLToPath(new URL("../allow-run-write.ts", import.meta.url))
 const REPORT = `.codiel/runs/${SLUG}/subs/a/reports/fix-report-1.md`
@@ -58,6 +59,8 @@ function linkedRun(): string {
     path.join(root, ".codiel/runs"),
     "dir"
   )
+  // 記録を共有する別の作業ツリーの run には許可を出さないので、root で引き継ぐ(#824)
+  cli(root, ["claim", "--slug", SLUG])
   return root
 }
 

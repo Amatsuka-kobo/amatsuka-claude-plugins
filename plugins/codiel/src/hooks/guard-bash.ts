@@ -2567,10 +2567,11 @@ try {
   }
   // adjust の途中で止めた run が1つでもあれば、再開して adjust-end を通すまで、宛先を問わず push と PR の作成を拒む。
   // 宛先を読んで照らす方式は、cd・pushd・env・GIT_DIR などシェルの書き方で迂回できるため使わない。
+  // 別の作業ツリーの run は数えない。記録をリンクで共有しただけの worktree を止めないため(#824)
   // 解除は人がその run を再開して adjust-end で adjust を終えるか、adjust 以外へ戻して止める
   // gh api・curl などによる書き込みも、cd と -C で指したプロジェクトの run も同じに拒む
   if (pushLike || extra.pr || createsPr) {
-    const stopped = roots.flatMap((r) => stoppedAdjustRuns(r))
+    const stopped = roots.flatMap((r) => stoppedAdjustRuns(r, true))
     if (stopped.length > 0)
       emit(
         "deny",

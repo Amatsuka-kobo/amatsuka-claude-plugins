@@ -348,13 +348,28 @@ function allRuns(root, broken = []) {
   }
   return found;
 }
+var isUnfinished = (st) => st.status === "active" || st.status === "awaiting_human";
+function isForeignRun(root, state) {
+  if (typeof state.worktreeRoot !== "string")
+    return false;
+  const same = (a, b) => {
+    const [x, y] = [a, b].map((p) => fs2.statSync(p, { bigint: true }));
+    return x.dev === y.dev && x.ino === y.ino;
+  };
+  const runsOf = (dir) => path2.join(dir, ".codiel", "runs");
+  try {
+    return !same(path2.join(state.worktreeRoot, ".codiel"), path2.join(root, ".codiel")) && same(runsOf(state.worktreeRoot), runsOf(root));
+  } catch {
+    return false;
+  }
+}
 function findActiveRun(root) {
   let best = null;
   for (const r of allRuns(root)) {
     const st = r.state;
     if (r.legacy)
       continue;
-    if (st.status !== "active" && st.status !== "awaiting_human")
+    if (!isUnfinished(st) || isForeignRun(root, st))
       continue;
     if (!best || st.updatedAt > best.state.updatedAt)
       best = {
@@ -434,6 +449,7 @@ var ADJUST_ALLOWED = new Set([
   "stop",
   "adjust-end",
   "wait-clear",
+  "claim",
   "set-integration",
   "clear-test-edit"
 ]);
