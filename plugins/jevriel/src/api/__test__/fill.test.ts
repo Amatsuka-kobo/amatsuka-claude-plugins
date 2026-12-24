@@ -1340,8 +1340,6 @@ describe("specSource", () => {
         {
           ...context,
           inputs,
-          steps:
-            body === undefined ? {} : { login: recent("login", body).response },
           recent: body === undefined ? [] : [recent("login", body)]
         },
         jev
@@ -1574,14 +1572,14 @@ describe("specSource", () => {
       ["Cookie", "session=DUMMY-SESSION", "DUMMY-SESSION"],
       ["Cookie", "a=1; session=DUMMY=SESSION; b=2", "DUMMY=SESSION"],
       ["Cookie", "a=1; b=2", "2"],
-      [
-        "Cookie",
-        "session=DUMMY-SESSION; csrf={{steps.login.body.none}}",
-        "DUMMY-SESSION"
-      ],
+      ["Cookie", 'session="DUMMY-SESSION"', "DUMMY-SESSION"],
+      ["Cookie", "sid=s%3ADUMMY%2FSESSION", "s:DUMMY/SESSION"],
+      ["Cookie", "sid=DUMMY%SESSION", "DUMMY%SESSION"],
+      ["Set-Cookie", "session=DUMMY-SESSION; Path=/", "DUMMY-SESSION"],
+      ["Authorization", " Bearer DUMMY-TOKEN\n", "DUMMY-TOKEN"],
+      ["Api-Key", "DUMMY-TOKEN", "DUMMY-TOKEN"],
       ["X-Auth-Token", "DUMMY-TOKEN", "DUMMY-TOKEN"],
-      ["X-Custom", "DUMMY-CUSTOM", "DUMMY-CUSTOM"],
-      ["Authorization", "Bearer {{steps.login.body.value}}", "DUMMY-TOKEN"]
+      ["X-Custom", "DUMMY-CUSTOM", "DUMMY-CUSTOM"]
     ])("never fills from a response that contains the credential of %s: %s", async (name, header, value) => {
       for (const [op, note] of [
         [queryOp, "q"],
@@ -1602,7 +1600,9 @@ describe("specSource", () => {
       ["Accept", "application/json", "application/json"],
       ["Authorization", "Bearer 1234567", "x1234567"],
       ["Cookie", "session=1234567", "x1234567"],
-      ["Cookie", "session=", "42"]
+      ["Cookie", "session=", "42"],
+      ["Set-Cookie", "session=DUMMY-SESSION; Path=/", "Path=/"],
+      ["X-Password", "blue 42", "42"]
     ])("still fills from an unrelated value with %s: %s", async (name, header, value) => {
       const { result } = await build(queryOp, {}, { value }, { [name]: header })
       expect(result).toMatchObject({
@@ -1610,6 +1610,20 @@ describe("specSource", () => {
         request: {
           url: `https://api.example.test/api/items?q=${encodeURIComponent(value)}`
         }
+      })
+    })
+
+    it("compares the value after inputs placeholders are resolved", async () => {
+      const { result } = await build(
+        pathOp("userId"),
+        { oauth: "DUMMY-TOKEN" },
+        { value: "DUMMY-TOKEN" },
+        { Authorization: "Bearer {{inputs.oauth}}" }
+      )
+      expect(result).toEqual({
+        ok: false,
+        stuck: "missing_input",
+        note: "userId"
       })
     })
 

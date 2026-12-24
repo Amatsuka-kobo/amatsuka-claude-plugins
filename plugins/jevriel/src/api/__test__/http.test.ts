@@ -36,6 +36,13 @@ describe("redact", () => {
         "X-Access-Token": "token",
         "X-Client-Secret": "secret",
         "X-User-Password": "password",
+        "Api-Key": "key",
+        "X-Auth-Key": "key",
+        "X-Session-Id": "session",
+        "Ocp-Apim-Subscription-Key": "key",
+        "WWW-Authenticate": "Bearer",
+        "Access-Control-Allow-Credentials": "true",
+        "X-Author": "alice",
         Accept: "application/json"
       })
     ).toEqual({
@@ -47,6 +54,13 @@ describe("redact", () => {
       "X-Access-Token": "[redacted]",
       "X-Client-Secret": "[redacted]",
       "X-User-Password": "[redacted]",
+      "Api-Key": "[redacted]",
+      "X-Auth-Key": "[redacted]",
+      "X-Session-Id": "[redacted]",
+      "Ocp-Apim-Subscription-Key": "[redacted]",
+      "WWW-Authenticate": "Bearer",
+      "Access-Control-Allow-Credentials": "true",
+      "X-Author": "alice",
       Accept: "application/json"
     })
   })

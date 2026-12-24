@@ -28905,7 +28905,7 @@ var SENSITIVE_HEADERS = new Set([
 ]);
 function isSensitiveHeader(name) {
   const normalized = name.toLowerCase();
-  return SENSITIVE_HEADERS.has(normalized) || /token|secret|password/.test(normalized);
+  return SENSITIVE_HEADERS.has(normalized) || /token|secret|password|session|authorization|(?:^|-)auth(?:-|$)|(?:api|access|subscription)-?key/.test(normalized);
 }
 function redact(headers, forceMask = new Set) {
   const forced = new Set([...forceMask].map((name) => name.toLowerCase()));
@@ -29207,21 +29207,33 @@ function authForms(value, basic) {
     new URLSearchParams([["", form]]).toString().slice(1)
   ]);
 }
-function headerAuthForms(name, value) {
-  if (name.toLowerCase() === "cookie")
+function cookieForms(part) {
+  const pair = part.trim();
+  const value = pair.slice(pair.indexOf("=") + 1).trim();
+  const unquoted = value.replace(/^"(.*)"$/, "$1");
+  let decoded = unquoted;
+  try {
+    decoded = decodeURIComponent(unquoted);
+  } catch {}
+  return [pair, value, unquoted, decoded];
+}
+function headerAuthForms(name, raw) {
+  const header = name.toLowerCase();
+  const value = raw.trim();
+  const forms = authForms(value, false);
+  if (header === "cookie" || header === "set-cookie") {
+    const parts = value.split(";", header === "cookie" ? undefined : 1);
     return [
-      value,
-      ...value.split(";").flatMap((part) => {
-        const pair = part.trim();
-        return [pair, pair.slice(pair.indexOf("=") + 1)];
-      })
-    ].flatMap((form) => authForms(form, false));
+      ...forms,
+      ...parts.flatMap(cookieForms).flatMap((form) => authForms(form, false))
+    ];
+  }
+  if (header === "authorization" || header === "proxy-authorization")
+    forms.push(...authForms(value.replace(/^\S+\s+/, ""), false));
   const basic = /^basic\s+(.+)$/i.exec(value)?.[1];
-  return [
-    ...authForms(value, false),
-    ...authForms(value.replace(/^\S+\s+/, ""), false),
-    ...basic === undefined ? [] : authForms(Buffer.from(basic, "base64").toString("utf8"), true)
-  ];
+  if (basic !== undefined)
+    forms.push(...authForms(Buffer.from(basic, "base64").toString("utf8"), true));
+  return forms;
 }
 function containsAuthValue(value, authValues) {
   const text = String(value);
@@ -29620,7 +29632,7 @@ function specSource(args) {
         }),
         ...credentialHeaders.flatMap(([name, value]) => {
           const resolved = resolvePlaceholders(value, ctx);
-          return headerAuthForms(name, resolved.ok ? resolved.value : value);
+          return resolved.ok ? headerAuthForms(name, resolved.value) : [];
         })
       ]);
       if (!targets.ok)

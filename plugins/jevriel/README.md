@@ -106,11 +106,14 @@ sudo npx playwright install-deps chromium
 
 `headers` 引数で渡した認証の値も、同じ条件で候補から除きます。認証の値とみなすのは、次のヘッダーの値です。
 
-- `Authorization`・`Proxy-Authorization`・`Cookie`・`Set-Cookie`・`X-API-Key`
-- 名前に `token`・`secret`・`password` を含むヘッダー
+- `Authorization`・`Proxy-Authorization`・`Cookie`・`Set-Cookie`
+- 名前に `token`・`secret`・`password`・`session`・`api-key`・`access-key`・`subscription-key` を含むヘッダー
+- `X-Auth-Key` のように、ハイフンで区切った語に `auth` があるヘッダー
 - `securitySchemes` の apiKey が `header` として宣言しているヘッダー
 
-`Cookie` では個々の値も除きます。`page=1` のような短い値があると、応答の `1` も候補から外れます。値に `{{inputs.*}}` や `{{steps.*}}` を書いたときは、置き換えた後の値で比べます。
+`Authorization` では、`Token` のような `Bearer`・`Basic` 以外の方式名を外した値も除きます。`Digest` のように方式名の後ろが複数の項目に分かれるときは、個々の項目の値までは除きません。
+
+`Cookie` では個々の値も除きます。`page=1` のような短い値があると、応答の `1` も候補から外れます。値に `{{inputs.*}}` を書いたときは、置き換えた後の値で比べます。
 
 ログインの応答で新しく発行されたトークンのように、認証用の `inputs` にも上のヘッダーにも無い値は除きません。また、達成の判定のために、応答の本文は認証の値を含んだまま Jev へ送られます。
 

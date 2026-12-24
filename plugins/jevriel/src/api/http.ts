@@ -25,7 +25,11 @@ export function isSensitiveHeader(name: string): boolean {
   const normalized = name.toLowerCase()
   return (
     SENSITIVE_HEADERS.has(normalized) ||
-    /token|secret|password/.test(normalized)
+    // WWW-Authenticate と Access-Control-Allow-Credentials は秘密を含まず、
+    // 応答の確認に使うので当てない
+    /token|secret|password|session|authorization|(?:^|-)auth(?:-|$)|(?:api|access|subscription)-?key/.test(
+      normalized
+    )
   )
 }
 

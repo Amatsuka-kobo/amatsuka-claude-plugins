@@ -161,25 +161,43 @@ function authForms(value: string, basic: boolean): string[] {
   ])
 }
 
+// Cookie の値は、サーバーが引用符を外すかデコードして返すことがある
+function cookieForms(part: string): string[] {
+  const pair = part.trim()
+  const value = pair.slice(pair.indexOf("=") + 1).trim()
+  const unquoted = value.replace(/^"(.*)"$/, "$1")
+  let decoded = unquoted
+  try {
+    decoded = decodeURIComponent(unquoted)
+  } catch {
+    // 不正な % を含む値は、書かれたままの形だけを照らし合わせる
+  }
+  return [pair, value, unquoted, decoded]
+}
+
 // headers 引数で渡された認証の値が応答に返るときの形を並べる
-function headerAuthForms(name: string, value: string): string[] {
-  if (name.toLowerCase() === "cookie")
+function headerAuthForms(name: string, raw: string): string[] {
+  const header = name.toLowerCase()
+  // 前後の空白と改行は送信時に落ちる
+  const value = raw.trim()
+  const forms = authForms(value, false)
+  if (header === "cookie" || header === "set-cookie") {
+    // Set-Cookie の2つ目以降は Path などの属性
+    const parts = value.split(";", header === "cookie" ? undefined : 1)
     return [
-      value,
-      ...value.split(";").flatMap((part) => {
-        const pair = part.trim()
-        return [pair, pair.slice(pair.indexOf("=") + 1)]
-      })
-    ].flatMap((form) => authForms(form, false))
+      ...forms,
+      ...parts.flatMap(cookieForms).flatMap((form) => authForms(form, false))
+    ]
+  }
+  // Bearer・Basic 以外の方式名(Token など)も外す
+  if (header === "authorization" || header === "proxy-authorization")
+    forms.push(...authForms(value.replace(/^\S+\s+/, ""), false))
   const basic = /^basic\s+(.+)$/i.exec(value)?.[1]
-  return [
-    ...authForms(value, false),
-    // Bearer・Basic 以外の方式名(Token など)も外す
-    ...authForms(value.replace(/^\S+\s+/, ""), false),
-    ...(basic === undefined
-      ? []
-      : authForms(Buffer.from(basic, "base64").toString("utf8"), true))
-  ]
+  if (basic !== undefined)
+    forms.push(
+      ...authForms(Buffer.from(basic, "base64").toString("utf8"), true)
+    )
+  return forms
 }
 
 // 短い認証の値は無関係な値にも部分一致しやすいので、
@@ -822,8 +840,8 @@ export function specSource(args: {
           }),
           ...credentialHeaders.flatMap(([name, value]) => {
             const resolved = resolvePlaceholders(value, ctx)
-            // 解決できない部分があっても、直接書かれた残りの値は照らし合わせる
-            return headerAuthForms(name, resolved.ok ? resolved.value : value)
+            // 解決できないヘッダーがあると送信しないので、照らし合わせも要らない
+            return resolved.ok ? headerAuthForms(name, resolved.value) : []
           })
         ]
       )
