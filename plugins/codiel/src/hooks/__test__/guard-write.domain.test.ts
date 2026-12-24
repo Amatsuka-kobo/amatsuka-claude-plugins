@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test"
-import fs from "node:fs"
 import path from "node:path"
 import {
   advanceToImplement,
@@ -26,15 +25,9 @@ test("1.4 までの domain を持つ state でも、ドメインの範囲の外�
     expect(hook(root, "Write", path.join(root, f)), f).toBe(null)
 })
 
-test("ドメインマップに無い domain 名でも、外を指す ARCHITECTURE.md でも、書き込みを止めない", () => {
+test("ドメインマップに無い domain 名でも、書き込みを止めない", () => {
   const root = setupRun()
   advanceToImplement(root)
-  const outside = fs.mkdtempSync(path.join(root, "..", "gw-arch-"))
-  fs.writeFileSync(path.join(outside, "ARCHITECTURE.md"), "# x\n")
-  fs.symlinkSync(
-    path.join(outside, "ARCHITECTURE.md"),
-    path.join(root, "ARCHITECTURE.md")
-  )
   patchState(root, (s) => {
     s.domain = "存在しない"
   })

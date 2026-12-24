@@ -102,14 +102,14 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
    | 5 | `unreadable` が `domains_missing` | 「旧ブロックの案内」を行う。当たらなければ、`/codiel:init` でマップを作れることを伝える。続けて「ドメインごとの担当範囲を持たせずに実行してよいか」を確認し、許可されたら恒久ファイルを作らず state にだけ記録して `unscoped` で開始・続行する。不許可なら、新規 run は作らず、既存 run は `stop` せず状態を保って終了する |
    | 6 | `unreadable` が `invalid_shape`・`read_error` | 読めない理由を示し、(a) マップを修復して再実行する、(b) この run に限り `unscoped` へ切り替える、をユーザーに選ばせる。(a) は「マップの直し方」に従う |
 
-   旧ブロックの案内は、旧ブロック(`metatron:domains` のコードブロック)があるときに行う。旧ブロックを探す文書は、`metatron.config.json` があれば、そのフォルダにある `document` の値の文書(値が無ければ `ARCHITECTURE.md`)、無ければリポジトリのルートの `ARCHITECTURE.md` である。マップの置き場が `.codiel/config.json` の `domains` に変わったことを伝え、ブロックの中身を値にした `domains` のJSONを示して、「マップの直し方」を案内する。
+   旧ブロックの案内は、旧ブロック(`metatron:domains` のコードブロック)があるときに行う。旧ブロックは、今のディレクトリから git のルートまで上へ探して最初に見つかる `metatron.config.json` と同じフォルダの `ARCHITECTURE.md` にある。`metatron.config.json` が無ければ、git のルートの `ARCHITECTURE.md` を見る。マップの置き場が `.codiel/config.json` の `domains` に変わったことを伝え、ブロックの中身を値にした `domains` のJSONを示して、「マップの直し方」を案内する。
 
    マップの直し方は、`status` が `active` か `awaiting_human` の run の有無で分ける。
 
    - 無いときは、`/codiel:init` で書けることを伝える。
    - あるときは、`config.json` に書く内容を示し、ユーザーが自分で書いて `/codiel:run` を実行するよう伝える。旧ブロックが無ければ、今あるディレクトリから作った案を示す。run の間は、AIによる `config.json` への書き込みをhookが止める。
-   - 書いた `config.json` は、run が終わるまで誰もコミットしない。途中でコミットすると、後のフェーズの `start-phase` が連続性の検査で失敗する。run が終わった後にユーザーがコミットするよう、案内と結果レポートに書く。
-   - `state.adjust` がある run では、行2と行5で止めずに adjust を続け、`adjust-end` の後に案内する。adjust の間に `config.json` が変わると、`adjust-end --to continue` が失敗する。
+   - 書いた `config.json` は、run が終わるまでコミットせずに残す。途中でコミットすると、後のフェーズの `start-phase` が連続性の検査で失敗する。例外として、フェーズを戻す `adjust-end --to <フェーズ>` と `reopen` の前には、退避せずにコミットする。run が終わった後に、ユーザーがベースブランチでコミットするか、run ブランチでコミットして push するよう、案内と結果レポートに書く。
+   - `state.adjust` がある run では、行2・行5・行6で止めずに adjust を続け、`adjust-end` の後に案内する。adjust の間に `config.json` が変わると、`adjust-end --to continue` が失敗する。
 
 7. 手順1の `warnings` や手順2の `configWarnings` が空でなければ、全文をユーザーに示してから進む(警告だけでは止めない)。
 8. `codiel-run codiel-state.mjs get --active` の出力のうち、`legacyRuns`(古い置き場 `.codiel/runs/<slug>/try-<n>/` の run)を確かめる。

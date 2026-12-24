@@ -129,7 +129,7 @@ bash <plugin-root>/scripts/install-harness.sh
 
 1. 次の順で、最初に当たったものから案を作る。
    - `domains` の形が誤っている: 今の値の意図を保って形を直した案
-   - 旧ブロック(`metatron:domains` のコードブロック)がある: ブロックの中身をそのまま写した案。ブロックは消さない。探す文書は、`metatron.config.json` があれば、そのフォルダにある `document` の値の文書(値が無ければ `ARCHITECTURE.md`)、無ければルートの `ARCHITECTURE.md` である
+   - 旧ブロック(`metatron:domains` のコードブロック)がある: ブロックの中身をそのまま写した案。ブロックは消さない。旧ブロックは、今のディレクトリから git のルートまで上へ探して最初に見つかる `metatron.config.json` と同じフォルダの `ARCHITECTURE.md` にある。`metatron.config.json` が無ければ、git のルートの `ARCHITECTURE.md` を見る
    - コードがまだ無い: 案を作らずに (c) を終える
    - それ以外: 担当を分けたい単位(層や機能)ごとに、今あるディレクトリをまとめた案。分ける単位が無ければ `{ "generic": ["**"] }` とする
 2. 案の差分を示し、承認を得て書く。`domains` のほかのキーは変えない。断られたら書かずに終える。
@@ -179,7 +179,7 @@ bash <plugin-root>/scripts/install-harness.sh
 - 連携するサービスの設定(書いた値、断られて書かなかったこと、直さずに残した不正な値)
 - ドメインマップの結果(書いた値、断られたか、コードが無くて書かなかったこと、直さずに残した誤った値)
 - `ARCHITECTURE.md` に残る `metatron:domains` のブロックは、Codiel が読まないので消してよいこと(マップを写したときだけ)
-- run が active・awaiting_human のため残した `raguel` キーと、書かなかったサービスの設定・ドメインマップ。ドメインマップは、書く JSON と、run の間も利用者が自分で書けることを添える
+- run が active・awaiting_human のため残した `raguel` キーと、書かなかったサービスの設定・ドメインマップ。ドメインマップは、書く JSON と、run の間も利用者が自分で書けること、書いた変更は run が終わるまでコミットせずに残すこと、adjust の間は `adjust-end` の後に書くことを添える
 - 承認されず残した `CLAUDE.md` の旧セクションと `.claude/rules/codiel.md`(残っていても run を始められる旨)
 - `codiel`・`story`・`subtask` ラベルの結果(未作成や失敗エラーと、作成する時点)
 - 変更ファイル(run 外のファイル)をコミットしたか利用者に任せたか

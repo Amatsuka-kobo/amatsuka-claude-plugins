@@ -323,9 +323,9 @@ repoRoot からの相対パスで書きます。値は、空でない文字列�
 run が active・awaiting_human の間は、hook が `.codiel/config.json` への書き込みを拒みます。
 run の途中で書き換えると、テストの保護が外れます。進行中の作業の単位が使う値とも食い違います。
 `testsDir` と `runsDir` を書き換えるのは、run を止めるか終えてからにしてください。
-`/codiel:run` がドメインマップを書くよう案内したときは、run の途中でも、利用者が `domains` だけを書いて構いません。コミットは run が終わってから行ってください。
 値を書き換えると `.gitignore` の E2E の行が合わなくなり、`/codiel:run` が止まります。そのときは
 `/codiel:init` をやり直すと新しい行が足されます。古い行は残るので、消すかどうかは利用者が決めてください。
+`/codiel:run` か `/codiel:init` がドメインマップを書くよう案内したときは、run の途中でも、利用者が `domains` だけを書いて構いません。書いた変更は、run が終わるまでコミットせずに残してください。
 
 E2E のテストは実行のたびに、仕様のディレクトリの `reports/` へ `results.json` と、成功なら `summary.md`、
 失敗なら `failure.md` を置きます(frontend は各ケースの最後の画面の画像も残します)。途中でパスした実行と、
@@ -393,10 +393,10 @@ Workflow の中のエージェントは、利用者と対話できません。�
 `/codiel:init` をやり直すと、足りない行が足されます。
 `/codiel:init` の成果物は run の外のファイルなので、コミットは利用者が行ってください。
 
-1.5.5 から、ドメインマップの置き場が `ARCHITECTURE.md`(`metatron.config.json` の `document` で選んだときは `CLAUDE.md` か `AGENTS.md`)の `metatron:domains` のブロックから、`.codiel/config.json` の `domains` に変わりました。
+1.5.5 から、ドメインマップの置き場が `ARCHITECTURE.md` の `metatron:domains` のブロックから、`.codiel/config.json` の `domains` に変わりました。
 
 - 更新したら `/codiel:init` を実行してください。ブロックが残っていれば、その中身を案として示し、承認を得て書きます。使われなくなったブロックは消して構いません。実行せずに `/codiel:run` を始めると、移し方を案内したうえで、担当範囲を分けずに進めるかを聞きます。
-- 進行中の run は、終えてから更新してください。更新した後に再開したときは、`config.json` に書く内容を示すので、自分で書き、コミットせずに再開してください。コミットは run が終わってから行います。途中でコミットすると、後のフェーズを始められないことがあります。
+- 進行中の run は、終えてから更新してください。更新した後に再開したときは、`config.json` に書く内容を示すので、自分で書き、コミットせずに再開してください。コミットは run が終わってから、ベースブランチで行うか、run ブランチで行って push します。途中でコミットすると、後のフェーズを始められないことがあります。前のフェーズへ戻すときだけは、戻す前にコミットしてください。
 - `metatron.config.json` は読みません。サブフォルダに置いていたプロジェクトでは、`CLAUDE.md`・`README.md`・`ARCHITECTURE.md` を git のルートから読みます。
 
 1.5.1 から、`/codiel:init` は `CLAUDE.md` に `## Codiel` を書きません。run に必要な規則は、run が読むスキルにあります。以前のバージョンが書いた `## Codiel` は残っていても run を始められます。`/codiel:init` をやり直すと、`.claude/rules/codiel.md` と合わせて消すかを聞きます。

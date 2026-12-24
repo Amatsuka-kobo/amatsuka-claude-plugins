@@ -951,7 +951,7 @@ dev-plan のドメインも同じ考え方である。hooks はエージェン�
 ARCHITECTURE は `/codiel:init` の対象ではない。ドメインマップは `/codiel:init` が案を作り、承認を得て
 `.codiel/config.json` に書く(§18)。
 GOTCHAS は `/codiel:init` の対象ではない。codiel は台帳を作らない。
-`/codiel:run` は資産配置を行わず、C + D が揃っていることを初期化済みと判定する。`/codiel:init` は、これに加えて B(以前のバージョンが書いた CLAUDE.md のセクションと `.claude/rules/codiel.md` が無いこと)を見る。C は `.codiel/config.json` が JSON のオブジェクトとして読めること。`/codiel:init` の C は、これに加えて旧設定が無いことを見る(§18)。D は `.codiel/runs` / `.codiel/reports` の 2 ディレクトリが存在し、`codiel-state gitignore` の `missing` が空であること。D は `/codiel:run` と `/codiel:init` で同じ条件にする。テストの仕様の置き場と run の文書の置き場(`testsDir`・`runsDir`)は、キーが無くても既定値(`docs/codiel/tests`・`docs/codiel/runs`)で動くため、C の判定には含めない。連携するサービス(`ticket`・`vcs`)も、キーが無ければ自動判定で動くため、`/codiel:run` は見ない。`/codiel:init` だけが、キーが無ければサービスを聞く。ドメインマップ(`domains`)も `/codiel:init` だけが無ければ案を作り、`/codiel:run` は C + D と別に §0 の表で判定する。いずれかが揃っていないときは未初期化として、欠けた項目を名指しして `/codiel:init` を案内して終了する。
+`/codiel:run` は資産配置を行わず、C + D が揃っていることを初期化済みと判定する。`/codiel:init` は、これに加えて B(以前のバージョンが書いた CLAUDE.md のセクションと `.claude/rules/codiel.md` が無いこと)を見る。C は `.codiel/config.json` が JSON のオブジェクトとして読めること。`/codiel:init` の C は、これに加えて旧設定が無いことを見る(§18)。D は `.codiel/runs` / `.codiel/reports` の 2 ディレクトリが存在し、`codiel-state gitignore` の `missing` が空であること。D は `/codiel:run` と `/codiel:init` で同じ条件にする。テストの仕様の置き場と run の文書の置き場(`testsDir`・`runsDir`)は、キーが無くても既定値(`docs/codiel/tests`・`docs/codiel/runs`)で動くため、C の判定には含めない。連携するサービス(`ticket`・`vcs`)も、キーが無ければ自動判定で動くため、`/codiel:run` は見ない。`/codiel:init` だけが、キーが無ければサービスを聞く。いずれかが揃っていないときは未初期化として、欠けた項目を名指しして `/codiel:init` を案内して終了する。ドメインマップ(`domains`)は C・D に含めない。無ければ `/codiel:init` が案を作り、`/codiel:run` は §0 の表で進め方を決める。
 
 本節が記す ARCHITECTURE の節構成と GOTCHAS のエントリ書式は執筆当時の設計であり、
 ARCHITECTURE の構成は codiel では定めず、GOTCHAS は廃止した。
