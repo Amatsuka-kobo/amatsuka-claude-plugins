@@ -70,5 +70,25 @@
   {
     "query": "モノレポの `packages/mobile/` で Claude Code を起動しています。このパッケージだけの ARCHITECTURE をここに初めて作りたいので、解析してたたき台を出してください。",
     "should_trigger": true
+  },
+  {
+    "query": "公開リポジトリなので ARCHITECTURE.md は増やしたくありません。今の CLAUDE.md には作業の進め方しか書いていないので、コードを解析して、システム概要・ディレクトリ構成・禁止事項のセクションを CLAUDE.md に初めて加えてください。",
+    "should_trigger": true
+  },
+  {
+    "query": "Our AGENTS.md only has contribution rules. Analyze the repo and add the technical background it is missing for the first time: tech stack, directory layout, testing policy. Walk me through each section before you write it.",
+    "should_trigger": true
+  },
+  {
+    "query": "ARCHITECTURE.md says we use Vitest, but we switched to bun test in October. Check the rest of the document against the code too and update whatever is stale.",
+    "should_trigger": false
+  },
+  {
+    "query": "CLAUDE.md の末尾に「マイグレーションは手で編集しない」を 1 行足しておいてください。",
+    "should_trigger": false
+  },
+  {
+    "query": "Please write a CONTRIBUTING.md for this repo: how to set up the dev environment, branch naming, and how to open a pull request.",
+    "should_trigger": false
   }
 ]

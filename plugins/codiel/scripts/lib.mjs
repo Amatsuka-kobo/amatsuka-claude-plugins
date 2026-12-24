@@ -37,6 +37,31 @@ function realOrAncestor(p) {
     }
   }
 }
+function hasDanglingLink(abs) {
+  let cur = abs;
+  for (;; ) {
+    try {
+      if (!fs.lstatSync(cur).isSymbolicLink())
+        return false;
+      try {
+        fs.realpathSync(cur);
+        return false;
+      } catch {
+        return true;
+      }
+    } catch {
+      const parent = path.dirname(cur);
+      if (parent === cur)
+        return false;
+      cur = parent;
+    }
+  }
+}
+var STATE_JSON_PATH_RE = /[/\\]\.codiel[/\\]runs[/\\].+[/\\](state\.json|archive[/\\][^/\\]+\.json)$/iu;
+function isUnder(p, dir) {
+  const rel = path.relative(dir, p);
+  return rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+}
 function subForPath(state, mainRoot, abs) {
   if (state.mode !== "workflow")
     return null;
@@ -68,8 +93,9 @@ function pushPhaseProblem(state) {
 }
 function resolvePhysicalPath(base, p) {
   const joined = path.isAbsolute(p) ? p : `${base}${path.sep}${p}`;
-  let cur = path.parse(path.resolve(base)).root;
-  for (const seg of joined.split(/[/\\]+/)) {
+  const { root } = path.parse(joined);
+  let cur = path.resolve(base, root);
+  for (const seg of joined.slice(root.length).split(/[/\\]+/)) {
     if (seg === "" || seg === ".")
       continue;
     const next = seg === ".." ? path.dirname(cur) : path.join(cur, seg);
@@ -84,6 +110,11 @@ function resolvePhysicalPath(base, p) {
 var DOC_CONFIG_FILENAME = "metatron.config.json";
 var DOC_CONFIG_SUPPORTED_VERSION = 1;
 var ARCHITECTURE_PATH = "ARCHITECTURE.md";
+var DOCUMENT_NAMES = [
+  ARCHITECTURE_PATH,
+  "CLAUDE.md",
+  "AGENTS.md"
+];
 var LEGACY_ARCHITECTURE_PATH = "docs/ARCHITECTURE.md";
 function isPlainObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -331,7 +362,10 @@ function renamedFolders(docRoot, raw) {
     const absolute = resolveConfiguredPath(docRoot, item, "", []);
     if (absolute === null)
       continue;
-    if (path.basename(absolute) === ARCHITECTURE_PATH)
+    const name = path.basename(absolute);
+    if (name === ARCHITECTURE_PATH)
+      continue;
+    if (["claude.md", "agents.md", "claude.local.md"].includes(name.toLowerCase()))
       continue;
     if (!result.includes(absolute))
       result.push(absolute);
@@ -362,6 +396,14 @@ function fallbackDocRoot(startDir) {
   } catch {
     return startDir ?? ".";
   }
+}
+function resolveDocument(raw, warnings) {
+  if (raw === undefined)
+    return ARCHITECTURE_PATH;
+  if (typeof raw === "string" && DOCUMENT_NAMES.includes(raw))
+    return raw;
+  warnings.push(`document の値(${JSON.stringify(raw)})は ${DOCUMENT_NAMES.join("・")} のどれでもないため、${ARCHITECTURE_PATH} を使います。`);
+  return ARCHITECTURE_PATH;
 }
 function loadPathsConfig(startDir) {
   const warnings = [];
@@ -419,17 +461,22 @@ function loadPathsConfig(startDir) {
       warnings.push("injection.excludeAgentTypes が空でない文字列の配列でないため、無視します。");
     }
   }
-  return { docRoot, paths, warnings };
+  const document = resolveDocument(source?.document, warnings);
+  return { docRoot, document, paths, warnings };
 }
 function resolveDocPaths(startDir) {
-  const { docRoot, paths, warnings } = loadPathsConfig(startDir);
+  const { docRoot, document, paths, warnings } = loadPathsConfig(startDir);
+  const architecture = path.resolve(docRoot, document);
+  if (document !== ARCHITECTURE_PATH) {
+    const raw = paths?.architecture;
+    const empty = raw === undefined || raw === "" || Array.isArray(raw) && raw.length === 0;
+    if (!empty)
+      warnings.push(`document が ${document} のため、paths.architecture を無視します。`);
+    return { docRoot, architecture, warnings };
+  }
   const folders = resolveFolderArchitectures(docRoot, paths?.architecture, warnings);
   migrationWarning(docRoot, folders, warnings, renamedFolders(docRoot, paths?.architecture));
-  return {
-    docRoot,
-    architecture: path.resolve(docRoot, ARCHITECTURE_PATH),
-    warnings
-  };
+  return { docRoot, architecture, warnings };
 }
 var DOMAINS_MARKER = "metatron:domains";
 var FENCE_OPEN_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
@@ -497,14 +544,16 @@ function validateDomainsValue(value) {
   }
   return value;
 }
-var OUTSIDE_ARCHITECTURE_WARNING = "ARCHITECTURE.md の実体が、metatron.config.json のあるフォルダの外にあるか通常のファイルでないため、ドメインマップを読みませんでした。";
+function outsideWarning(architecture) {
+  return `${path.basename(architecture)} の実体が、metatron.config.json のあるフォルダの外にあるか通常のファイルでないため、ドメインマップを読みませんでした。`;
+}
 function readDomainsResult(startDir) {
   try {
     const { docRoot, architecture } = resolveDocPaths(startDir);
     if (!targetInsideDocRoot(architecture, docRoot))
       return {
         domains: null,
-        warnings: [OUTSIDE_ARCHITECTURE_WARNING],
+        warnings: [outsideWarning(architecture)],
         unreadable: "outside_root"
       };
     if (!fs.existsSync(architecture))
@@ -517,7 +566,7 @@ function readDomainsResult(startDir) {
     if (text === null)
       return {
         domains: null,
-        warnings: [OUTSIDE_ARCHITECTURE_WARNING],
+        warnings: [outsideWarning(architecture)],
         unreadable: "outside_root"
       };
     const { block, warnings } = findDomainsBlocks(text);
@@ -567,6 +616,7 @@ export {
   DOMAINS_MARKER,
   LEGACY_ARCHITECTURE_PATH,
   NOTIFY_HUMAN,
+  STATE_JSON_PATH_RE,
   emit,
   findDocRoot,
   findMainRoot,
@@ -575,6 +625,8 @@ export {
   ghPostPhaseProblem,
   gitMainToplevel,
   gitToplevel,
+  hasDanglingLink,
+  isUnder,
   pass,
   pushPhaseProblem,
   readDomains,

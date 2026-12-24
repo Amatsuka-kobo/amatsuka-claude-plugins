@@ -57,6 +57,40 @@ function realOrAncestor(p: string): string {
   }
 }
 
+// abs か、abs のまだ無い祖先のどれかが、指す先の無い symlink か
+export function hasDanglingLink(abs: string): boolean {
+  let cur = abs
+  for (;;) {
+    try {
+      if (!fs.lstatSync(cur).isSymbolicLink()) return false
+      try {
+        fs.realpathSync(cur)
+        return false
+      } catch {
+        return true
+      }
+    } catch {
+      const parent = path.dirname(cur)
+      if (parent === cur) return false
+      cur = parent
+    }
+  }
+}
+
+// codiel-state だけが書くファイル(state.json とサブの archive/*.json)のパス。
+// 大小を区別しない FS に合わせて i を、`ſ`(U+017F)を s とみなす FS に合わせて u を付ける
+export const STATE_JSON_PATH_RE =
+  /[/\\]\.codiel[/\\]runs[/\\].+[/\\](state\.json|archive[/\\][^/\\]+\.json)$/iu
+
+// p が dir そのものか、その配下か
+export function isUnder(p: string, dir: string): boolean {
+  const rel = path.relative(dir, p)
+  return (
+    rel === "" ||
+    (rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel))
+  )
+}
+
 // abs が、進みの表に記録したサブ intent の worktree の中か。中なら、そのサブを返す。
 // 見分けるのは worktree の記録との照合だけで、パスから slug を読み取らない。
 // マージ済みのサブと外したサブは対象にしない。片付けた後の同じパスを、別の単位が使いうるためである
@@ -128,8 +162,10 @@ export function pushPhaseProblem(
 // realpath を試し直して最後まで辿る。metatron の同種の関数とは独立に持つ。
 export function resolvePhysicalPath(base: string, p: string): string {
   const joined = path.isAbsolute(p) ? p : `${base}${path.sep}${p}`
-  let cur = path.parse(path.resolve(base)).root
-  for (const seg of joined.split(/[/\\]+/)) {
+  // base は絶対パスで渡す。Windows のドライブ名を区切りとして2回つながないよう、ルートを切り離してから辿る
+  const { root } = path.parse(joined)
+  let cur = path.resolve(base, root)
+  for (const seg of joined.slice(root.length).split(/[/\\]+/)) {
     if (seg === "" || seg === ".") continue
     const next = seg === ".." ? path.dirname(cur) : path.join(cur, seg)
     try {
@@ -158,15 +194,21 @@ export function resolvePhysicalPath(base: string, p: string): string {
 
 export const DOC_CONFIG_FILENAME = "metatron.config.json"
 export const DOC_CONFIG_SUPPORTED_VERSION = 1
-/** ARCHITECTURE の正本。設定によらず常に docRoot 直下のこのファイルである。 */
+/** 既定の正本と、フォルダごとの文書のファイル名。 */
 export const ARCHITECTURE_PATH = "ARCHITECTURE.md"
+/** 設定の document で選べる正本の名前。どれも docRoot 直下のファイルを指す。 */
+const DOCUMENT_NAMES: readonly string[] = [
+  ARCHITECTURE_PATH,
+  "CLAUDE.md",
+  "AGENTS.md"
+]
 /** metatron 0.6.3 までの既定の配置。paths.architecture に挙げていなければ、移動の警告を出す。 */
 export const LEGACY_ARCHITECTURE_PATH = "docs/ARCHITECTURE.md"
 
 export interface DocPaths {
   /** 契約 §3 規則 1 で解決したルート(絶対パス)。 */
   docRoot: string
-  /** ARCHITECTURE の正本(docRoot 直下の ARCHITECTURE.md)の絶対パス。 */
+  /** 正本(docRoot 直下の、設定の document が選ぶ文書)の絶対パス。 */
   architecture: string
   /**
    * 既定値へ落とした理由・設定を読めなかった理由(契約 §2・§3 規則 3)。
@@ -556,6 +598,7 @@ function sameFile(a: string, b: string): boolean {
 }
 
 // paths.architecture のうち、ファイル名が ARCHITECTURE.md でないために外した要素の絶対パス。
+// CLAUDE.md・AGENTS.md・CLAUDE.local.md は移す候補にしない。
 // 警告は resolveFolderArchitectures が積むので、ここでは積まない。metatron と同じ規則である。
 function renamedFolders(docRoot: string, raw: unknown): string[] {
   if (raw === undefined) return []
@@ -564,7 +607,12 @@ function renamedFolders(docRoot: string, raw: unknown): string[] {
   for (const item of items) {
     const absolute = resolveConfiguredPath(docRoot, item, "", [])
     if (absolute === null) continue
-    if (path.basename(absolute) === ARCHITECTURE_PATH) continue
+    const name = path.basename(absolute)
+    if (name === ARCHITECTURE_PATH) continue
+    if (
+      ["claude.md", "agents.md", "claude.local.md"].includes(name.toLowerCase())
+    )
+      continue
     if (!result.includes(absolute)) result.push(absolute)
   }
   return result
@@ -615,10 +663,21 @@ function fallbackDocRoot(startDir?: string): string {
   }
 }
 
-// 設定の読み込みと検証(トップレベルの型・未知の version・paths の型)。
+// 正本にする文書の名前。metatron の config.ts が同じ規則を独立に持つ。
+function resolveDocument(raw: unknown, warnings: string[]): string {
+  if (raw === undefined) return ARCHITECTURE_PATH
+  if (typeof raw === "string" && DOCUMENT_NAMES.includes(raw)) return raw
+  warnings.push(
+    `document の値(${JSON.stringify(raw)})は ${DOCUMENT_NAMES.join("・")} のどれでもないため、${ARCHITECTURE_PATH} を使います。`
+  )
+  return ARCHITECTURE_PATH
+}
+
+// 設定の読み込みと検証(トップレベルの型・未知の version・document・paths の型)。
 // resolveDocPaths が使う。例外を投げない。
 function loadPathsConfig(startDir?: string): {
   docRoot: string
+  document: string
   paths: Record<string, unknown> | undefined
   warnings: string[]
 } {
@@ -705,14 +764,15 @@ function loadPathsConfig(startDir?: string): {
       )
     }
   }
-  return { docRoot, paths, warnings }
+  const document = resolveDocument(source?.document, warnings)
+  return { docRoot, document, paths, warnings }
 }
 
 /**
  * 契約 §2・§3: 文書パスの解決。
  *
- * 内部で findDocRoot を呼び、`metatron.config.json` の `paths` を解釈して
- * ARCHITECTURE の絶対パスを返す。設定が無ければ既定値。
+ * 内部で findDocRoot を呼び、`metatron.config.json` の `document` と `paths` を解釈して
+ * 正本の絶対パスを返す。設定が無ければ既定値。
  * 廃止した `paths.gotchas` は未知キーと同じく無視する(契約 §2)。
  * 解決結果はキャッシュしない(契約 §3 規則 4)。
  * 例外を投げない。読めない設定・壊れた設定はすべて既定値へ落とす。
@@ -720,7 +780,21 @@ function loadPathsConfig(startDir?: string): {
  * 「設定ファイルが無い」は正常な状態なので警告にしない。
  */
 export function resolveDocPaths(startDir?: string): DocPaths {
-  const { docRoot, paths, warnings } = loadPathsConfig(startDir)
+  const { docRoot, document, paths, warnings } = loadPathsConfig(startDir)
+  const architecture = path.resolve(docRoot, document)
+  // フォルダごとの文書と移動の案内は、正本が ARCHITECTURE.md のときだけ当てる。
+  if (document !== ARCHITECTURE_PATH) {
+    const raw = paths?.architecture
+    const empty =
+      raw === undefined ||
+      raw === "" ||
+      (Array.isArray(raw) && raw.length === 0)
+    if (!empty)
+      warnings.push(
+        `document が ${document} のため、paths.architecture を無視します。`
+      )
+    return { docRoot, architecture, warnings }
+  }
   // フォルダごとの文書は codiel では使わない。警告の有無と件数を metatron と揃えるためだけに解決する。
   const folders = resolveFolderArchitectures(
     docRoot,
@@ -733,11 +807,7 @@ export function resolveDocPaths(startDir?: string): DocPaths {
     warnings,
     renamedFolders(docRoot, paths?.architecture)
   )
-  return {
-    docRoot,
-    architecture: path.resolve(docRoot, ARCHITECTURE_PATH),
-    warnings
-  }
+  return { docRoot, architecture, warnings }
 }
 
 // ---------------------------------------------------------------------------
@@ -908,8 +978,9 @@ export interface DomainsRead {
  * 例外は投げない。警告が要らない呼び出し元は `readDomains` を使う。
  */
 // 読まなかった理由を、check-intent-env の警告に届ける。
-const OUTSIDE_ARCHITECTURE_WARNING =
-  "ARCHITECTURE.md の実体が、metatron.config.json のあるフォルダの外にあるか通常のファイルでないため、ドメインマップを読みませんでした。"
+function outsideWarning(architecture: string): string {
+  return `${path.basename(architecture)} の実体が、metatron.config.json のあるフォルダの外にあるか通常のファイルでないため、ドメインマップを読みませんでした。`
+}
 
 export function readDomainsResult(startDir: string): DomainsRead {
   try {
@@ -918,7 +989,7 @@ export function readDomainsResult(startDir: string): DomainsRead {
     if (!targetInsideDocRoot(architecture, docRoot))
       return {
         domains: null,
-        warnings: [OUTSIDE_ARCHITECTURE_WARNING],
+        warnings: [outsideWarning(architecture)],
         unreadable: "outside_root"
       }
     if (!fs.existsSync(architecture))
@@ -932,7 +1003,7 @@ export function readDomainsResult(startDir: string): DomainsRead {
     if (text === null)
       return {
         domains: null,
-        warnings: [OUTSIDE_ARCHITECTURE_WARNING],
+        warnings: [outsideWarning(architecture)],
         unreadable: "outside_root"
       }
     const { block, warnings } = findDomainsBlocks(text)

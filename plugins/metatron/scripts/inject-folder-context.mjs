@@ -115,6 +115,11 @@ function outsideRootWarning(relative) {
 var CONFIG_FILENAME = "metatron.config.json";
 var SUPPORTED_VERSION = 1;
 var ARCHITECTURE_PATH = "ARCHITECTURE.md";
+var DOCUMENT_NAMES = [
+  ARCHITECTURE_PATH,
+  "CLAUDE.md",
+  "AGENTS.md"
+];
 var LEGACY_ARCHITECTURE_PATH = "docs/ARCHITECTURE.md";
 function isPlainObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -215,6 +220,17 @@ function resolveConfiguredPath(docRoot, raw, label, warnings) {
   }
   return absolute;
 }
+function isDocumentName(value) {
+  return DOCUMENT_NAMES.includes(value);
+}
+function resolveDocument(raw, warnings) {
+  if (raw === undefined)
+    return ARCHITECTURE_PATH;
+  if (isDocumentName(raw))
+    return raw;
+  warnings.push(`document の値(${JSON.stringify(raw)})は ${DOCUMENT_NAMES.join("・")} のどれでもないため、${ARCHITECTURE_PATH} を使います。`);
+  return ARCHITECTURE_PATH;
+}
 function resolveFolderArchitectures(docRoot, raw, warnings) {
   if (raw === undefined)
     return [];
@@ -245,7 +261,10 @@ function renamedFolders(docRoot, raw) {
     const absolute = resolveConfiguredPath(docRoot, item, "", []);
     if (absolute === null)
       continue;
-    if (path2.basename(absolute) === ARCHITECTURE_PATH)
+    const name = path2.basename(absolute);
+    if (name === ARCHITECTURE_PATH)
+      continue;
+    if (["claude.md", "agents.md", "claude.local.md"].includes(name.toLowerCase()))
       continue;
     if (!result.includes(absolute))
       result.push(absolute);
@@ -301,19 +320,18 @@ function resolveExcludeAgentTypes(source, warnings) {
   }
   return [...new Set(raw.map((v) => v.trim()))];
 }
-function buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes = [], renamed = []) {
-  const root = path2.resolve(docRoot, ARCHITECTURE_PATH);
-  const migrationCandidates = migrationWarning(docRoot, folders, warnings, renamed);
+function buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes = [], renamed = [], document = ARCHITECTURE_PATH) {
+  const migrationCandidates = document === ARCHITECTURE_PATH ? migrationWarning(docRoot, folders, warnings, renamed) : [];
   return {
     docRoot,
     configPath,
     configExists,
-    architecturePath: root,
-    architectureRelative: ARCHITECTURE_PATH,
+    document,
+    architecturePath: path2.resolve(docRoot, document),
+    architectureRelative: document,
     folderArchitecturePaths: folders,
     migrationCandidates,
     excludeAgentTypes,
-    protectedPaths: [root, ...folders],
     warnings
   };
 }
@@ -376,9 +394,17 @@ function loadConfigInner(startDir) {
   if (pathsRaw !== undefined && paths === undefined) {
     warnings.push("paths がオブジェクトでないため、文書パスに既定値を使用します。");
   }
-  const folders = resolveFolderArchitectures(docRoot, paths?.architecture, warnings);
+  const document = resolveDocument(source?.document, warnings);
+  let foldersRaw = paths?.architecture;
+  if (document !== ARCHITECTURE_PATH) {
+    const empty = foldersRaw === undefined || foldersRaw === "" || Array.isArray(foldersRaw) && foldersRaw.length === 0;
+    if (!empty)
+      warnings.push(`document が ${document} のため、paths.architecture を無視します。`);
+    foldersRaw = undefined;
+  }
+  const folders = resolveFolderArchitectures(docRoot, foldersRaw, warnings);
   const excludeAgentTypes = resolveExcludeAgentTypes(source, warnings);
-  return buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes, renamedFolders(docRoot, paths?.architecture));
+  return buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes, renamedFolders(docRoot, foldersRaw), document);
 }
 function loadConfig(startDir) {
   try {
@@ -430,8 +456,6 @@ var ECMASCRIPT_EXTENSIONS = new Set([
 var SKIPPED_DIRECTORIES = new Set(["node_modules", ".git"]);
 
 // src/lib/architecture.ts
-var ARCHITECTURE_TITLE = "# ARCHITECTURE";
-var RETIRED_PSEUDO_KEYS = new Set(["overview"]);
 var UNCLOSED_FENCE_WARNING = "閉じていないコードフェンスがあります。未閉フェンス以降を 1 セクションとして扱いました。";
 function splitLines(text) {
   if (text === "")
@@ -509,57 +533,31 @@ function parseArchitecture(text) {
   for (let s = 0;s < starts.length; s++) {
     const startLine = starts[s];
     const endLine = s + 1 < starts.length ? starts[s + 1] : lines.length;
-    let contentEndLine = endLine;
-    while (contentEndLine > startLine + 1 && lines[contentEndLine - 1].text.trim() === "") {
-      contentEndLine--;
-    }
     const body = joinRaw(lines, startLine + 1, endLine);
     sections.push({
       heading: headings[s],
       headingLine: lines[startLine].text,
       startLine,
-      contentEndLine,
       endLine,
       body,
       raw: lines[startLine].raw + body
     });
   }
   const preambleEnd = starts.length > 0 ? starts[0] : lines.length;
-  const warnings = [];
-  let strayLines = 0;
-  for (let i = 0;i < preambleEnd; i++) {
-    const t = lines[i].text;
-    if (t.trim() === "")
-      continue;
-    if (/^ {0,3}# /.test(t))
-      continue;
-    strayLines++;
-  }
-  if (strayLines > 0) {
-    warnings.push(`${ARCHITECTURE_TITLE} と最初の ## 見出しの間に本文が ${strayLines} 行あります。` + "冒頭の概要は `## システム概要` に移してください。");
-  }
-  const counts = new Map;
-  for (const h of headings)
-    counts.set(h, (counts.get(h) ?? 0) + 1);
-  for (const [h, n] of counts) {
-    if (n > 1) {
-      warnings.push(`## ${h} が ${n} 個あります。最初のものだけを対象にします。`);
-    }
-  }
   return {
     text,
     eol,
     preamble: joinRaw(lines, 0, preambleEnd),
     sections,
     error: scan.unclosed ? "unclosed_fence" : null,
-    warnings
+    warnings: []
   };
 }
 function parseArchitectureForRead(text) {
   const doc = parseArchitecture(text);
   if (doc.error === null)
     return doc;
-  return { ...doc, warnings: [...doc.warnings, UNCLOSED_FENCE_WARNING] };
+  return { ...doc, warnings: [UNCLOSED_FENCE_WARNING] };
 }
 function readArchitectureFile(filePath, root) {
   const warnings = [];
@@ -837,11 +835,22 @@ function toLf(text) {
 function trimEnd(text) {
   return text.replace(/\s+$/, "");
 }
-function firstSentence(text) {
-  const at = text.indexOf("。");
-  if (at >= 0)
-    return text.slice(0, at + 1);
-  return text;
+var SENTENCE_END = /。|(?<!\b(?:e\.g|i\.e|etc|vs|cf))\.\s/i;
+var MAX_SENTENCE_LINES = 5;
+function firstSentence(scan, from, first) {
+  let text = first;
+  for (let i = from + 1;; i++) {
+    const at = `${text} `.search(SENTENCE_END);
+    if (at >= 0)
+      return text.slice(0, at + 1);
+    if (i >= scan.lines.length || i > from + MAX_SENTENCE_LINES)
+      return first;
+    const next = scan.lines[i].text.trim();
+    if (scan.insideFence[i] || next === "" || /^(#{1,6}\s|[-*+]\s|\d+[.)]\s|>|\||<!--|`{3,}|~{3,})/.test(next)) {
+      return first;
+    }
+    text += /[^\x20-\x7e]$/.test(text) ? next : ` ${next}`;
+  }
 }
 function isTableDelimiter(line) {
   return line.includes("|") && /^[-\s|:]+$/.test(line);
@@ -891,7 +900,7 @@ function summarizeSection(section) {
     const prose = trimEnd(line.replace(/^([-*+]|\d+[.)])\s+/, "").replace(/^>\s?/, "")).trim();
     if (prose === "")
       continue;
-    return firstSentence(prose);
+    return firstSentence(scan, i, prose);
   }
   return null;
 }
@@ -899,16 +908,20 @@ var ARCH_MODES = ["full", "outline", "headings", "none"];
 function renderArchitecture(relative, absolutePath, doc, mode) {
   const head = `## 技術的前提(${relative})`;
   const readAll = `全文は ${absolutePath} を Read する`;
-  if (mode === "none")
-    return `${head}
-
-${readAll}。`;
+  const preamble = trimEnd(toLf(doc.preamble).replace(/^\s*#\s[^\n]*(\n|$)/, "")).trim();
+  const preambleBody = toLf(doc.preamble).replace(/^---\n[\s\S]*?\n---(\n|$)/, "").replace(/^\s*#\s[^\n]*(\n|$)/, "").trim();
+  const notice = preambleBody === "" || doc.sections.length === 0 ? [] : ["最初の ## 見出しより前にも本文がある。", ""];
+  if (mode === "none") {
+    return trimEnd([head, "", `${readAll}。`, "", ...notice].join(`
+`));
+  }
   if (mode === "headings") {
     return [
       head,
       "",
       `${readAll}(以下はセクションの一覧)。`,
       "",
+      ...notice,
       ...doc.sections.map((s) => `- ${s.heading}`)
     ].join(`
 `);
@@ -919,6 +932,7 @@ ${readAll}。`;
       "",
       `${readAll}(以下はセクションの一覧と各セクションの要約 1 行)。`,
       "",
+      ...notice,
       ...doc.sections.map((s) => {
         const summary = summarizeSection(s);
         return summary === null ? `- ${s.heading}` : `- ${s.heading}: ${summary}`;
@@ -926,7 +940,6 @@ ${readAll}。`;
     ].join(`
 `);
   }
-  const preamble = trimEnd(toLf(doc.preamble).replace(/^\s*#\s[^\n]*(\n|$)/, "")).trim();
   const parts = [
     preamble,
     ...doc.sections.map((s) => trimEnd(toLf(s.raw)))
@@ -1030,7 +1043,7 @@ function targetPaths(input, cwd) {
     return [];
   return [realpathDeepest(path4.resolve(cwd, raw))];
 }
-function buildFolderContext(config, absolutePaths, dir) {
+function buildFolderContext(config, absolutePaths, dir, subagent) {
   const reals = documentRealpaths(config);
   const docs = [
     ...new Set(absolutePaths.flatMap((p) => folderArchitecturesFor(config, p, reals)))
@@ -1057,7 +1070,7 @@ function buildFolderContext(config, absolutePaths, dir) {
       pending.push({ relative, absolute, doc: file.doc });
     }
     return {
-      content: pending.length === 0 ? null : render(pending),
+      content: pending.length === 0 ? null : render(pending, subagent),
       warnings
     };
   } catch (error) {
@@ -1066,16 +1079,17 @@ function buildFolderContext(config, absolutePaths, dir) {
     throw error;
   }
 }
-function guide(relative) {
+function guide(relative, subagent) {
+  const update = subagent ? "前提として読み、更新が必要なら依頼元に報告する。" : "更新は、Skill ツールで metatron:updating-architecture を起動して行う。";
   return [
     `# metatron: ${relative}`,
     "",
-    `以下は ${path4.posix.dirname(relative)}/ の技術的前提である。前提として読むだけにし、直接編集しない。`
+    `以下は ${path4.posix.dirname(relative)}/ の技術的前提である。${update}`
   ].join(`
 `);
 }
-function render(pending) {
-  const each = (budget) => pending.map((p) => fitToBudget(guide(p.relative), p.relative, p.absolute, p.doc, budget)).join(SEPARATOR);
+function render(pending, subagent) {
+  const each = (budget) => pending.map((p) => fitToBudget(guide(p.relative, subagent), p.relative, p.absolute, p.doc, budget)).join(SEPARATOR);
   const full = each(PLATFORM_MAX_CHARS);
   if (full.length <= PLATFORM_MAX_CHARS)
     return full;
@@ -1134,7 +1148,7 @@ try {
     if (targets.length > 0) {
       const excluded = typeof input.agent_id === "string" && input.agent_id !== "" && typeof input.agent_type === "string" && config.excludeAgentTypes.includes(input.agent_type);
       if (!excluded) {
-        const { content, warnings } = buildFolderContext(config, targets, dir);
+        const { content, warnings } = buildFolderContext(config, targets, dir, [input.agent_id, input.subagent_type].some((v) => typeof v === "string" && v !== ""));
         const warning = warnings.map((w) => `metatron: ${w}`).join(`
 `);
         if (content !== null || warning !== "")

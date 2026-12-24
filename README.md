@@ -161,11 +161,11 @@ agy plugin install https://github.com/Amatsuka-kobo/amatsuka-claude-plugins/tree
 
 Codiel を使って開発するには、`/codiel:init` で Codiel 専用の設定ファイル、.gitignore などの最低限のハーネスを構築することが前提になります。
 
-`/codiel:run` で開発を始めます。Issue の番号(Backlog では課題キー)か URL、前回の run で作成された intent 文書のパス、やりたいことを書いた文を渡すことができます。文を渡すと、その文を原文として聞き取りを始めます。何も渡さない場合、何を達成したいか(TOBE)と、現在何が問題か(ASIS)の聞き取りが発生します。Issue の内容と聞き取りの内容から Intent 文書としてユーザーがこの run を通して何をしたいかを最初に確定させます。Intent 文書のドラフトは先にファイルへ書き、会話には要点とパスだけを示して承認を取ります。Claude が自分の判断で `/codiel:run` を起動し、依頼が README や設計書のような文書の作成・編集だけのときは、run を作らずに抜けて直接直します。
+`/codiel:run` で開発を始めます。Issue の番号(Backlog では課題キー)か URL、前回の run で作成された intent 文書のパス、やりたいことを書いた文を渡すことができます。文を渡すと、その文を原文として聞き取りを始めます。何も渡さない場合、何を達成したいか(TOBE)と、現在何が問題か(ASIS)の聞き取りが発生します。Issue の内容と聞き取りの内容から Intent 文書としてユーザーがこの run を通して何をしたいかを最初に確定させます。Intent 文書のドラフトは先にファイルへ書き、会話には要点とパスだけを示して承認を取ります。Claude が自分の判断で `/codiel:run` を起動し、依頼が README や設計書のような文書の作成・編集だけのときは、run を作らずに抜けて直接直します。run が書く文書・Issue・PR・コミットメッセージは、見出しも含めて会話で使っている言語になります。
 
 実装はテスト駆動で進みます。利用者に見える失敗とデータを失う失敗は、起きたときの振る舞いを設計書に書きます。軽量な run と軽量のサブでは、intent の実装方針に書きます。テストのケースは、受け入れ基準か、この振る舞いを根拠にします。確定した仕様からユニットテストと E2E テストを先に書いて失敗を確かめ、そのテストに合格するように実装を行います。テスト仕様とテストコードは、ゲートの前に1回ずつレビューします。実装を終えた後は、保守性の観点でも1回レビューします。受け入れ基準に観測できる振る舞いの変化が無く、既存のテストを変える必要も、変更前の振る舞いを固定するテストを追加する必要も無いrunでは、テスト仕様とテストコードの作成を飛ばし、既存のテストで回帰を確かめます。PR のレビューの後の fix-loop は、review の所見を重大度によらずすべて直し、再レビューの所見は critical と high を直します。PRのレビューの観点は application・doc・security・generic の4つです。
 
-run が止まっても、同じ state のまま `/codiel:run` で戻り先のフェーズから再開できます(1.2 までの try は廃止しました)。人と AI が run の規則に縛られずに会話して修正や Issue の起票をする adjust フェーズは、既定で無効です。環境変数 `AMATSUKA_CODIEL_ENABLE_ADJUST_PHASE` を `1`・`true`・`on` にして作った run では、triage の後に adjust を行います。どのフェーズの途中でも、発言で adjust に割り込めます。1.2 で始めた run は 1.3 で続けられません。上げ方は [`plugins/codiel/README.md`](./plugins/codiel/README.md) の「以前の版からの移行」にあります。
+run が止まっても、同じ state のまま `/codiel:run` で戻り先のフェーズから再開できます(1.2 までの try は廃止しました)。人と AI が run の規則に縛られずに会話して修正や Issue の起票をする adjust フェーズは、既定で無効です。環境変数 `AMATSUKA_CODIEL_ENABLE_ADJUST_PHASE` を `1`・`true`・`on` にして作った run では、triage の後に adjust を行います。どのフェーズの途中でも、発言で adjust に割り込めます。1.2 で始めた run は 1.3 で続けられません。上げ方は [`plugins/codiel/README.md`](./plugins/codiel/README.md) の「以前の版からの移行」にあります。run の記録への書き込みは自動で許可するので、`.codiel/runs` をシンボリックリンクにしていても、報告のたびに許可の確認は出ません。
 
 `/codiel:run --workflow` で始めると、1つの要望を複数のサブ intent に分け、サブごとの設計・実装・レビューを Claude Code の Workflow ツールで並列に進めます。依存の無いサブは同時に進み、レビューを終えたサブから親ブランチへ入ります。すべてのサブが入った後に、親ブランチで全体のテストを行い、レビューします。PR のあるサービスと連携する run では、サブごとの PR と親 PR を作ります。
 
@@ -179,27 +179,31 @@ runが順調に進む間に人が関わるのは、intentの承認・discuss・�
 
 プロジェクトアーキテクチャの文書を管理するプラグインです。
 
-- プロジェクトアーキテクチャ: `ARCHITECTURE.md`(ディレクトリ構成・禁止事項・テスト方針を含む)
+- プロジェクトアーキテクチャ: `ARCHITECTURE.md`・`CLAUDE.md`・`AGENTS.md` から選んだ 1 つの文書(ディレクトリ構成・禁止事項・テスト方針を含む)
 
-ARCHITECTURE の本文は、SessionStart hook が CLI の絶対パスと更新の案内に続けて毎セッション注入し、SubagentStart hook がサブエージェントにも注入します。`CLAUDE.md` に Metatron 用の行は要りません。コーディング規約などのプロジェクトの規約は、Metatron の管理外で `CLAUDE.md` に書きます。
+既定の `ARCHITECTURE.md` を選ぶと、本文は、SessionStart hook が CLI の絶対パスと更新の案内に続けて毎セッション注入し、SubagentStart hook がサブエージェントにも注入します。`CLAUDE.md` に Metatron 用の行は要りません。コーディング規約などのプロジェクトの規約は、Metatron の管理外で `CLAUDE.md` に書きます。
 
-AI による上記文書への書き込み口を CLI に一本化し、書式の検証と差分の承認を機械的に保証します。直接編集は PreToolUse hook が拒否し、CLI の絶対パス付きで正しい書き込み口へ案内します。
+誰でも編集する公開の OSS のように、Metatron を全員に求めないプロジェクトでは、`CLAUDE.md` か `AGENTS.md` を選べます。本文はハーネスが読むので注入せず、普段の編集もスキルへ誘導しません。文書は `/metatron:init` で選び、`/metatron:update` で `ARCHITECTURE.md` から切り替えられます。ハーネスごとに本文が届く範囲は、[metatron の README](./plugins/metatron/README.md) にあります。
 
-`/metatron:init` でコードベース解析を行い、ルートに ARCHITECTURE.md を生成します。フォルダ専用の文書は、そのフォルダで Claude Code を起動して init すると作れます。init はそのフォルダを独立した docRoot にするかを尋ね、独立させるときはそのフォルダに `metatron.config.json` を置きます。親の `paths.architecture` への登録は、親の `/metatron:update` でフォルダの文書を名指しして行います。
+文書は、スキルの手順の中で承認を得た差分だけを、AI が通常の編集ツールで書きます。書いた後に、承認した文面のほかに変わった行が無いことと、書式の誤りが無いことを確かめます。スキルを通さない編集は止めません。
 
-`/metatron:update` は現行コードとの乖離を検出して更新します。フォルダの文書があるときは、どの文書を直すかを選べます。旧バージョンの rules(`.claude/rules/metatron/`)が残っていれば、ARCHITECTURE と `CLAUDE.md` への移行も行います。0.6 までの配置(`docs/ARCHITECTURE.md` や `paths.architecture` で指定した場所)の文書は、ルートに正本が無ければルートへ移し、正本があればフォルダの文書として残すか正本にまとめるかを選ばせます。拡張子が `.md` でないファイルは移しません。`CLAUDE.md` に残った `@ARCHITECTURE.md` の行と、移した後に指す先が無くなった @行は消します。
+日本語の文書では決まった見出しを使い、ほかの言語では見出しも本文もその言語で書きます。Metatron が扱わない見出しや本文が文書にあっても、警告せず、手を加えません。
+
+`/metatron:init` でコードベース解析を行い、選んだ文書に技術的前提を書きます。フォルダ専用の文書は、そのフォルダで Claude Code を起動して init すると作れます。init はそのフォルダを独立した docRoot にするかを尋ね、独立させるときはそのフォルダに `metatron.config.json` を置きます。親の `paths.architecture` への登録は、親の `/metatron:update` でフォルダの文書を名指しして行います。
+
+`/metatron:update` は現行コードとの乖離を検出して更新します。フォルダの文書があるときは、どの文書を直すかを選べます。旧バージョンの rules(`.claude/rules/metatron/`)が残っていれば、ARCHITECTURE と `CLAUDE.md` への移行も行います。0.6 までの配置(`docs/ARCHITECTURE.md` や `paths.architecture` で指定した場所)の文書は、ルートに正本が無ければルートへ移し、正本があればフォルダの文書として残すか正本にまとめるかを選ばせます。拡張子が `.md` でないファイルは移しません。
 
 コードベースの解析と乖離の検出は、`.gitignore` などで git の ignore に当たるファイルとディレクトリを走査しません。
 
 `/metatron:audit` は既存の文書を書式と執筆規律の現行の規定に照らして監査し、合わない箇所を書き直します。CLAUDE.md との重複や設定ファイルの写しのような削れる内容も洗い出し、200 行の目安を超えたら知らせます。
 
-3 つのコマンドは、箇条書きが 7 項目を超えるセクションを、作業の対象ごとに `###` の小見出しで分けます。起草した草案は、サブエージェントが削る行と縮める行の一覧を返し、AI が採った分だけを当てて短くします。草案は小見出しごとに、何が変わるかの 1 行の要約・現行との差分・確認してほしい点の順で示し、書き込みの承認を得ます。承認は小見出しごとに 1 回です。書き込む前に CLI の差分を承認済みの文面と照合し、食い違ったセクションだけ承認を取り直します。小見出しの構成が変わるセクションは、セクション全体を 1 つの差分で示します。
+3 つのコマンドは、箇条書きが 7 項目を超えるセクションを、作業の対象ごとに `###` の小見出しで分けます。起草した草案は、サブエージェントが削る行と縮める行の一覧を返し、AI が採った分だけを当てて短くします。草案は小見出しごとに、何が変わるかの 1 行の要約・現行との差分・確認してほしい点の順で示し、書き込みの承認を得ます。承認は小見出しごとに 1 回です。小見出しの構成が変わるセクションは、セクション全体を 1 つの差分で示します。
 
 `## 禁止事項` に `metatron:checks` の定義を添えると、`metatron check` が ECMAScript の相対パスの import の禁止を LLM なしで検査し、違反をファイルと行番号つきで返します。`bun run lint` などに組み込めます。
 
 「今後はこうして」「覚えておいて」と頼まれたときは、`placing-instructions` スキルが CLAUDE.md・rules・スキル・hook・memory・ARCHITECTURE のどこに置くかを判定して案を示します。
 
-この文書の正本は常にルートの `ARCHITECTURE.md` です。ルートの `metatron.config.json` の `paths.architecture` に、フォルダごとに置く `ARCHITECTURE.md` を挙げられます。既定値は無しです。挙げた文書の本文は、そのフォルダのファイルを Read・Write・Edit・NotebookEdit・Bash で扱うときに PreToolUse hook が注入します。
+`ARCHITECTURE.md` を選んだプロジェクトでは、ルートの `metatron.config.json` の `paths.architecture` に、フォルダごとに置く `ARCHITECTURE.md` を挙げられます。既定値は無しです。挙げた文書の本文は、そのフォルダのファイルを Read・Write・Edit・NotebookEdit・Bash で扱うときに PreToolUse hook が注入します。
 
 ※ Metatron とは、神の記録を司り人の行いを書き留める天の書記天使の名前です。
 

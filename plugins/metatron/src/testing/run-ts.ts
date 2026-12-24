@@ -1,20 +1,12 @@
 import { afterAll } from "bun:test"
-import {
-  type ExecFileOptions,
-  type ExecFileSyncOptions,
-  execFile,
-  execFileSync
-} from "node:child_process"
+import { type ExecFileSyncOptions, execFileSync } from "node:child_process"
 import fs from "node:fs"
 import { createRequire } from "node:module"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { promisify } from "node:util"
 import esbuild from "esbuild"
 
 const TSX_CLI = createRequire(import.meta.url).resolve("tsx/cli")
-
-const execFileAsync = promisify(execFile)
 
 // tsx 経由の起動は 1 回 0.14 秒かかるので、.ts はテストのプロセスごとに 1 度だけ
 // esbuild(target node22)でバンドルし、node で起動する(0.04 秒)。本番の build.ts は Bun.build なので、バンドラーはテスト用に別のものを使っている。
@@ -136,19 +128,4 @@ export function runTs(
     encoding: "utf8",
     ...opts
   }) as string
-}
-
-// 同じものの Promise 版。Promise.all で複数プロセスを同時に走らせ、
-// ロックの相互排除(設計書 §13-1 の G14)を検証するために使う。
-export async function runTsAsync(
-  script: string,
-  args: string[] = [],
-  opts: ExecFileOptions = {}
-): Promise<{ stdout: string; stderr: string }> {
-  const { stdout, stderr } = await execFileAsync(
-    runtime(opts.env),
-    command(script, args, opts.env),
-    { encoding: "utf8", ...opts }
-  )
-  return { stdout: String(stdout), stderr: String(stderr) }
 }

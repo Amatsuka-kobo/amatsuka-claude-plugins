@@ -40,6 +40,14 @@ Workflow モードの起票は codiel が自分で行い、issue-craft を呼ば
 
 4 つの規則(根拠の置き場・言語を問わない書き方・翻訳・環境に固有の値)の文言を揃える。何を残し何を削るかの基準は、それぞれの規則(`intent-writing.md`・`github-writing.md`・gh-utility の `## 執筆規則` の 3 文)が個別に持つので、`readable-writing.md` の変更では追随させない。
 
+## 出力の言語(`references/output-language.md`)
+
+- [ ] 後の手順が判定に使う目印か決まった語を、書く手順に加えるか改名したら、「訳さない文字列」の表に加える。コミットか投稿をする文書の値なら、「書き方」の分岐に使う値の一覧に加える
+- [ ] 「依存の行」の語を変えたら、`references/services/` の `ticket-github.md`・`ticket-gitlab.md`・`ticket-backlog.md` の書く手順と読む手順
+- [ ] `skills/orchestrating-runs/SKILL.md` §3 の作業の契約の「出力の言語」と、`skills/orchestrating-runs/references/sub-contract.md` の「前提の値」
+
+`readable-writing.md` の「言語」の行は codiel だけのもので、gh-utility に写さない。
+
 ## 委譲の呼び出し契約(`references/handoff-contract.md`)
 
 - [ ] gh-utility: `skills/issue-craft/SKILL.md` の `## 持ち込みモード` を、この契約を変えたコミットと同じコミットで追随させる(固定開始句・フィールド・`title` と `body` が欠けたときに持ち込みモードに入らず停止する旨)

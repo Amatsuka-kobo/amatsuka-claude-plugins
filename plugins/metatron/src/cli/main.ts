@@ -1,11 +1,10 @@
 // metatron CLI のディスパッチ本体(契約 §12)。
 //
-// 経路は 3 層に分かれる(契約 §4-3、設計書 §12-1)。
+// 経路は 3 つに分かれる(契約 §4-3)。
 //
 // - 読み取り・注入経路(第 2 層・フェイルオープン): get / scan / diff-architecture。
 //   **常に exit 0**。読めなかったことも事実として JSON で返す。
-// - 書き込み経路(第 1 層・フェイルクローズド): stage-architecture /
-//   commit-architecture / init-config / move-architecture。拒否・失敗は非 0 終了。
+// - 書き込み経路(第 1 層・フェイルクローズド): init-config / move-architecture。拒否・失敗は非 0 終了。
 // - 検査経路: check。違反 1、定義や走査の問題 2、想定外の内部エラー 3。
 //
 // この分岐を 1 箇所に集めているのは、サブコマンドを足したときに層の判断が
@@ -14,7 +13,6 @@
 import { runDiffArchitecture, runScan } from "./analysis.js"
 import { parseArgs } from "./args.js"
 import { EXIT_INTERNAL, runCheck } from "./check.js"
-import { runCommitArchitecture } from "./commit.js"
 import { runInitConfig, runMoveArchitecture } from "./config-file.js"
 import { runGet } from "./get.js"
 import {
@@ -26,17 +24,11 @@ import {
   note
 } from "./output.js"
 import { USAGE_LINES } from "./paths.js"
-import { runStageArchitecture } from "./stage.js"
 
 /** 常に exit 0 で返すサブコマンド(契約 §12 の「読」)。 */
 export const READ_SUBCOMMANDS = new Set(["get", "scan", "diff-architecture"])
 
-export const WRITE_SUBCOMMANDS = new Set([
-  "stage-architecture",
-  "commit-architecture",
-  "init-config",
-  "move-architecture"
-])
+export const WRITE_SUBCOMMANDS = new Set(["init-config", "move-architecture"])
 
 /** 違反と内部エラーを終了コードで分けるサブコマンド。 */
 export const CHECK_SUBCOMMANDS = new Set(["check"])
@@ -105,12 +97,6 @@ export function main(
         return
       case "move-architecture":
         runMoveArchitecture(ctx)
-        return
-      case "stage-architecture":
-        runStageArchitecture(ctx)
-        return
-      case "commit-architecture":
-        runCommitArchitecture(ctx)
         return
       case "check":
         runCheck(ctx)

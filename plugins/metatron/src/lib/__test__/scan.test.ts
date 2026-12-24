@@ -9,7 +9,6 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import {
-  ARCHITECTURE_SECTIONS,
   type DiffFinding,
   type DiffFindingKind,
   diffArchitecture,
@@ -231,6 +230,7 @@ test("S3: git の ignore に当たるファイルとディレクトリを走査�
   write(dir, "private/secret.txt", "")
   write(dir, "src/index.ts", "")
   write(dir, "src/notes.local.md", "")
+  write(dir, "AGENTS.md", "# agents\n")
   write(dir, "docs/a.md", "# a\n")
   write(dir, "docs/b.local.md", "# b\n")
   write(dir, "new/untracked.ts", "")
@@ -244,7 +244,10 @@ test("S3: git の ignore に当たるファイルとディレクトリを走査�
   // ignore に当たらない未追跡ファイルは走査に残す。
   expect(result.files).toContain("new/untracked.ts")
   expect(result.domainCandidates.map((c) => c.path)).not.toContain("private")
-  expect(result.documents.map((d) => d.path)).toEqual(["docs/a.md"])
+  expect(result.documents.map((d) => d.path)).toEqual([
+    "AGENTS.md",
+    "docs/a.md"
+  ])
 })
 
 test("S3: ignore 済みの lockfile と設定ファイルを判定に使わない", () => {
@@ -344,7 +347,7 @@ test("S3: git 管理外では .gitignore があっても全体を走査する", 
 
   const diff = diffArchitecture({
     scan: result,
-    sections: { ドメインマップ: "" },
+    text: "## ドメインマップ\n",
     domains: { impl: ["private/**"], gone: ["gone/*.ts"] }
   })
   const dead = diff.findings.filter((f) => f.kind === "domain_dead_glob")
@@ -388,7 +391,7 @@ test("ドメインマップ: ignore 済みのパスは穴に出ず、それに�
 
   const diff = diffArchitecture({
     scan: result,
-    sections: { ドメインマップ: "" },
+    text: "## ドメインマップ\n",
     domains: { impl: ["src/**"], gen: ["generated/*.ts"] }
   })
 
@@ -641,10 +644,7 @@ test("技術スタック・コマンド: 節の中身によらず findings に�
 
   const diff = diffArchitecture({
     scan: result,
-    sections: {
-      技術スタック: "| 言語 | TypeScript |\n`left-pad`\n",
-      コマンド定義: "`pnpm run typecheck`\n`pnpm --filter x build`\n"
-    }
+    text: "## 技術スタック\n\n| 言語 | TypeScript |\n`left-pad`\n\n## コマンド定義\n\n`pnpm run typecheck`\n`pnpm --filter x build`\n"
   })
 
   const sectionsOfFindings = diff.findings.map((f) => f.section)
@@ -677,7 +677,7 @@ test("sources: マニフェスト・タスクランナー・コンテナ定義�
 
   const diff = diffArchitecture({
     scan: scan(dir, { root: dir }),
-    sections: {}
+    text: ""
   })
 
   expect(diff.sources).toEqual(
@@ -704,7 +704,7 @@ test("ドメインマップの穴: どの glob にも一致しないソースデ
 
   const diff = diffArchitecture({
     scan: result,
-    sections: { ドメインマップ: "" },
+    text: "## ドメインマップ\n",
     domains: { frontend: ["src/app/**"] }
   })
 
@@ -721,7 +721,7 @@ test("ドメインマップの死んだ glob: どのファイルにも一致し�
 
   const diff = diffArchitecture({
     scan: result,
-    sections: { ドメインマップ: "" },
+    text: "## ドメインマップ\n",
     domains: {
       frontend: ["src/app/**"],
       backend: ["src/server/**"],
@@ -737,7 +737,7 @@ test("ドメインマップ: domains が渡されなければ検出せず理由�
 
   const diff = diffArchitecture({
     scan: result,
-    sections: { ドメインマップ: "" }
+    text: "## ドメインマップ\n"
   })
 
   expect(subjectsOf(diff.findings, "domain_gap")).toEqual([])
@@ -753,7 +753,7 @@ test("ドメインマップ: ファイル走査が打ち切られたら死んだ
 
   const diff = diffArchitecture({
     scan: result,
-    sections: { ドメインマップ: "" },
+    text: "## ドメインマップ\n",
     domains: { data: ["db/**"] }
   })
 
@@ -761,110 +761,46 @@ test("ドメインマップ: ファイル走査が打ち切られたら死んだ
   expect(diff.skipped.some((s) => s.includes("死んだ glob"))).toBe(true)
 })
 
-test("セクションの欠落: 8 セクションのうち存在しないものを返す", () => {
+test("乖離候補: 見出しが無い文書でも、セクションの欠落も旧見出しも出さない", () => {
   const { result } = scanFixture()
 
-  const diff = diffArchitecture({
-    scan: result,
-    sections: { ドメインマップ: "", 技術スタック: "`zod` `vitest` `esbuild`" }
-  })
-
-  const missing = subjectsOf(diff.findings, "section_missing")
-  expect(missing).not.toContain("ドメインマップ")
-  expect(missing).not.toContain("技術スタック")
-  expect(missing.length).toBe(ARCHITECTURE_SECTIONS.length - 2)
-  expect(missing).not.toContain("ADR 一覧")
-  expect(missing).toContain("システム概要")
+  for (const text of ["", "## ADR 一覧\n\n## 保護パス\n\n- `dist/`\n"]) {
+    expect(diffArchitecture({ scan: result, text }).findings).toEqual([])
+  }
 })
 
-test("legacy_section: ARCHITECTURE に ## ADR 一覧 が残っていれば 1 件出す", () => {
+test("ディレクトリ: 見出しによらず文書全体のパスを突き合わせる", () => {
   const { result } = scanFixture()
 
   const diff = diffArchitecture({
     scan: result,
-    sections: {
-      ドメインマップ: "",
-      "ADR 一覧": "### ADR-001: 最初の判断\n\n- 状態: 採用"
-    }
-  })
-
-  const legacy = diff.findings.filter((f) => f.kind === "legacy_section")
-  expect(legacy).toHaveLength(1)
-  expect(legacy[0]?.section).toBe("ADR 一覧")
-  expect(legacy[0]?.subject).toBe("ADR 一覧")
-  // 未記載のセクションとしては数えない。
-  expect(subjectsOf(diff.findings, "section_missing")).not.toContain("ADR 一覧")
-})
-
-test("legacy_section: 0.6.4 より前の旧見出しは見出しごとに移し先付きで出す", () => {
-  const { result } = scanFixture()
-
-  const diff = diffArchitecture({
-    scan: result,
-    sections: {
-      レイヤー構造: "- UI 層 → ドメイン層",
-      ディレクトリ構成と責務: "- `src/` 実装",
-      ドメインマップ: "",
-      保護パス: "- `dist/`"
-    }
-  })
-
-  const legacy = diff.findings.filter((f) => f.kind === "legacy_section")
-  expect(legacy.map((f) => f.subject).sort()).toEqual(
-    ["ディレクトリ構成と責務", "レイヤー構造", "保護パス"].sort()
-  )
-  const detail = (subject: string) =>
-    legacy.find((f) => f.subject === subject)?.detail ?? ""
-  expect(detail("レイヤー構造")).toContain("## ディレクトリ構成")
-  expect(detail("レイヤー構造")).toContain("## 禁止事項")
-  expect(detail("ディレクトリ構成と責務")).toContain("## ディレクトリ構成 へ")
-  expect(detail("保護パス")).toContain("## 禁止事項")
-  expect(detail("保護パス")).toContain("## 変更時の追随")
-  // 移し先の新しい見出しは欠落として出る(update が旧構成の移行にまとめる)。
-  expect(subjectsOf(diff.findings, "section_missing")).toEqual(
-    expect.arrayContaining(["ディレクトリ構成", "禁止事項", "変更時の追随"])
-  )
-})
-
-test("ディレクトリ構成: 新旧の見出しが両方あれば新しい方を突き合わせる", () => {
-  const { result } = scanFixture()
-
-  const diff = diffArchitecture({
-    scan: result,
-    sections: {
-      ディレクトリ構成: "- `src/new-only`: 新",
-      ディレクトリ構成と責務: "- `src/old-only`: 旧"
-    }
+    text: "## Layout\n\n`src/gone` holds the API.\n",
+    domains: null
   })
 
   const line = unconfirmedLine(diff.skipped)
-  expect(line).toContain("## ディレクトリ構成 に")
-  expect(line).toContain("src/new-only")
-  expect(line).not.toContain("src/old-only")
+  expect(line).toContain("文書に書かれた")
+  expect(line).toContain("src/gone")
 })
 
-test("legacy_section: ## ADR 一覧 が無ければ出さない", () => {
+test("ディレクトリ: 文書が空なら突き合わせない", () => {
   const { result } = scanFixture()
 
-  const diff = diffArchitecture({
-    scan: result,
-    sections: { ドメインマップ: "", 技術スタック: "`zod`" }
-  })
+  const { skipped } = diffArchitecture({ scan: result, text: "" })
 
-  expect(subjectsOf(diff.findings, "legacy_section")).toEqual([])
+  expect(skipped.some((s) => s.startsWith("ディレクトリ"))).toBe(false)
 })
 
-test("セクションの欠落: ARCHITECTURE が無ければ 8 セクションすべて", () => {
+test("ディレクトリ: 実在を確かめられないパスに、文書の行番号を添える", () => {
   const { result } = scanFixture()
 
-  const diff = diffArchitecture({
+  const { skipped } = diffArchitecture({
     scan: result,
-    sections: [],
-    architectureExists: false
+    text: "## A\n\n```\n`in/fence`\n```\n\n`gone/one` と `gone/two`\n"
   })
 
-  expect(subjectsOf(diff.findings, "section_missing").length).toBe(
-    ARCHITECTURE_SECTIONS.length
+  expect(unconfirmedLine(skipped)).toEndWith(
+    "gone/one(7 行目), gone/two(7 行目)"
   )
 })
 
@@ -877,10 +813,7 @@ test("ディレクトリ構成: findings には出さず、未記載のトップ
 
   const diff = diffArchitecture({
     scan: result,
-    sections: {
-      ディレクトリ構成:
-        "- src: 実装\n- `src/legacy`: 旧実装\n- `gone/`: 消えた\n- `src/app/`: 画面\n"
-    }
+    text: "- src: 実装\n- `src/legacy`: 旧実装\n- `gone/`: 消えた\n- `src/app/`: 画面\n"
   })
 
   expect(diff.findings.filter((f) => f.section === "ディレクトリ構成")).toEqual(
@@ -907,10 +840,7 @@ test("ディレクトリ構成: 除外ディレクトリの中・深い階層も
 
   const diff = diffArchitecture({
     scan: scan(dir, { root: dir }),
-    sections: {
-      ディレクトリ構成と責務:
-        "- `packages/web/dist/`\n- `node_modules/.bin/`\n- `a/b/c/d/e/f/g/h/i/j`\n- `packages/gone/`\n"
-    }
+    text: "- `packages/web/dist/`\n- `node_modules/.bin/`\n- `a/b/c/d/e/f/g/h/i/j`\n- `packages/gone/`\n"
   })
 
   const line = unconfirmedLine(diff.skipped)
@@ -928,10 +858,7 @@ test("ディレクトリ構成: `..` は見ず、大文字小文字の違いと�
 
   const diff = diffArchitecture({
     scan: scan(dir, { root: dir }),
-    sections: {
-      ディレクトリ構成と責務:
-        "- `../outside/x/`\n- `Packages/Web/src/`\n- `web/src/`\n- `outlink/x/`\n"
-    }
+    text: "- `../outside/x/`\n- `Packages/Web/src/`\n- `web/src/`\n- `outlink/x/`\n"
   })
 
   const line = unconfirmedLine(diff.skipped)
@@ -949,7 +876,7 @@ test("ドメインマップ: 除外ディレクトリを含む glob は死んだ
 
   const diff = diffArchitecture({
     scan: scan(dir, { root: dir }),
-    sections: {},
+    text: "",
     domains: {
       impl: ["src/**"],
       bundle: ["plugins/*/dist/**"],
@@ -978,7 +905,7 @@ test("ドメインマップ: 除外名に一致しうるワイルドカードと
 
   const diff = diffArchitecture({
     scan: scan(dir, { root: dir }),
-    sections: {},
+    text: "",
     domains: {
       impl: ["src/**"],
       bundle: ["pkg/dist*/**"],
@@ -1005,7 +932,7 @@ test("ドメインマップ: 除外名に一致しうるワイルドカードと
 test("決定的に検出できない項目は理由つきで skipped に入る", () => {
   const { result } = scanFixture()
 
-  const diff = diffArchitecture({ scan: result, sections: {} })
+  const diff = diffArchitecture({ scan: result, text: "" })
 
   expect(diff.skipped.some((s) => s.includes("技術スタック"))).toBe(true)
   expect(diff.skipped.some((s) => s.includes("保護パス"))).toBe(false)
@@ -1018,15 +945,12 @@ test("diffArchitecture は壊れた入力でも例外を投げない", () => {
   const diff = diffArchitecture({
     scan: result,
     // biome-ignore lint/suspicious/noExplicitAny: 契約外の入力を渡す検証
-    sections: [null, { heading: "", body: 1 }] as any,
+    text: 1 as any,
     // biome-ignore lint/suspicious/noExplicitAny: 契約外の入力を渡す検証
     domains: { frontend: "src/**" } as any
   })
 
-  expect(diff.warnings).toEqual([])
-  expect(subjectsOf(diff.findings, "section_missing").length).toBe(
-    ARCHITECTURE_SECTIONS.length
-  )
+  expect(diff.findings).toEqual([])
 })
 
 test("#290: root の外を指す設定ファイルの symlink は読まず、中を指すものは読む", () => {

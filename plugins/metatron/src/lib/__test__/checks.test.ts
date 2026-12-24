@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { extractChecks, prepareArchitectureUpdate } from "../architecture.js"
+import { extractChecks } from "../architecture.js"
 import {
   type CheckDefinition,
   compileGlob,
@@ -202,28 +202,11 @@ describe("C4: 実行", () => {
   })
 })
 
-describe("C5: 書き込み経路", () => {
-  const doc = (content: string) =>
-    `# ARCHITECTURE\n\n## 禁止事項\n\n\`\`\`json metatron:checks\n${content}\n\`\`\`\n`
-
-  test("読めない定義を書き込むと invalid_checks で拒否する", () => {
-    const before = "# ARCHITECTURE\n\n## 禁止事項\n\n- なし\n"
-    const result = prepareArchitectureUpdate(before, [
-      {
-        heading: "禁止事項",
-        body: `\`\`\`json metatron:checks\n${block([{ id: "a", kind: "x" }])}\n\`\`\``
-      }
-    ])
-    expect(result.ok).toBe(false)
-    if (!result.ok) expect(result.error).toBe("invalid_checks")
-  })
-
-  test("変更前から読めない文書では拒否しない", () => {
-    const before = doc("{")
-    const result = prepareArchitectureUpdate(before, [
-      { heading: "テスト方針", body: "- vitest" }
-    ])
-    expect(result.ok).toBe(true)
+describe("C5: 文書に書かれた定義の読み取り", () => {
+  test("読めない定義は ok: false を返す", () => {
+    const content = block([{ id: "a", kind: "x" }])
+    const text = `# ARCHITECTURE\n\n## 禁止事項\n\n\`\`\`json metatron:checks\n${content}\n\`\`\`\n`
+    expect(extractChecks(text)).toMatchObject({ ok: false })
   })
 })
 

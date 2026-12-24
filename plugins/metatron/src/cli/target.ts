@@ -1,11 +1,11 @@
 // `--architecture <相対パス>` で対象の ARCHITECTURE を選ぶ。
 //
-// 受け付けるのは、ルートの ARCHITECTURE.md と `paths.architecture` に挙げた文書だけである。
+// 受け付けるのは、管理する文書(`document`)と `paths.architecture` に挙げた文書だけである。
 // パスは docRoot からの相対で受け、解決した絶対パスを一覧と照らす。
-// 省いたときはルートを対象にする。
+// 省いたときは管理する文書を対象にする。
 
 import path from "node:path"
-import type { ResolvedConfig } from "../lib/config.js"
+import { ARCHITECTURE_PATH, type ResolvedConfig } from "../lib/config.js"
 import { stringFlag } from "./args.js"
 
 export interface ArchitectureTarget {
@@ -65,8 +65,12 @@ export function resolveTarget(
       }
     }
   }
+  const hint =
+    config.document === ARCHITECTURE_PATH
+      ? "(フォルダの文書は metatron.config.json の paths.architecture に挙げる)"
+      : `(document が ${config.document} のときは、フォルダの文書を対象にできません)`
   return {
     ok: false,
-    message: `${raw} は metatron の対象の文書ではありません。受け付ける文書: ${accepted}(フォルダの文書は metatron.config.json の paths.architecture に挙げる)`
+    message: `${raw} は metatron の対象の文書ではありません。受け付ける文書: ${accepted}${hint}`
   }
 }

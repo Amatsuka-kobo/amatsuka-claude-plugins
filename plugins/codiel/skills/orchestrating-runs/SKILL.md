@@ -7,6 +7,8 @@ description: Codiel の run で、メインセッション自身がオーケス�
 
 `/codiel:run [--workflow] [<Issue番号> | <Issue の URL> | <intent パス> | <やりたいこと> | 省略]` でメインセッション自身がオーケストレーターとなり、intent → discuss → workflow → design → test-spec/dev-plan → test-code → implement → test-loop → intent-sync → pr → review → fix-loop → triage → adjust → finalize の全フェーズを進行させる。
 
+会話は、進行の報告・質問・結果の報告とも、ユーザーが使っている言語で書く。コマンドの引数の文もユーザーの言葉とみなす。ユーザーの言葉がまだ無いセッションでは、最初の発話の前に `<plugin-root>/references/output-language.md` の「決め方」に従って言語を決める。
+
 ## プラグインルート参照規約
 
 このスキルのベースディレクトリ(`<plugin-root>/skills/orchestrating-runs`)の2階層上を `<plugin-root>` とする。`references/<file>.md` はベースディレクトリからの相対パスであり、`codiel-state` は対象プロジェクトのルートで次の形で実行する。
@@ -197,6 +199,7 @@ intent・discuss・design・triage は手順ファイルを持たず、フェー
 | `references/stop-cleanup.md` | `codiel-state stop` を呼ぶ前 |
 | `references/undecided.md` | 作業者が `result: undecided` か `result: declined` で返したとき、自分で作業中に `undecided` に当たったとき |
 | `references/resume.md` | run を再開するとき |
+| `<plugin-root>/references/output-language.md` | run の文書・投稿・コミットメッセージを最初に書く前。再開時と compaction 後は、作業を続ける前に読み直す |
 | `references/advisor.md` | 手順がアドバイザーサブエージェントへの相談を指示したとき |
 | `<plugin-root>/references/services/ticket-<ticket>.md` | 課題の操作を見出しの名前で呼ぶ手順に入る前。`<ticket>` は `state.ticket`(state がまだ無い intent フェーズでは §0 手順3の値) |
 | `<plugin-root>/references/services/vcs-<vcs>.md` | push・PR・コメントの投稿・マージ・結末の同期を見出しの名前で呼ぶ手順に入る前。`<vcs>` は `state.vcs`(結末の同期では対象の run の `state.vcs`) |
@@ -297,6 +300,7 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
 - ARCHITECTURE: <レビューの単位(implement・review・再レビュー)だけ書く。§0 で解決した絶対パス。無ければ「なし」>
 - 実行モード: <mapped | unscoped>
 - testsDir: <§0 で得た値>
+- 出力の言語: <`<plugin-root>/references/output-language.md` で決めた言語のコード>。書くものと読むものの言語は、`<plugin-root>/references/output-language.md` に従う
 - 担当タグ: <担当するタグ。ドメインに紐づかない単位では「なし」>
 - 担当範囲: <mapped で担当タグがドメインマップのキーにあるときはその glob 配列、それ以外は「なし」>
 

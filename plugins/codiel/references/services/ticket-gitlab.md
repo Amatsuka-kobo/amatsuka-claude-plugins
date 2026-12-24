@@ -20,7 +20,7 @@
 
 ## 課題の番号の書き方
 
-本文・記録・つなぎのコマンドでは、番号を `#<番号>` と書く(つなぎのコマンドの引数だけは数字)。課題のプロジェクトの外(`ticketProject` があるときの PR の本文とコメント)では、課題の URL で書く。サブ Issue の本文の末尾の依存の行は、`依存: #<番号>, #<番号>` と書く。
+本文・記録・つなぎのコマンドでは、番号を `#<番号>` と書く(つなぎのコマンドの引数だけは数字)。課題のプロジェクトの外(`ticketProject` があるときの PR の本文とコメント)では、課題の URL で書く。サブ Issue の本文の末尾の依存の行は、`依存: #<番号>, #<番号>` と書く(`ja` 以外の出力の言語では `Depends on: #<番号>, #<番号>`)。
 
 引数の番号の形は、`#` を除いた正の整数である(`0`・`007` は当たらない)。
 
@@ -99,7 +99,7 @@ GITLAB_HOST=<ホストの URL> glab api graphql -f path=<プロジェクトの�
 
 ## 子の課題と依存を読む
 
-親の Issue の子の一覧は、次のコマンドで、番号・タイトル・状態・本文・プロジェクトを1回で読む。`project` が対象のプロジェクトと違う子は、別のプロジェクトのものである。子ごとに本文の末尾の `依存: #<番号>, #<番号>` の行が、サブ Issue どうしの依存である。行が無い子には依存が無い。
+親の Issue の子の一覧は、次のコマンドで、番号・タイトル・状態・本文・プロジェクトを1回で読む。`project` が対象のプロジェクトと違う子は、別のプロジェクトのものである。子ごとに本文の末尾の `依存: #<番号>, #<番号>` か `Depends on: #<番号>, #<番号>` の行が、サブ Issue どうしの依存である。行が無い子には依存が無い。
 
 ```bash
 GITLAB_HOST=<ホストの URL> glab api graphql -f path=<プロジェクトのパス> -f iid=<親の番号> -f query='query($path: ID!, $iid: String!) { project(fullPath: $path) { workItems(iid: $iid) { nodes { widgets { ... on WorkItemWidgetHierarchy { children(first: 100) { nodes { iid title state namespace { fullPath } widgets { ... on WorkItemWidgetDescription { description } } } } } } } } } }' --jq '.data.project.workItems.nodes[0].widgets[].children.nodes[]? | {iid, title, state, project: .namespace.fullPath, description: ([.widgets[].description?] | map(select(.)) | first)}'

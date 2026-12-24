@@ -2,24 +2,13 @@
 // ケース ID は metatron 設計書 §13-1 の `scan.ts` / CLI 統合の表(S5・S6)に対応する。
 //
 // - S5: 全読み取り系サブコマンドが、どんな異常環境でも exit 0 かつ妥当な JSON を出力する。
-// - S6: 書き込み系の拒否時に、非 0 終了・stdout は妥当な JSON・対象ファイルがバイト単位で不変。
-//
-// 加えて stage → commit の正常系を CLI 経由で通しで検証する。
 
 import { afterAll, expect, test } from "bun:test"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
-import { findSection, parseArchitecture } from "../../lib/architecture.js"
-import { lockPathFor } from "../../lib/file-lock.js"
-import {
-  computeRecordHash,
-  hashContent,
-  stagingDirFor
-} from "../../lib/staging.js"
 import { NODE_EXEC_PATH, runTs } from "../../testing/run-ts.js"
-import { MAX_DIFF_LINES } from "../diff.js"
 import { READ_SUBCOMMANDS, WRITE_SUBCOMMANDS } from "../main.js"
 import { USAGE_LINES } from "../paths.js"
 
@@ -34,15 +23,7 @@ const FAULT_SWAP = fileURLToPath(
 const tmpDirs: string[] = []
 
 afterAll(() => {
-  for (const dir of tmpDirs) {
-    for (const target of [stagingDirFor(dir), dir]) {
-      try {
-        fs.rmSync(target, { recursive: true, force: true })
-      } catch {
-        // 後始末の失敗はテスト結果に影響させない
-      }
-    }
-  }
+  for (const dir of tmpDirs) fs.rmSync(dir, { recursive: true, force: true })
 })
 
 function mkTmp(): string {
@@ -181,12 +162,6 @@ function project(): string {
   return root
 }
 
-function docs(root: string): { architecture: string } {
-  return {
-    architecture: path.join(root, "ARCHITECTURE.md")
-  }
-}
-
 // ---------------------------------------------------------------------------
 // S5: 読み取り系は、どんな異常環境でも exit 0 かつ妥当な JSON
 // ---------------------------------------------------------------------------
@@ -280,370 +255,6 @@ test("S5: 未閉フェンスの ARCHITECTURE でも読み取り系は exit 0(警
   expect((json.warnings as string[]).join("\n")).toContain("フェンス")
 })
 
-// ---------------------------------------------------------------------------
-// S6: 書き込み系の拒否 — 非 0 終了・妥当な JSON・ファイルはバイト単位で不変
-// ---------------------------------------------------------------------------
-
-interface Rejection {
-  name: string
-  args: string[]
-  /** 期待する `error` の値。 */
-  error: string
-  /** 入力 JSON を書き出す場合の中身。`--input` は自動で付ける。 */
-  input?: unknown
-  /** 既定の環境ではなく未閉フェンスの ARCHITECTURE を使う。 */
-  unclosed?: boolean
-  /** 期待する終了コード。既定は「非 0 であること」だけを見る。 */
-  status?: number
-}
-
-const REJECTIONS: Rejection[] = [
-  {
-    name: "stage-architecture に ADR 一覧 の本文を渡す",
-    args: ["stage-architecture"],
-    input: { sections: [{ heading: "ADR 一覧", body: "### ADR-001: x" }] },
-    error: "unknown_heading"
-  },
-  {
-    name: "stage-architecture に廃止済みの overview キーを渡す",
-    args: ["stage-architecture"],
-    input: { sections: [{ heading: "overview", body: "概要" }] },
-    error: "retired_overview_key"
-  },
-  {
-    name: "stage-architecture に未知の見出しを渡す",
-    args: ["stage-architecture"],
-    input: { sections: [{ heading: "自作セクション", body: "本文" }] },
-    error: "unknown_heading"
-  },
-  {
-    name: "stage-architecture に壊れたドメインマップを渡す",
-    args: ["stage-architecture"],
-    input: {
-      sections: [
-        {
-          heading: "ドメインマップ",
-          body: '```json metatron:domains\n{ "frontend": }\n```'
-        }
-      ]
-    },
-    error: "invalid_domains"
-  },
-  {
-    name: "未閉フェンスの ARCHITECTURE への stage-architecture",
-    args: ["stage-architecture"],
-    input: { sections: [{ heading: "技術スタック", body: "- 新しい依存" }] },
-    error: "unclosed_fence",
-    unclosed: true
-  },
-  {
-    name: "stage-architecture に存在しない節の remove を渡す",
-    args: ["stage-architecture"],
-    input: { sections: [{ heading: "テスト方針", remove: true }] },
-    error: "section_not_found"
-  },
-  {
-    name: "stage-architecture に body と remove を同時に渡す",
-    args: ["stage-architecture"],
-    input: {
-      sections: [{ heading: "システム概要", body: "本文", remove: true }]
-    },
-    error: "invalid_input"
-  },
-  {
-    name: "commit-architecture に未知の stagingId",
-    args: [
-      "commit-architecture",
-      "--staging-id",
-      "00000000-0000-4000-8000-000000000000"
-    ],
-    error: "unknown_id"
-  },
-  {
-    name: "commit-architecture に stagingId 無し",
-    args: ["commit-architecture"],
-    error: "missing_staging_id",
-    status: 2
-  }
-]
-
-test("S6: 書き込み系の拒否は非 0 終了・妥当な JSON・ファイル不変", () => {
-  for (const [index, rejection] of REJECTIONS.entries()) {
-    const root = mkTmp()
-    writeFile(root, "metatron.config.json", "{}")
-    writeFile(
-      root,
-      "ARCHITECTURE.md",
-      rejection.unclosed === true ? ARCHITECTURE_UNCLOSED : ARCHITECTURE
-    )
-    const { architecture } = docs(root)
-    const before = snapshot([architecture])
-
-    const args = [...rejection.args]
-    if (rejection.input !== undefined) {
-      const inputPath = writeFile(
-        root,
-        `input-${index}.json`,
-        JSON.stringify(rejection.input)
-      )
-      args.push("--input", inputPath)
-    }
-
-    const run = runCli(args, root)
-    expect(run.status, `${rejection.name}: exit 0 で通ってしまった`).not.toBe(0)
-    if (rejection.status !== undefined) {
-      expect(run.status, rejection.name).toBe(rejection.status)
-    }
-    expect(
-      run.json,
-      `${rejection.name}: stdout が JSON ではない`
-    ).not.toBeNull()
-    const json = run.json as Record<string, unknown>
-    expect(json.ok, rejection.name).toBe(false)
-    expect(json.error, rejection.name).toBe(rejection.error)
-    expect(typeof json.message, rejection.name).toBe("string")
-    if (args[0].startsWith("stage-")) {
-      expect(json.stagingId ?? null, rejection.name).toBeNull()
-    }
-    expectUnchanged(before)
-  }
-})
-
-// ---------------------------------------------------------------------------
-// stage → commit の正常系(CLI 経由の通し)
-// ---------------------------------------------------------------------------
-
-test("stage-architecture → commit-architecture で対象セクションだけが差し替わる", () => {
-  const root = mkTmp()
-  writeFile(root, "metatron.config.json", "{}")
-  const architecture = writeFile(root, "ARCHITECTURE.md", ARCHITECTURE)
-  const inputPath = writeFile(
-    root,
-    "stage.json",
-    JSON.stringify({
-      sections: [{ heading: "技術スタック", body: "- TypeScript\n- Node.js" }],
-      reason: "依存の追加を反映"
-    })
-  )
-
-  const beforeBuf = fs.readFileSync(architecture)
-  const staged = runCli(["stage-architecture", "--input", inputPath], root)
-  expect(staged.status).toBe(0)
-  const stagedJson = staged.json as Record<string, unknown>
-  expect(stagedJson.ok).toBe(true)
-  expect(stagedJson.valid).toBe(true)
-  expect(typeof stagedJson.stagingId).toBe("string")
-  expect(stagedJson.next).toBe(
-    `metatron-run metatron.mjs commit-architecture --staging-id ${stagedJson.stagingId as string}`
-  )
-  const diff = stagedJson.diff as Record<string, unknown>
-  expect(diff.unified as string).toContain("+- Node.js")
-
-  // stage は書き込まない。
-  expect(fs.readFileSync(architecture).equals(beforeBuf)).toBe(true)
-
-  const committed = runCli(
-    ["commit-architecture", "--staging-id", stagedJson.stagingId as string],
-    root
-  )
-  expect(committed.status).toBe(0)
-  const committedJson = committed.json as Record<string, unknown>
-  expect(committedJson.ok).toBe(true)
-  expect(committedJson.written).toBe(true)
-  expect(committedJson.path).toBe(architecture)
-
-  const after = fs.readFileSync(architecture, "utf8")
-  const beforeDoc = parseArchitecture(beforeBuf.toString("utf8"))
-  const afterDoc = parseArchitecture(after)
-
-  expect(findSection(afterDoc, "技術スタック")?.body).toContain("- Node.js")
-  // 対象セクション以外はバイト単位で不変。
-  expect(afterDoc.preamble).toBe(beforeDoc.preamble)
-  for (const heading of ["システム概要", "ドメインマップ", "規約"]) {
-    expect(
-      findSection(afterDoc, heading)?.raw,
-      `${heading} が変化している`
-    ).toBe(findSection(beforeDoc, heading)?.raw)
-  }
-
-  // 単回使用: 同じ stagingId での再 commit は失敗する。
-  const again = runCli(
-    ["commit-architecture", "--staging-id", stagedJson.stagingId as string],
-    root
-  )
-  expect(again.status).not.toBe(0)
-  expect((again.json as Record<string, unknown>).error).toBe("already_used")
-})
-
-// ---------------------------------------------------------------------------
-// 巨大な文書での diff の省略
-//
-// 上限を超えると `diff.unified` は案内文だけになる。呼び出し元が「提示できる差分が
-// 返っていない」ことを機械的に判別できなければ、省略されたまま承認を求めてしまう。
-// ---------------------------------------------------------------------------
-
-function stackLines(count: number): string[] {
-  return Array.from(
-    { length: count },
-    (_, index) => `- dep-${String(index).padStart(4, "0")}`
-  )
-}
-
-function architectureWithStack(stack: readonly string[]): string {
-  return [
-    "# ARCHITECTURE",
-    "",
-    "## システム概要",
-    "",
-    "概要です。",
-    "",
-    "## 技術スタック",
-    "",
-    ...stack,
-    "",
-    "## 規約",
-    "",
-    "規約です。",
-    ""
-  ].join("\n")
-}
-
-// CLI の行数え(末尾の改行 1 個は行として数えない)に合わせる。
-function lineCount(text: string): number {
-  return text.replace(/\n$/, "").split("\n").length
-}
-
-function stageDiff(root: string, input: unknown): Record<string, unknown> {
-  const inputPath = writeFile(root, "stage.json", JSON.stringify(input))
-  const staged = runCli(["stage-architecture", "--input", inputPath], root)
-  expect(staged.status, staged.stdout).toBe(0)
-  const json = staged.json as Record<string, unknown>
-  expect(json.ok).toBe(true)
-  return json.diff as Record<string, unknown>
-}
-
-test("MAX_DIFF_LINES を超える文書では diff の省略が機械的に判別できる", () => {
-  const root = mkTmp()
-  writeFile(root, "metatron.config.json", "{}")
-  const stack = stackLines(MAX_DIFF_LINES + 100)
-  const before = architectureWithStack(stack)
-  expect(lineCount(before)).toBeGreaterThan(MAX_DIFF_LINES)
-  writeFile(root, "ARCHITECTURE.md", before)
-
-  const diff = stageDiff(root, {
-    sections: [{ heading: "技術スタック", body: "- TypeScript\n- Node.js" }],
-    reason: "依存の整理"
-  })
-
-  expect(diff.truncated, "省略されたことが出力から判別できない").toBe(true)
-  expect(typeof diff.truncatedReason, "省略の理由が返っていない").toBe("string")
-  expect(diff.beforeLines).toBe(lineCount(before))
-  expect(diff.afterLines).toBeGreaterThan(0)
-  expect(diff.maxLines).toBe(MAX_DIFF_LINES)
-})
-
-test("diff が省略されても sections には完全な before / after が残る", () => {
-  const root = mkTmp()
-  writeFile(root, "metatron.config.json", "{}")
-  const stack = stackLines(MAX_DIFF_LINES + 100)
-  writeFile(root, "ARCHITECTURE.md", architectureWithStack(stack))
-
-  const diff = stageDiff(root, {
-    sections: [{ heading: "技術スタック", body: "- TypeScript\n- Node.js" }]
-  })
-
-  expect(diff.truncated).toBe(true)
-  const sections = diff.sections as {
-    heading: string
-    before: string | null
-    after: string | null
-  }[]
-  const section = sections.find((entry) => entry.heading === "技術スタック")
-  expect(section, "対象セクションが sections に無い").toBeDefined()
-  const body = section?.before ?? ""
-  // 代替提示の材料になるのは全文だけ。先頭と末尾の両方が欠けていないことを見る。
-  expect(body).toContain(stack[0])
-  expect(body).toContain(stack[stack.length - 1])
-  expect(lineCount(body)).toBeGreaterThanOrEqual(stack.length)
-  expect(section?.after ?? "").toContain("- Node.js")
-})
-
-test("MAX_DIFF_LINES 以下なら省略されず unified がそのまま返る", () => {
-  const root = mkTmp()
-  writeFile(root, "metatron.config.json", "{}")
-  const stack = stackLines(MAX_DIFF_LINES - 200)
-  const before = architectureWithStack(stack)
-  expect(lineCount(before)).toBeLessThanOrEqual(MAX_DIFF_LINES)
-  writeFile(root, "ARCHITECTURE.md", before)
-
-  const diff = stageDiff(root, {
-    sections: [
-      { heading: "技術スタック", body: [...stack, "- dep-added"].join("\n") }
-    ]
-  })
-
-  expect(diff.truncated, "省略していないのに truncated が立っている").toBe(
-    false
-  )
-  expect(diff.truncatedReason).toBeNull()
-  expect(diff.beforeLines).toBe(lineCount(before))
-  expect(diff.unified as string).toContain("+- dep-added")
-})
-
-test("S9: 廃止した種別の staging は commit-architecture が受け付けず、対象ファイルは不変", () => {
-  const root = project()
-  const archPath = path.join(root, "ARCHITECTURE.md")
-  const before = fs.readFileSync(archPath, "utf8")
-
-  // 改修前の stage-adr が残した staging を模す。recordHash も打ち直し、改竄ではなく
-  // 廃止した種別として unknown_id で拒否されることを確かめる。
-  const archInput = writeFile(
-    root,
-    "a.json",
-    JSON.stringify({
-      sections: [{ heading: "システム概要", body: "新しい概要。" }]
-    })
-  )
-  const staged = runCli(["stage-architecture", "--input", archInput], root)
-  const stagingId = (staged.json as Record<string, unknown>).stagingId as string
-  const recordPath = path.join(stagingDirFor(root), `${stagingId}.json`)
-  const record = JSON.parse(fs.readFileSync(recordPath, "utf8"))
-  const legacy = { ...record, kind: "adr" }
-  legacy.recordHash = computeRecordHash(legacy)
-  fs.writeFileSync(recordPath, JSON.stringify(legacy))
-
-  const run = runCli(["commit-architecture", "--staging-id", stagingId], root)
-  expect(run.status).toBe(1)
-  expect(run.json).toMatchObject({ ok: false, error: "unknown_id" })
-  expect(fs.readFileSync(archPath, "utf8")).toBe(before)
-})
-
-test("S12: ロックが取られている間、commit-architecture は lock_timeout で失敗し、書き換えない", () => {
-  const root = project()
-  const archPath = path.join(root, "ARCHITECTURE.md")
-  const before = fs.readFileSync(archPath, "utf8")
-  const input = writeFile(
-    root,
-    "a.json",
-    JSON.stringify({
-      sections: [{ heading: "システム概要", body: "新しい概要。" }]
-    })
-  )
-  const staged = runCli(["stage-architecture", "--input", input], root)
-  const stagingId = (staged.json as Record<string, unknown>).stagingId as string
-  fs.writeFileSync(lockPathFor(archPath), "held\n")
-
-  const run = runCli(["commit-architecture", "--staging-id", stagingId], root)
-  expect(run.status).toBe(1)
-  expect(run.json).toMatchObject({ ok: false, error: "lock_timeout" })
-  expect(fs.readFileSync(archPath, "utf8")).toBe(before)
-
-  // ロックが外れれば、同じ staging で書き込める。
-  fs.rmSync(lockPathFor(archPath))
-  const ok = runCli(["commit-architecture", "--staging-id", stagingId], root)
-  expect(ok.status).toBe(0)
-})
-
 test("S13: 廃止したサブコマンドは unknown_subcommand で終了コード 2、get の対象は unknown_target で終了コード 0", () => {
   const root = project()
   const before = snapshot([path.join(root, "ARCHITECTURE.md")])
@@ -666,6 +277,19 @@ test("S13: 廃止したサブコマンドは unknown_subcommand で終了コー�
       error: "unknown_subcommand"
     })
   }
+  const inputPath = writeFile(
+    root,
+    "input.json",
+    JSON.stringify({ sections: [{ heading: "システム概要", body: "x" }] })
+  )
+  for (const args of [
+    ["stage-architecture", "--input", inputPath],
+    ["commit-architecture", "--staging-id", "x"]
+  ]) {
+    const run = runCli(args, root)
+    expect(run.status, args[0]).toBe(2)
+    expect(run.json?.error, args[0]).toBe("unknown_subcommand")
+  }
   for (const target of ["adr", "gotchas", "gotchas-template"]) {
     const run = runCli(["get", target], root)
     expect(run.status, target).toBe(0)
@@ -685,62 +309,57 @@ test("S14: get config は gotchas と features を返さず、案内は残るサ
   expect(json.features).toBeUndefined()
   expect(Object.keys(json.cli as Record<string, unknown>).sort()).toEqual([
     "command",
-    "commitArchitecture",
     "initConfig",
     "moveArchitecture",
-    "path",
-    "stageArchitecture"
+    "path"
   ])
   const cli = json.cli as Record<string, string>
   expect(cli.command).toBe("metatron-run metatron.mjs")
-  expect(cli.stageArchitecture).toBe(
-    "metatron-run metatron.mjs stage-architecture --input <path>"
-  )
-  expect(cli.commitArchitecture).toBe(
-    "metatron-run metatron.mjs commit-architecture --staging-id <id>"
-  )
-  expect(Object.keys(json.inputSchemas as Record<string, unknown>)).toEqual([
-    "stage-architecture"
-  ])
+  expect(json).not.toHaveProperty("inputSchemas")
 })
 
-test("S15: 残った ## ADR 一覧 は diff-architecture が legacy_section を出し、stage-architecture の remove で消せる", () => {
+test("S15: 英語の見出しと書式外の内容がある文書を、警告も候補も無く原文のまま返す", () => {
   const root = project()
-  const archPath = path.join(root, "ARCHITECTURE.md")
-  const original = fs.readFileSync(archPath, "utf8")
-  fs.writeFileSync(
-    archPath,
-    `${original.replace(/\n+$/, "")}\n\n## ADR 一覧\n\n### ADR-001: 古い判断\n`
-  )
+  const source = [
+    "---",
+    "owner: docs",
+    "---",
+    "# Guide",
+    "",
+    "Read this first.",
+    "",
+    "@docs/setup.md",
+    "",
+    "## System Overview",
+    "",
+    "A small API.",
+    "",
+    "## Contributing",
+    "",
+    "Open an issue.",
+    "",
+    "## Contributing",
+    "",
+    "Second one.",
+    ""
+  ].join("\n")
+  writeFile(root, "ARCHITECTURE.md", source)
 
-  const diff = runCli(["diff-architecture"], root)
-  const findings = (diff.json as Record<string, unknown>).findings as {
-    kind: string
-    section: string
-  }[]
-  expect(findings).toContainEqual(
-    expect.objectContaining({ kind: "legacy_section", section: "ADR 一覧" })
-  )
-
-  const input = writeFile(
-    root,
-    "remove.json",
-    JSON.stringify({ sections: [{ heading: "ADR 一覧", remove: true }] })
-  )
-  const staged = runCli(["stage-architecture", "--input", input], root)
-  expect(staged.status, staged.stdout).toBe(0)
-  const stagingId = (staged.json as Record<string, unknown>).stagingId as string
-  const committed = runCli(
-    ["commit-architecture", "--staging-id", stagingId],
-    root
-  )
-  expect(committed.status, committed.stdout).toBe(0)
-  const after = fs.readFileSync(archPath, "utf8")
-  expect(after).not.toContain("## ADR 一覧")
-  expect(after.replace(/\n+$/, "")).toBe(original.replace(/\n+$/, ""))
+  const diff = runCli(["diff-architecture"], root).json as Record<
+    string,
+    unknown
+  >
+  expect(diff.findings).toEqual([])
+  expect(diff.warnings).toEqual([])
+  const got = runCli(["get", "architecture"], root).json as Record<
+    string,
+    unknown
+  >
+  expect(got.warnings).toEqual([])
+  expect(got.text).toBe(source)
 })
 
-test("S16: get architecture と stage-architecture は行数を返し、200 行を超えたときだけ警告する", () => {
+test("S16: get architecture は行数を返し、200 行を超えたときだけ警告する", () => {
   for (const eol of ["\n", "\r\n"]) {
     for (const total of [200, 201]) {
       const root = project()
@@ -768,23 +387,6 @@ test("S16: get architecture と stage-architecture は行数を返し、200 行�
       expect(got.lineLimit).toBe(200)
       const getWarnings = got.warnings as string[]
       expect(getWarnings.some((w) => w.includes("目安の 200 行"))).toBe(over)
-
-      const input = writeFile(
-        root,
-        "same.json",
-        JSON.stringify({
-          sections: [{ heading: "テスト方針", body: body.join("\n") }]
-        })
-      )
-      const staged = runCli(["stage-architecture", "--input", input], root)
-        .json as Record<string, unknown>
-      expect(staged.lineCount, eol).toBe(total)
-      expect(
-        (staged.diff as Record<string, unknown>).afterLines,
-        "diff と同じ数え方"
-      ).toBe(total)
-      const stageWarnings = staged.warnings as string[]
-      expect(stageWarnings.some((w) => w.includes("目安の 200 行"))).toBe(over)
     }
   }
 })
@@ -803,30 +405,6 @@ test("S10: get config は rules を返さず、stage-rules / commit-rules / get 
   }
   const get = runCli(["get", "rules"], root)
   expect((get.json as Record<string, unknown>).error).toBe("unknown_target")
-})
-
-test("S11: 禁止事項・テスト方針が無い ARCHITECTURE で diff-architecture が section_missing を出し、規約は出さない", () => {
-  const root = project()
-  writeFile(
-    root,
-    "ARCHITECTURE.md",
-    "# ARCHITECTURE\n\n## システム概要\n\n概要。\n\n## コマンド定義\n\n| 種別 | コマンド |\n| --- | --- |\n| test | `pnpm test` |\n"
-  )
-
-  const r = runCli(["diff-architecture"], root)
-  expect(r.status).toBe(0)
-  const findings = (r.json as Record<string, unknown>).findings as {
-    kind: string
-    section?: string
-  }[]
-  const missing = findings
-    .filter((f) => f.kind === "section_missing")
-    .map((f) => f.section)
-  expect(missing).toContain("禁止事項")
-  expect(missing).toContain("変更時の追随")
-  expect(missing).toContain("テスト方針")
-  expect(missing).not.toContain("規約")
-  expect(missing).not.toContain("保護パス")
 })
 
 test("IC1: init-config は metatron.config.json が無ければ最小の設定を作り、あれば書き換えない", () => {
@@ -1033,6 +611,242 @@ test("IC2: 設定ファイルの場所に切れた symlink があれば、作れ
 })
 
 // ---------------------------------------------------------------------------
+// document: 管理する文書の選択
+// ---------------------------------------------------------------------------
+
+test("DC1: paths.architecture に CLAUDE.md と書いても、move-architecture は移さない", () => {
+  const root = mkTmp()
+  const source = "# 指示\n\n- 決まり\n"
+  writeFile(
+    root,
+    "metatron.config.json",
+    '{ "version": 1, "paths": { "architecture": "CLAUDE.md" } }\n'
+  )
+  writeFile(root, "CLAUDE.md", source)
+  const moved = runCli(["move-architecture", "--from", "CLAUDE.md"], root)
+  expect(moved.status).not.toBe(0)
+  expect(moved.json).toMatchObject({ error: "not_a_candidate" })
+  expect(fs.readFileSync(path.join(root, "CLAUDE.md"), "utf8")).toBe(source)
+})
+
+test("DC2: 選んだ文書を読み、行数の目安は ARCHITECTURE.md のときだけ警告する", () => {
+  const root = mkTmp()
+  const text = `# 指示\n${"- 決まり\n".repeat(200)}`
+  writeFile(root, "CLAUDE.md", text)
+  writeFile(root, "ARCHITECTURE.md", text)
+  writeFile(
+    root,
+    "metatron.config.json",
+    '{"version":1,"document":"CLAUDE.md"}'
+  )
+  const config = runCli(["get", "config"], root).json as Record<string, unknown>
+  expect(config).toMatchObject({
+    document: "CLAUDE.md",
+    architecture: { relative: "CLAUDE.md", exists: true }
+  })
+  expect(runCli(["get", "architecture"], root).json).toMatchObject({
+    ok: true,
+    path: path.join(root, "CLAUDE.md"),
+    lineCount: 201,
+    warnings: []
+  })
+
+  writeFile(root, "metatron.config.json", '{"version":1}')
+  const architecture = runCli(["get", "architecture"], root).json as {
+    warnings: string[]
+  }
+  expect(architecture.warnings).toHaveLength(1)
+})
+
+test("DC3: CLAUDE.md が同じリポジトリの AGENTS.md へのリンクでも読む", () => {
+  const root = mkTmp()
+  writeFile(
+    root,
+    "metatron.config.json",
+    '{"version":1,"document":"CLAUDE.md"}'
+  )
+  writeFile(root, "AGENTS.md", "# 指示\n\n## 目印\n\n本文\n")
+  fs.symlinkSync("AGENTS.md", path.join(root, "CLAUDE.md"))
+  expect(runCli(["get", "architecture"], root).json).toMatchObject({
+    ok: true,
+    headings: ["目印"]
+  })
+})
+
+test("DC4: CLAUDE.md か AGENTS.md のリンク先の文書は、移すとリンクが切れるので移さない", () => {
+  for (const name of ["CLAUDE.md", "AGENTS.md"]) {
+    const root = mkTmp()
+    fs.mkdirSync(path.join(root, ".git"))
+    writeFile(root, "docs/ARCHITECTURE.md", "# x\n")
+    fs.symlinkSync("docs/ARCHITECTURE.md", path.join(root, name))
+    const r = runCli(
+      ["move-architecture", "--from", "docs/ARCHITECTURE.md"],
+      root
+    )
+    expect(r.status, name).toBe(1)
+    expect(r.json, name).toMatchObject({
+      error: "source_linked",
+      written: false
+    })
+    expect(fs.readFileSync(path.join(root, name), "utf8"), name).toBe("# x\n")
+  }
+})
+
+test("DC5: 選んだ文書が無く ARCHITECTURE.md が残っていれば、update を案内する", () => {
+  const root = mkTmp()
+  writeFile(
+    root,
+    "metatron.config.json",
+    '{"version":1,"document":"CLAUDE.md"}'
+  )
+  const message = (): string =>
+    (runCli(["get", "architecture"], root).json as { message: string }).message
+  expect(message()).toContain("/metatron:init")
+  writeFile(root, "ARCHITECTURE.md", "# x\n")
+  expect(message()).toContain("/metatron:update")
+  expect(message()).not.toContain("/metatron:init")
+})
+
+test("DC7: 残った ARCHITECTURE.md がリポジトリの外を指すリンクなら、update での移動を案内しない", () => {
+  const root = mkTmp()
+  const outside = path.join(mkTmp(), "secret.md")
+  fs.writeFileSync(outside, "secret\n")
+  writeFile(
+    root,
+    "metatron.config.json",
+    '{"version":1,"document":"CLAUDE.md"}'
+  )
+  fs.symlinkSync(outside, path.join(root, "ARCHITECTURE.md"))
+  const { message } = runCli(["get", "architecture"], root).json as {
+    message: string
+  }
+  expect(message).not.toContain("/metatron:update")
+})
+
+test("DC6: CLAUDE.md を選んだときの --architecture の拒否は、paths.architecture を案内しない", () => {
+  const root = mkTmp()
+  writeFile(root, "CLAUDE.md", "# x\n")
+  const message = (): string =>
+    (
+      runCli(["check", "--architecture", "a/ARCHITECTURE.md"], root).json as {
+        message: string
+      }
+    ).message
+  writeFile(root, "metatron.config.json", '{"version":1}')
+  expect(message()).toContain("paths.architecture に挙げる")
+  writeFile(
+    root,
+    "metatron.config.json",
+    '{"version":1,"document":"CLAUDE.md"}'
+  )
+  expect(message()).not.toContain("paths.architecture に挙げる")
+})
+
+const configPathOf = (root: string): string =>
+  path.join(root, "metatron.config.json")
+
+test("IC3: init-config --document は、設定が無ければ document を書いて作る", () => {
+  const root = mkTmp()
+  fs.mkdirSync(path.join(root, ".git"))
+  const r = runCli(["init-config", "--document", "CLAUDE.md"], root)
+  expect(r.status).toBe(0)
+  expect(r.json).toMatchObject({
+    configCreated: true,
+    written: true,
+    document: "CLAUDE.md"
+  })
+  expect(JSON.parse(fs.readFileSync(configPathOf(root), "utf8"))).toStrictEqual(
+    { version: 1, document: "CLAUDE.md" }
+  )
+})
+
+test("IC4: init-config --document は、ほかのキーと字下げを保って document だけを加える", () => {
+  const root = mkTmp()
+  const body =
+    '{\n\t"$schema": "x",\n\t"version": 1,\n\t"injection": {\n\t\t"excludeAgentTypes": [\n\t\t\t"Explore"\n\t\t]\n\t},\n\t"paths": {\n\t\t"architecture": "a/ARCHITECTURE.md"\n\t}'
+  writeFile(root, "metatron.config.json", `${body}\n}\n`)
+  const r = runCli(["init-config", "--document", "AGENTS.md"], root)
+  expect(r.status).toBe(0)
+  expect(r.json).toMatchObject({
+    configCreated: false,
+    written: true,
+    document: "AGENTS.md",
+    warnings: [
+      "document が AGENTS.md のため、paths.architecture を無視します。"
+    ]
+  })
+  expect(fs.readFileSync(configPathOf(root), "utf8")).toBe(
+    `${body},\n\t"document": "AGENTS.md"\n}\n`
+  )
+})
+
+test("IC9: init-config --document は、CRLF の設定を CRLF のまま書く", () => {
+  const root = mkTmp()
+  writeFile(root, "metatron.config.json", '{\r\n  "version": 1\r\n}\r\n')
+  expect(runCli(["init-config", "--document", "CLAUDE.md"], root).status).toBe(
+    0
+  )
+  expect(fs.readFileSync(configPathOf(root), "utf8")).toBe(
+    '{\r\n  "version": 1,\r\n  "document": "CLAUDE.md"\r\n}\r\n'
+  )
+})
+
+test("IC5: init-config --document は、既に同じ値なら書き換えない", () => {
+  const root = mkTmp()
+  const body = '{"document":"CLAUDE.md",   "version":1}'
+  writeFile(root, "metatron.config.json", body)
+  const r = runCli(["init-config", "--document", "CLAUDE.md"], root)
+  expect(r.status).toBe(0)
+  expect(r.json).toMatchObject({ written: false, document: "CLAUDE.md" })
+  expect(fs.readFileSync(configPathOf(root), "utf8")).toBe(body)
+})
+
+test("IC6: init-config --document は、3 つの名前のほかを invalid_option で拒否する", () => {
+  for (const name of ["README.md", "claude.md"]) {
+    const root = mkTmp()
+    fs.mkdirSync(path.join(root, ".git"))
+    const r = runCli(["init-config", "--document", name], root)
+    expect(r.status, name).toBe(2)
+    expect(r.json, name).toMatchObject({ error: "invalid_option" })
+    expect(fs.existsSync(configPathOf(root)), name).toBe(false)
+  }
+})
+
+test("IC7: init-config --document は、読めない設定を invalid_config で拒否し、書き換えない", () => {
+  for (const body of ["{ bad", '{"version":99}', "[]"]) {
+    const root = mkTmp()
+    writeFile(root, "metatron.config.json", body)
+    const r = runCli(["init-config", "--document", "CLAUDE.md"], root)
+    expect(r.status, body).toBe(1)
+    expect(r.json, body).toMatchObject({
+      error: "invalid_config",
+      written: false
+    })
+    expect(fs.readFileSync(configPathOf(root), "utf8"), body).toBe(body)
+  }
+
+  const outside = path.join(mkTmp(), "cfg.json")
+  fs.writeFileSync(outside, '{"version":1}')
+  const root = mkTmp()
+  fs.mkdirSync(path.join(root, ".git"))
+  fs.symlinkSync(outside, configPathOf(root))
+  const r = runCli(["init-config", "--document", "CLAUDE.md"], root)
+  expect(r.status).toBe(1)
+  expect(r.json).toMatchObject({ error: "invalid_config" })
+  expect(fs.readFileSync(outside, "utf8")).toBe('{"version":1}')
+})
+
+test("IC8: --document を省けば、既存の設定を書き換えずに今の document を返す", () => {
+  const root = mkTmp()
+  const body = '{"version":1,"document":"AGENTS.md"}'
+  writeFile(root, "metatron.config.json", body)
+  const r = runCli(["init-config"], root)
+  expect(r.status).toBe(0)
+  expect(r.json).toMatchObject({ written: false, document: "AGENTS.md" })
+  expect(fs.readFileSync(configPathOf(root), "utf8")).toBe(body)
+})
+
+// ---------------------------------------------------------------------------
 // --architecture: フォルダの文書を対象にする
 // ---------------------------------------------------------------------------
 
@@ -1082,7 +896,7 @@ test("AT1: get architecture と get domains は --architecture の文書を読�
   expect(domains.json?.path).toBe(path.join(root, FOLDER_DOC))
 })
 
-test("AT2: 挙げていない文書は、読み取りでは exit 0、stage では exit 2 で拒否する", () => {
+test("AT2: 挙げていない文書は exit 0 のまま unknown_architecture で拒否する", () => {
   const root = folderProject()
   writeFile(root, "other/ARCHITECTURE.md", "# ARCHITECTURE\n")
   for (const args of [
@@ -1100,77 +914,6 @@ test("AT2: 挙げていない文書は、読み取りでは exit 0、stage で�
       expect(result.json?.error).toBe("unknown_architecture")
     }
   }
-
-  const input = writeFile(
-    root,
-    "input.json",
-    JSON.stringify({ sections: [{ heading: "システム概要", body: "x" }] })
-  )
-  const before = snapshot([path.join(root, "other/ARCHITECTURE.md")])
-  const staged = runCli(
-    [
-      "stage-architecture",
-      "--input",
-      input,
-      "--architecture",
-      "other/ARCHITECTURE.md"
-    ],
-    root
-  )
-  expect(staged.status).toBe(2)
-  expect(staged.json?.error).toBe("unknown_architecture")
-  expectUnchanged(before)
-})
-
-test("AT3: stage と commit はフォルダの文書だけを書き換え、commit の --architecture は staging と照らす", () => {
-  const root = folderProject()
-  const input = writeFile(
-    root,
-    "input.json",
-    JSON.stringify({
-      sections: [{ heading: "システム概要", body: "新しい概要です。" }]
-    })
-  )
-  const rootBefore = snapshot([path.join(root, "ARCHITECTURE.md")])
-  const staged = runCli(
-    ["stage-architecture", "--input", input, "--architecture", FOLDER_DOC],
-    root
-  )
-  expect(staged.status).toBe(0)
-  expect(staged.json?.path).toBe(path.join(root, FOLDER_DOC))
-  expect(
-    String((staged.json?.diff as { unified?: string } | undefined)?.unified)
-  ).toContain(`--- ${FOLDER_DOC} (現行)`)
-  const stagingId = String(staged.json?.stagingId)
-
-  const mismatch = runCli(
-    [
-      "commit-architecture",
-      "--staging-id",
-      stagingId,
-      "--architecture",
-      "ARCHITECTURE.md"
-    ],
-    root
-  )
-  expect(mismatch.status).toBe(2)
-  expect(mismatch.json?.error).toBe("architecture_mismatch")
-
-  const committed = runCli(
-    [
-      "commit-architecture",
-      "--staging-id",
-      stagingId,
-      "--architecture",
-      FOLDER_DOC
-    ],
-    root
-  )
-  expect(committed.status).toBe(0)
-  expect(fs.readFileSync(path.join(root, FOLDER_DOC), "utf8")).toContain(
-    "新しい概要です。"
-  )
-  expectUnchanged(rootBefore)
 })
 
 test("AT4: diff-architecture はフォルダの文書をそのフォルダを基準に走査する", () => {
@@ -1197,177 +940,65 @@ test("AT4: diff-architecture はフォルダの文書をそのフォルダを基
   expect(unknown.json?.error).toBe("unknown_architecture")
 })
 
-test("AT5: commit は staging を読む前に --architecture を検査し、未作成のフォルダの文書は --architecture 付きの stage を案内する", () => {
+test("AT5: 未作成のフォルダの文書は not_created を返す", () => {
   const root = folderProject()
-  const unknown = runCli(
-    [
-      "commit-architecture",
-      "--staging-id",
-      "missing",
-      "--architecture",
-      "other/ARCHITECTURE.md"
-    ],
-    root
-  )
-  expect(unknown.status).toBe(2)
-  expect(unknown.json?.error).toBe("unknown_architecture")
-
   fs.rmSync(path.join(root, FOLDER_DOC))
   const missing = runCli(
     ["get", "architecture", "--architecture", FOLDER_DOC],
     root
   )
   expect(missing.json?.error).toBe("not_created")
-  expect(String(missing.json?.message)).toContain(
-    `stage-architecture --architecture ${FOLDER_DOC}`
+  expect(missing.json?.message).toBe(
+    `${path.join(root, FOLDER_DOC)} は未作成です。`
   )
 })
 
-// ---------------------------------------------------------------------------
-// diff.sections[].subsections(小見出しごとの差分)
-// ---------------------------------------------------------------------------
-
-interface SubsectionOut {
-  heading: string | null
-  before: string | null
-  after: string | null
-  changed: boolean
-  unified: string
-  truncated: boolean
-}
-
-function stageSubsections(
-  beforeBody: string,
-  afterBody: string
-): SubsectionOut[] {
+test("AT6: 未作成の正本は init を案内し、移す候補があるときは update での移動を案内する", () => {
   const root = mkTmp()
-  writeFile(root, "metatron.config.json", "{}")
-  writeFile(
-    root,
-    "ARCHITECTURE.md",
-    `# ARCHITECTURE\n\n## システム概要\n\n${beforeBody}\n## 規約\n\n規約です。\n`
+  writeFile(root, "metatron.config.json", '{"version":1}')
+  const target = path.join(root, "ARCHITECTURE.md")
+  expect(runCli(["get", "architecture"], root).json?.message).toBe(
+    `${target} は未作成です。/metatron:init で作成します。`
   )
-  const diff = stageDiff(root, {
-    sections: [{ heading: "システム概要", body: afterBody }]
-  })
-  const sections = diff.sections as {
-    heading: string
-    subsections: SubsectionOut[]
-  }[]
-  return sections.find((s) => s.heading === "システム概要")?.subsections ?? []
-}
-
-test("小見出しの構成が同じなら、変えた小見出しだけが changed と unified を持つ", () => {
-  const subs = stageSubsections(
-    "### A\na1\n\n### B\nb1\n",
-    "### A\na1\n\n### B\nb2\n"
+  writeFile(root, "docs/ARCHITECTURE.md", ARCHITECTURE)
+  expect(runCli(["get", "architecture"], root).json?.message).toBe(
+    `${target} は未作成です。docs/ARCHITECTURE.md を /metatron:update で移します。`
   )
-  expect(subs.map((s) => [s.heading, s.changed])).toEqual([
-    ["A", false],
-    ["B", true]
-  ])
-  expect(subs[0].unified).toBe("")
-  expect(subs[1].unified).toContain("+b2")
-  expect(subs[1].unified).toContain("システム概要 / B (現行)")
-  expect(subs[1].truncated).toBe(false)
 })
 
-test("小見出しの無いセクションを小見出しで分けると、セクション全体の単位を 1 つ返す", () => {
-  const subs = stageSubsections(
-    "- a\n- b\n",
-    "概要。\n\n### A\n\n- a\n\n### B\n\n- b\n"
-  )
-  expect(subs).toHaveLength(1)
-  expect(subs[0]).toMatchObject({ heading: null, changed: true })
-  expect(subs[0].before?.trim()).toBe("- a\n- b")
-  expect(subs[0].unified).toContain("システム概要 (現行)")
-  expect(subs[0].unified).toContain("+### A")
-})
-
-test("小見出しの追加・削除・改名・並べ替えは、セクション全体の単位を 1 つ返す", () => {
-  const cases: [string, string][] = [
-    ["### A\na\n", "### A\na\n\n### B\nb\n"],
-    ["### A\na\n\n### B\nb\n", "### A\na\n"],
-    ["### A\na\n", "### A2\na\n"],
-    ["### A\na\n\n### B\nb\n", "### B\nb\n\n### A\na\n"],
-    ["### A\na\n", "前置き\n\n### A\na\n"]
-  ]
-  for (const [before, after] of cases) {
-    const subs = stageSubsections(before, after)
-    expect(subs, `${before} → ${after}`).toHaveLength(1)
-    expect(subs[0]).toMatchObject({ heading: null, changed: true })
-    expect(subs[0].unified).not.toBe("")
+test.skipIf(process.getuid?.() === 0)(
+  "AT8: 権限で読めない正本は、init を案内しない",
+  () => {
+    const root = mkTmp()
+    writeFile(root, "metatron.config.json", '{"version":1}')
+    const target = writeFile(root, "ARCHITECTURE.md", ARCHITECTURE)
+    fs.chmodSync(target, 0o000)
+    try {
+      expect(runCli(["get", "architecture"], root).json?.message).toBe(
+        `${target} を読めません。権限などを確かめてください。`
+      )
+    } finally {
+      fs.chmodSync(target, 0o644)
+    }
   }
-})
+)
 
-test("冒頭の散文を持つ同じ構成のセクションは、(冒頭) と小見出しを組にする", () => {
-  const subs = stageSubsections("前置き\n### A\na\n", "前置き2\n### A\na\n")
-  expect(subs.map((s) => [s.heading, s.changed])).toEqual([
-    [null, true],
-    ["A", false]
-  ])
-  expect(subs[0].unified).toContain("システム概要 / (冒頭) (現行)")
-})
-
-test("行数の上限を超える小見出しは truncated になり、before / after に全文が残る", () => {
-  const big = (tag: string) =>
-    Array.from({ length: 1600 }, (_, i) => `- ${tag}${i}`).join("\n")
-  const subs = stageSubsections(`### A\n${big("x")}\n`, `### A\n${big("y")}\n`)
-  expect(subs).toHaveLength(1)
-  expect(subs[0].changed).toBe(true)
-  expect(subs[0].truncated).toBe(true)
-  expect(subs[0].after).toContain("- y1599")
-  expect(subs[0].before).toContain("- x1599")
-})
-
-test("最後でない小見出しの空行だけの差も changed にする", () => {
-  const subs = stageSubsections(
-    "### A\na\n\n### B\nb\n",
-    "### A\na\n\n\n\n### B\nb\n"
-  )
-  expect(subs.map((s) => [s.heading, s.changed])).toEqual([
-    ["A", true],
-    ["B", false]
-  ])
-})
-
-test("小見出しの行の空白だけの差も changed にする", () => {
-  const subs = stageSubsections(
-    "### A\na\n\n### B\nb\n",
-    "### A   \na\n\n### B\nb\n"
-  )
-  expect(subs.map((s) => [s.heading, s.changed])).toEqual([
-    ["A", true],
-    ["B", false]
-  ])
-})
-
-test("どの要素にも出ない空白の差は、セクション全体の単位を 1 つ返す", () => {
-  const subs = stageSubsections("\n\n\n### A\na\n", "\n### A\na\n")
-  expect(subs).toHaveLength(1)
-  expect(subs[0]).toMatchObject({ heading: null, changed: true })
-})
-
-test("空の本文のセクションを追加すると、見出しだけの単位を 1 つ返す", () => {
+test("AT7: 移せない拡張子の候補は、未作成の案内に載せない", () => {
   const root = mkTmp()
-  writeFile(root, "metatron.config.json", "{}")
   writeFile(
     root,
-    "ARCHITECTURE.md",
-    "# ARCHITECTURE\n\n## システム概要\n\n概要。\n"
+    "metatron.config.json",
+    '{"version":1,"paths":{"architecture":["docs/ARCH.md","x.txt"]}}'
   )
-  const diff = stageDiff(root, {
-    sections: [{ heading: "テスト方針", body: "\n" }]
-  })
-  const section = (
-    diff.sections as { heading: string; subsections: SubsectionOut[] }[]
-  ).find((s) => s.heading === "テスト方針")
-  expect(section?.subsections).toHaveLength(1)
-  expect(section?.subsections[0]).toMatchObject({
-    heading: null,
-    before: null,
-    changed: true
-  })
+  writeFile(root, "x.txt", "x\n")
+  const target = path.join(root, "ARCHITECTURE.md")
+  expect(runCli(["get", "architecture"], root).json?.message).toBe(
+    `${target} は未作成です。/metatron:init で作成します。`
+  )
+  writeFile(root, "docs/ARCH.md", ARCHITECTURE)
+  expect(runCli(["get", "architecture"], root).json?.message).toBe(
+    `${target} は未作成です。docs/ARCH.md を /metatron:update で移します。`
+  )
 })
 
 // #290: docRoot の外を指す symlink の文書は、本文を出さずに理由を返す。
@@ -1403,22 +1034,6 @@ test("OR2: get architecture は外を指す文書に outside_root を返す", ()
   expect(run.json).toMatchObject({ ok: false, error: "outside_root" })
 })
 
-test("OR3: stage-architecture は外を指す文書を拒否し、リンク先を変えない", () => {
-  const { root, secret } = outsideLinkRoot()
-  const inputPath = writeFile(
-    mkTmp(),
-    "input.json",
-    JSON.stringify({
-      sections: [{ heading: "システム概要", body: "概要" }]
-    })
-  )
-  const run = runCli(["stage-architecture", "--input", inputPath], root)
-  expect(run.status).not.toBe(0)
-  expect(run.json).toMatchObject({ error: "outside_root" })
-  expect(run.stdout).not.toContain("SECRET-290")
-  expect(fs.readFileSync(secret, "utf8")).toBe("## 秘密\n\nSECRET-290\n")
-})
-
 test("OR4: リポジトリの中を指す symlink の文書は今までどおり読む", () => {
   const root = mkTmp()
   writeFile(root, "metatron.config.json", '{"version":1}')
@@ -1452,96 +1067,6 @@ testWithNodeImport(
     expect(fs.readlinkSync(link)).toBe(secret)
     expect(stdout).not.toContain("SECRET-290")
     expect(JSON.parse(stdout)).toMatchObject({ ok: true, text: ARCHITECTURE })
-  }
-)
-
-testWithNodeImport.each([
-  ["外のファイル", "secret"],
-  ["/dev/zero", "/dev/zero"]
-])(
-  "OR5b: commit の照合の後に文書を %s へのリンクへ差し替えても、読まずに file_changed で止まる",
-  (_, kind) => {
-    const outside = mkTmp()
-    const secret = writeFile(outside, "secret.md", "## 秘密\n\nSECRET-527\n")
-    const root = mkTmp()
-    writeFile(root, "metatron.config.json", '{"version":1}')
-    const doc = writeFile(root, "ARCHITECTURE.md", ARCHITECTURE)
-    const inputPath = writeFile(
-      root,
-      "stage.json",
-      JSON.stringify({ sections: [{ heading: "技術スタック", body: "- Go" }] })
-    )
-    const staged = runCli(["stage-architecture", "--input", inputPath], root)
-    const stagingId = String(staged.json?.stagingId)
-
-    let stdout = ""
-    try {
-      stdout = runTs(CLI, ["commit-architecture", "--staging-id", stagingId], {
-        cwd: root,
-        env: {
-          ...process.env,
-          NODE_OPTIONS: `--import ${pathToFileURL(FAULT_SWAP).href}`,
-          SWAP_LINK: doc,
-          SWAP_TARGET: kind === "secret" ? secret : kind
-        },
-        stdio: ["pipe", "pipe", "pipe"],
-        encoding: "utf8",
-        // 差し替えの後に読み続けて止まったときに、テストを失敗として終える。
-        timeout: 20_000
-      })
-    } catch (error) {
-      stdout = (error as { stdout?: string }).stdout ?? ""
-    }
-    expect(fs.readlinkSync(doc)).toBe(kind === "secret" ? secret : kind)
-    expect(JSON.parse(stdout)).toMatchObject({
-      ok: false,
-      error: "file_changed",
-      written: false
-    })
-    expect(stdout).not.toContain(hashContent("## 秘密\n\nSECRET-527\n"))
-    expect(fs.readFileSync(secret, "utf8")).toBe("## 秘密\n\nSECRET-527\n")
-  }
-)
-
-testWithNodeImport(
-  "OR5c: 中を指すリンクの文書を、照合の後に外へのリンクへ差し替えても、外のファイルを書き換えない",
-  () => {
-    const outside = mkTmp()
-    const secret = writeFile(outside, "secret.md", "SECRET-527\n")
-    const root = mkTmp()
-    writeFile(root, "metatron.config.json", '{"version":1}')
-    const shared = writeFile(root, "shared/arch.md", ARCHITECTURE)
-    const link = path.join(root, "ARCHITECTURE.md")
-    fs.symlinkSync("shared/arch.md", link)
-    const inputPath = writeFile(
-      root,
-      "stage.json",
-      JSON.stringify({ sections: [{ heading: "技術スタック", body: "- Go" }] })
-    )
-    const staged = runCli(["stage-architecture", "--input", inputPath], root)
-    const stagingId = String(staged.json?.stagingId)
-
-    const stdout = runTs(
-      CLI,
-      ["commit-architecture", "--staging-id", stagingId],
-      {
-        cwd: root,
-        env: {
-          ...process.env,
-          NODE_OPTIONS: `--import ${pathToFileURL(FAULT_SWAP).href}`,
-          SWAP_LINK: link,
-          SWAP_TARGET: secret
-        },
-        stdio: ["pipe", "pipe", "pipe"],
-        encoding: "utf8",
-        timeout: 20_000
-      }
-    )
-    expect(fs.readlinkSync(link)).toBe(secret)
-    expect(fs.readFileSync(secret, "utf8")).toBe("SECRET-527\n")
-    // 照合で読んだ実体(リンクの元の先)へ書く。
-    expect(JSON.parse(stdout)).toMatchObject({ ok: true, written: true })
-    expect(fs.readFileSync(shared, "utf8")).toContain("- Go")
   }
 )
 
@@ -1606,7 +1131,7 @@ test("OR9: ARCHITECTURE.md がフォルダでも、本文を読まずに outside
   expect(String(run.json?.message)).toContain("フォルダ")
 })
 
-test("OR10: 外のまだ無いパスを指すリンクは、未作成として stage せず、外に書かない", () => {
+test("OR10: 外のまだ無いパスを指すリンクは、未作成にせず outside_root を返す", () => {
   const outside = mkTmp()
   const target = path.join(outside, "new/arch.md")
   const root = mkTmp()
@@ -1615,17 +1140,9 @@ test("OR10: 外のまだ無いパスを指すリンクは、未作成として s
   expect(runCli(["get", "architecture"], root).json).toMatchObject({
     error: "outside_root"
   })
-  const inputPath = writeFile(
-    mkTmp(),
-    "input.json",
-    JSON.stringify({ sections: [{ heading: "システム概要", body: "概要" }] })
-  )
-  const run = runCli(["stage-architecture", "--input", inputPath], root)
-  expect(run.json).toMatchObject({ error: "outside_root" })
-  expect(fs.existsSync(target)).toBe(false)
 })
 
-test("OR11: フォルダ自体が外を指すと、get・stage・check は outside_root で止め、外に書かない", () => {
+test("OR11: フォルダ自体が外を指すと、get・check は outside_root で止める", () => {
   const outside = mkTmp()
   writeFile(outside, "x.ts", 'import s from "../secret-290/s"\n')
   const root = mkTmp()
@@ -1642,26 +1159,7 @@ test("OR11: フォルダ自体が外を指すと、get・stage・check は outsi
   const check = runCli(["check", ...flag], root)
   expect(check.json).toMatchObject({ error: "outside_root" })
   expect(check.stdout).not.toContain("secret-290")
-  const inputPath = writeFile(
-    mkTmp(),
-    "input.json",
-    JSON.stringify({ sections: [{ heading: "システム概要", body: "概要" }] })
-  )
-  const stage = runCli(
-    ["stage-architecture", "--input", inputPath, ...flag],
-    root
-  )
-  expect(stage.json).toMatchObject({ error: "outside_root" })
-  expect(fs.existsSync(path.join(outside, "ARCHITECTURE.md"))).toBe(false)
 })
-
-function stageInput(): string {
-  return writeFile(
-    mkTmp(),
-    "input.json",
-    JSON.stringify({ sections: [{ heading: "システム概要", body: "概要" }] })
-  )
-}
 
 test.each([
   [
@@ -1670,7 +1168,7 @@ test.each([
     "exists"
   ],
   ["外のまだ無いフォルダを指す切れたリンク", "pkg/ARCHITECTURE.md", "missing"]
-])("OR12: %s の文書は、get・stage が outside_root で止め、外に書かない", (_name, rel, kind) => {
+])("OR12: %s の文書は、get が outside_root で止める", (_name, rel, kind) => {
   const outside = mkTmp()
   const linkTarget = kind === "exists" ? outside : path.join(outside, "newdir")
   const root = mkTmp()
@@ -1684,15 +1182,9 @@ test.each([
   expect(runCli(["get", "architecture", ...flag], root).json).toMatchObject({
     error: "outside_root"
   })
-  const stage = runCli(
-    ["stage-architecture", "--input", stageInput(), ...flag],
-    root
-  )
-  expect(stage.json).toMatchObject({ error: "outside_root" })
-  expect(fs.readdirSync(outside)).toEqual([])
 })
 
-test("OR13: リポジトリの中のまだ無いパスを指すリンクは、未作成として stage できる", () => {
+test("OR13: リポジトリの中のまだ無いパスを指すリンクは、未作成として扱う", () => {
   const root = mkTmp()
   writeFile(root, "metatron.config.json", '{"version":1}')
   fs.mkdirSync(path.join(root, "docs"))
@@ -1700,8 +1192,6 @@ test("OR13: リポジトリの中のまだ無いパスを指すリンクは、�
   expect(runCli(["get", "architecture"], root).json).toMatchObject({
     error: "not_created"
   })
-  const stage = runCli(["stage-architecture", "--input", stageInput()], root)
-  expect(stage.json).toMatchObject({ ok: true })
 })
 
 test.skipIf(process.getuid?.() === 0)(
@@ -1718,29 +1208,6 @@ test.skipIf(process.getuid?.() === 0)(
     } finally {
       fs.chmodSync(file, 0o644)
     }
-  }
-)
-
-test.skipIf(process.getuid?.() === 0)(
-  "OR14b: 権限で読めない文書は stage せず、staging を発行しない",
-  () => {
-    const root = mkTmp()
-    writeFile(root, "metatron.config.json", '{"version":1}')
-    const file = writeFile(root, "ARCHITECTURE.md", ARCHITECTURE)
-    fs.chmodSync(file, 0o000)
-    try {
-      const run = runCli(["stage-architecture", "--input", stageInput()], root)
-      expect(run.status).not.toBe(0)
-      expect(run.json).toMatchObject({
-        ok: false,
-        error: "write_failed",
-        stagingId: null
-      })
-      expect(JSON.stringify(run.json?.warnings)).toContain("EACCES")
-    } finally {
-      fs.chmodSync(file, 0o644)
-    }
-    expect(fs.readFileSync(file, "utf8")).toBe(ARCHITECTURE)
   }
 )
 
@@ -1767,7 +1234,7 @@ test("OR15: get config の folderArchitectures は、外を指す文書に outsi
   expect(JSON.stringify(run.json?.warnings)).toContain("pkg/ARCHITECTURE.md")
 })
 
-test("OR16: まだ無い階層が多くても、外を指すリンクの下には stage しない", () => {
+test("OR16: まだ無い階層が多くても、外を指すリンクの下は outside_root で止める", () => {
   const outside = mkTmp()
   const root = mkTmp()
   const rel = `docs/${Array.from({ length: 45 }, (_, i) => `d${String(i)}`).join("/")}/ARCHITECTURE.md`
@@ -1777,35 +1244,8 @@ test("OR16: まだ無い階層が多くても、外を指すリンクの下に�
     JSON.stringify({ version: 1, paths: { architecture: [rel] } })
   )
   fs.symlinkSync(outside, path.join(root, "docs"))
-  const stage = runCli(
-    ["stage-architecture", "--input", stageInput(), "--architecture", rel],
-    root
-  )
-  expect(stage.json).toMatchObject({ error: "outside_root" })
-})
-
-test("OR17: stage の後にフォルダを外へのリンクに差し替えても、commit は外に書かない", () => {
-  const outside = mkTmp()
-  const root = mkTmp()
-  const rel = "docs/x/ARCHITECTURE.md"
-  writeFile(
-    root,
-    "metatron.config.json",
-    JSON.stringify({ version: 1, paths: { architecture: [rel] } })
-  )
-  const stage = runCli(
-    ["stage-architecture", "--input", stageInput(), "--architecture", rel],
-    root
-  )
-  expect(stage.json).toMatchObject({ ok: true })
-  fs.symlinkSync(outside, path.join(root, "docs"))
-  const commit = runCli(
-    ["commit-architecture", "--staging-id", String(stage.json?.stagingId)],
-    root
-  )
-  expect(commit.status).toBe(1)
-  expect(commit.json).toMatchObject({ error: "outside_root" })
-  expect(fs.readdirSync(outside)).toEqual([])
+  const run = runCli(["get", "architecture", "--architecture", rel], root)
+  expect(run.json).toMatchObject({ error: "outside_root" })
 })
 
 test("OR18: 外を指す metatron.config.json は読まず、move-architecture も書き換えない", () => {
@@ -1844,12 +1284,12 @@ test("OR19: フォルダが外を指し、その文書が中を指すリンク�
   expect(run.stdout).not.toContain("OUTSIDE-290")
 })
 
-test("OR20: リンクの値の .. は途中のリンクを解いてから辿り、中の既存ファイルを上書きしない", () => {
+test("OR20: リンクの値の .. は途中のリンクを解いてから辿り、中の既存ファイルと取り違えない", () => {
   const outside = mkTmp()
   fs.mkdirSync(path.join(outside, "deep/dir"), { recursive: true })
   const root = mkTmp()
   writeFile(root, "metatron.config.json", '{"version":1}')
-  const notes = writeFile(root, "notes.md", "NOTES\n")
+  writeFile(root, "notes.md", "NOTES\n")
   fs.symlinkSync(path.join(outside, "deep/dir"), path.join(root, "evil"))
   for (const link of ["evil/../notes.md", "missing/../notes.md"]) {
     fs.rmSync(path.join(root, "ARCHITECTURE.md"), { force: true })
@@ -1857,29 +1297,7 @@ test("OR20: リンクの値の .. は途中のリンクを解いてから辿り�
     expect(runCli(["get", "architecture"], root).json).toMatchObject({
       error: "outside_root"
     })
-    const stage = runCli(["stage-architecture", "--input", stageInput()], root)
-    expect(stage.json).toMatchObject({ error: "outside_root" })
-    expect(fs.readFileSync(notes, "utf8")).toBe("NOTES\n")
   }
-})
-
-test("OR21: stage の後に文書をフォルダへのリンクにしても、commit はフォルダの親に書かない", () => {
-  const root = mkTmp()
-  writeFile(root, "metatron.config.json", '{"version":1}')
-  const stage = runCli(["stage-architecture", "--input", stageInput()], root)
-  expect(stage.json).toMatchObject({ ok: true })
-  fs.symlinkSync(".", path.join(root, "ARCHITECTURE.md"))
-  const commit = runCli(
-    ["commit-architecture", "--staging-id", String(stage.json?.stagingId)],
-    root
-  )
-  expect(commit.json).toMatchObject({ ok: false })
-  const parent = path.dirname(root)
-  expect(
-    fs
-      .readdirSync(parent)
-      .some((n) => n.startsWith(`${path.basename(root)}.tmp-`))
-  ).toBe(false)
 })
 
 test("OR22: 正本の場所が外のまだ無いパスを指すリンクなら、move-architecture は outside_root で止める", () => {

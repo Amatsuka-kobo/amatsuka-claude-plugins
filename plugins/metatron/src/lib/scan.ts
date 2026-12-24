@@ -2,8 +2,6 @@
 //
 // 出典: metatron 設計書 `harness-docs/design/2026-08-16-metatron-design.md`
 // §9-1(scan が返す事実の表)/ §9-3(diff-architecture が返す乖離候補の表)。
-// セクション名の正本はファイル契約
-// `harness-docs/design/2026-08-16-file-contract-freeze.md` §4-1。
 //
 // この層は読み取り経路(契約 §4-3 の第 2 層)であり、フェイルオープンする。
 // **例外を投げない。** 読めないディレクトリ・壊れた JSON はスキップして続行する。
@@ -22,39 +20,6 @@ import { pathInside, readRealFile, realFileInside } from "./inside-root.js"
 // ---------------------------------------------------------------------------
 // 定数
 // ---------------------------------------------------------------------------
-
-/**
- * 契約 §4-1 の 8 セクション。見出し名と順序を固定する。
- *
- * `architecture.ts` の `ARCHITECTURE_HEADINGS` の独立複製である。片方だけを
- * 変えると「stage-architecture は通るが diff-architecture が見落とす」非対称と、
- * `section_missing` の偽陽性が同時に起きる(設計書 §9-2・§9-4)。
- */
-export const ARCHITECTURE_SECTIONS = [
-  "システム概要",
-  "技術スタック",
-  "ディレクトリ構成",
-  "ドメインマップ",
-  "コマンド定義",
-  "テスト方針",
-  "禁止事項",
-  "変更時の追随"
-] as const
-
-/**
- * 廃止したセクションと、残っていたときの `legacy_section` の detail。
- * 見出しと移し先は `architecture.ts` の `LEGACY_HEADINGS` と対応させる。
- */
-export const LEGACY_SECTIONS: Readonly<Record<string, string>> = {
-  レイヤー構造:
-    '## レイヤー構造 は 0.6.4 で廃止した旧見出しです。レイヤーと許される依存方向は ## ディレクトリ構成 へ、禁止する依存方向は ## 禁止事項 へ移し、旧見出しは stage-architecture の { "heading": "レイヤー構造", "remove": true } で削除します。',
-  ディレクトリ構成と責務:
-    '## ディレクトリ構成と責務 は 0.6.4 で廃止した旧見出しです。本文を ## ディレクトリ構成 へ移し、旧見出しは stage-architecture の { "heading": "ディレクトリ構成と責務", "remove": true } で削除します。',
-  保護パス:
-    '## 保護パス は 0.6.4 で廃止した旧見出しです。触らないパスは ## 禁止事項 へ、変更に慎重を要するパスは ## 変更時の追随 へ移し、旧見出しは stage-architecture の { "heading": "保護パス", "remove": true } で削除します。',
-  "ADR 一覧":
-    '## ADR 一覧 が残っています。metatron は ADR 機能を廃止したため、このセクションを管理しません。本文を残すなら別のファイルへ写してから、stage-architecture の { "heading": "ADR 一覧", "remove": true } で削除できます。'
-}
 
 /**
  * 走査から除外するディレクトリ名。
@@ -363,49 +328,23 @@ export interface ScanResult {
   warnings: string[]
 }
 
-export type DiffFindingKind =
-  | "section_missing"
-  | "legacy_section"
-  | "domain_gap"
-  | "domain_dead_glob"
+export type DiffFindingKind = "domain_gap" | "domain_dead_glob"
 
 export interface DiffFinding {
   kind: DiffFindingKind
   /** 対象セクションの見出し名。 */
   section: string
-  /** 対象(パッケージ名 / スクリプト名 / glob / ディレクトリ / 見出し名)。 */
+  /** 対象(glob / ディレクトリ)。 */
   subject: string
   /** 1 行の説明。 */
   detail: string
 }
 
-export interface ArchitectureSection {
-  /** 見出し名(`## ` を除いたもの)。 */
-  heading: string
-  /** セクション本文。見出し行は含めても含めなくてよい。 */
-  body: string
-}
-
-/**
- * セクション本文の受け取り方。
- * 見出し名 → 本文の写像でも、`{ heading, body }` の配列でもよい。
- * **ファイルの読み取りとセクション分解は呼び出し元(CLI)の責務**であり、
- * この関数は architecture.ts に依存しない。
- */
-export type ArchitectureSections =
-  | Record<string, string>
-  | ArchitectureSection[]
-
 export interface DiffArchitectureInput {
   /** `scan()` の結果。 */
   scan: ScanResult
-  /** 現行 ARCHITECTURE のセクション本文。 */
-  sections: ArchitectureSections
-  /**
-   * ARCHITECTURE が存在したか。既定は `sections` が 1 つ以上あるかで判定する。
-   * `false` のときは 8 セクションすべてを `section_missing` として返す。
-   */
-  architectureExists?: boolean
+  /** 文書の全文。文書が無ければ空文字列。 */
+  text: string
   /**
    * `metatron:domains` の抽出結果。
    * 抽出は architecture.ts の責務なので、呼び出し元が渡す。
@@ -609,8 +548,8 @@ export function extractHeadings(
   return { headings, truncated }
 }
 
-/** フェンスで囲まれたブロックを取り除く。inline code の抽出前に使う。 */
-function stripFencedBlocks(text: string): string {
+/** フェンスで囲まれたブロックを空行に置き換え、行番号を保つ。inline code の抽出前に使う。 */
+function blankFencedBlocks(text: string): string {
   const kept: string[] = []
   let fenceChar: string | null = null
   let fenceLength = 0
@@ -618,6 +557,7 @@ function stripFencedBlocks(text: string): string {
     const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine
     const rest = /^ {4,}/.test(line) ? line : line.replace(/^ {0,3}/, "")
     if (fenceChar !== null) {
+      kept.push("")
       const close = new RegExp(`^(\\${fenceChar}{${fenceLength},})[ \\t]*$`)
       if (close.test(rest)) {
         fenceChar = null
@@ -630,6 +570,7 @@ function stripFencedBlocks(text: string): string {
       const marker = open[1] ?? ""
       fenceChar = marker[0] ?? null
       fenceLength = marker.length
+      kept.push("")
       continue
     }
     kept.push(line)
@@ -637,18 +578,16 @@ function stripFencedBlocks(text: string): string {
   return kept.join("\n")
 }
 
-/** フェンス外の inline code スパンを取り出す。 */
-function extractInlineCode(text: string): string[] {
-  const out: string[] = []
-  const body = stripFencedBlocks(text)
-  const re = /`([^`\n]+)`/g
-  let m = re.exec(body)
-  while (m !== null) {
-    const token = (m[1] ?? "").trim()
-    if (token !== "") out.push(token)
-    m = re.exec(body)
-  }
-  return out
+/** フェンス外の inline code スパンを、1 始まりの行番号と一緒に取り出す。 */
+function extractInlineCode(text: string): { code: string; line: number }[] {
+  return blankFencedBlocks(text)
+    .split("\n")
+    .flatMap((body, index) =>
+      [...body.matchAll(/`([^`]+)`/g)].map((m) => ({
+        code: (m[1] ?? "").trim(),
+        line: index + 1
+      }))
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -1213,7 +1152,7 @@ function scanDocuments(
 ): DocumentFact[] {
   const targets: string[] = []
 
-  // ルート直下の README / CLAUDE(大文字小文字を問わない)。
+  // ルート直下の README / CLAUDE / AGENTS(大文字小文字を問わない)。
   let rootEntries: fs.Dirent[] = []
   try {
     rootEntries = fs.readdirSync(root, { withFileTypes: true })
@@ -1224,7 +1163,7 @@ function scanDocuments(
   for (const dirent of rootEntries) {
     if (!dirent.isFile() || ignored.has(dirent.name)) continue
     const lower = dirent.name.toLowerCase()
-    if (lower === "readme.md" || lower === "claude.md")
+    if (["readme.md", "claude.md", "agents.md"].includes(lower))
       targets.push(dirent.name)
   }
 
@@ -1498,36 +1437,8 @@ export function scan(startDir?: string, options: ScanOptions = {}): ScanResult {
 // ---------------------------------------------------------------------------
 
 const FINDING_ORDER: Record<DiffFindingKind, number> = {
-  section_missing: 0,
-  legacy_section: 1,
-  domain_gap: 7,
-  domain_dead_glob: 8
-}
-
-function normalizeSections(
-  sections: ArchitectureSections
-): Map<string, string> {
-  const map = new Map<string, string>()
-  if (Array.isArray(sections)) {
-    for (const section of sections) {
-      if (section === null || typeof section !== "object") continue
-      const heading = String(section.heading ?? "").trim()
-      if (heading === "") continue
-      // 同名の見出しが複数あるときは最初のものを採る(契約 §4-2)。
-      if (map.has(heading)) continue
-      map.set(heading, String(section.body ?? ""))
-    }
-    return map
-  }
-  if (isPlainObject(sections)) {
-    for (const [heading, body] of Object.entries(sections)) {
-      const key = heading.trim()
-      if (key === "") continue
-      if (map.has(key)) continue
-      map.set(key, typeof body === "string" ? body : "")
-    }
-  }
-  return map
+  domain_gap: 0,
+  domain_dead_glob: 1
 }
 
 /**
@@ -1657,11 +1568,10 @@ function segmentMayMatchExcluded(segment: string): boolean {
 
 function diffDirectories(
   result: ScanResult,
-  section: string,
-  body: string | undefined,
+  text: string,
   skipped: string[]
 ): void {
-  if (body === undefined) return
+  if (text === "") return
 
   // 書式は全ディレクトリの網羅を求めない。書かれていないディレクトリは乖離にせず、
   // 置き場を迷うものが無いかを確かめる材料として 1 行だけ返す。
@@ -1670,12 +1580,12 @@ function diffDirectories(
       (entry) =>
         entry.type === "directory" &&
         entry.depth === 1 &&
-        !body.includes(entry.path)
+        !text.includes(entry.path)
     )
     .map((entry) => entry.path)
   if (unlisted.length > 0) {
     skipped.push(
-      `ディレクトリ構成の未記載: ## ${section} に名前の無いトップレベルのディレクトリ(${unlisted.join(", ")})は、全件を書かない規定のため乖離として扱いませんでした。`
+      `ディレクトリ構成の未記載: 文書に名前の無いトップレベルのディレクトリ(${unlisted.join(", ")})は、全件を書かない規定のため乖離として扱いませんでした。`
     )
   }
 
@@ -1684,8 +1594,8 @@ function diffDirectories(
   // AI が確かめる材料として返す。
   const seen = new Set<string>()
   const unconfirmed: string[] = []
-  for (const raw of extractInlineCode(body)) {
-    const token = raw.replace(/\/+$/, "")
+  for (const { code, line } of extractInlineCode(text)) {
+    const token = code.replace(/\/+$/, "")
     if (token === "" || seen.has(token)) continue
     seen.add(token)
     // ワイルドカードを含むものはディレクトリではなく glob なので見ない。
@@ -1696,11 +1606,11 @@ function diffDirectories(
     // `.` と `..` の区間を含むパスは、プロジェクトの外を確かめないよう見ない。
     if (token.split("/").some((seg) => seg === "." || seg === "..")) continue
     if (existsFromRoot(result.root, token)) continue
-    unconfirmed.push(token)
+    unconfirmed.push(`${token}(${line} 行目)`)
   }
   if (unconfirmed.length > 0) {
     skipped.push(
-      `ディレクトリの実在の未確認: ## ${section} に書かれた次のパスは、ルートからは実在を確かめられませんでした。パッケージ内の相対パスやリンクの先でありうるため、消えたとは断定していません。どこを指すかを確かめてください: ${unconfirmed.join(", ")}`
+      `ディレクトリの実在の未確認: 文書に書かれた次のパスは、ルートからは実在を確かめられませんでした。パッケージ内の相対パスやリンクの先でありうるため、消えたとは断定していません。どこを指すかを確かめてください: ${unconfirmed.join(", ")}`
     )
   }
 }
@@ -1797,46 +1707,12 @@ function diffArchitectureInner(
   const skipped: string[] = []
   const warnings: string[] = []
 
-  const sections = normalizeSections(input.sections)
-  const exists = input.architectureExists ?? sections.size > 0
-
-  for (const heading of ARCHITECTURE_SECTIONS) {
-    if (exists && sections.has(heading)) continue
-    findings.push({
-      kind: "section_missing",
-      section: heading,
-      subject: heading,
-      detail: exists
-        ? `## ${heading} が ARCHITECTURE にありません。`
-        : `ARCHITECTURE が無いため ## ${heading} もありません。`
-    })
-  }
-
-  for (const [heading, detail] of Object.entries(LEGACY_SECTIONS)) {
-    if (!exists || !sections.has(heading)) continue
-    findings.push({
-      kind: "legacy_section",
-      section: heading,
-      subject: heading,
-      detail
-    })
-  }
-
   const sources = collectSources(input.scan, skipped)
   skipped.push(
     "技術スタック / コマンド定義の突き合わせ: 要約として書く節のため機械的には検出しません。書かれた技術とコマンドが sources に残っているかを読んで確かめてください。"
   )
 
-  // 新しい見出しを正とし、移行前の文書だけ旧見出しの本文で突き合わせる。
-  const directorySection = sections.has("ディレクトリ構成")
-    ? "ディレクトリ構成"
-    : "ディレクトリ構成と責務"
-  diffDirectories(
-    input.scan,
-    directorySection,
-    sections.get(directorySection),
-    skipped
-  )
+  diffDirectories(input.scan, input.text, skipped)
   diffDomains(input.scan, input.domains, findings, skipped)
 
   findings.sort(
@@ -1851,10 +1727,11 @@ function diffArchitectureInner(
 /**
  * `scan()` の結果と現行 ARCHITECTURE を突き合わせ、乖離候補を返す(設計書 §9-3)。
  *
- * **ファイルの読み取りとセクション分解は呼び出し元(CLI)の責務**であり、
- * この関数はセクション本文の文字列と、抽出済みの `metatron:domains` を受け取る。
+ * **ファイルの読み取りは呼び出し元(CLI)の責務**であり、
+ * この関数は文書の全文と、抽出済みの `metatron:domains` を受け取る。
  * architecture.ts に依存しない。
  *
+ * 見出しが書式のどの役割に当たるかは判定しない(更新のスキルが意味で判定する)。
  * 決定的に検出できるものだけを候補に出す。散文の内容が実装と食い違うといった
  * 意味的な乖離は候補に出さない。**例外を投げない。**
  */

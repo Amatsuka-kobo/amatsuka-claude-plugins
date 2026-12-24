@@ -13,7 +13,11 @@ import {
   lineLimitWarning,
   parseArchitectureForRead
 } from "../lib/architecture.js"
-import { loadConfig, type ResolvedConfig } from "../lib/config.js"
+import {
+  ARCHITECTURE_PATH,
+  loadConfig,
+  type ResolvedConfig
+} from "../lib/config.js"
 import { pathInside, realFileInside } from "../lib/inside-root.js"
 import { stringFlag } from "./args.js"
 import { outsideDocumentMessage, readDocument } from "./input.js"
@@ -23,12 +27,7 @@ import {
   messageOf,
   noteWarnings
 } from "./output.js"
-import {
-  CLI_COMMAND,
-  commandLine,
-  INPUT_SCHEMAS,
-  metatronCliPath
-} from "./paths.js"
+import { CLI_COMMAND, commandLine, metatronCliPath } from "./paths.js"
 import { type ArchitectureTarget, resolveTarget } from "./target.js"
 
 export interface GetContext {
@@ -89,6 +88,8 @@ export function runGetConfig(ctx: GetContext): void {
     docRoot: config.docRoot,
     configPath: config.configPath,
     configExists: config.configExists,
+    // 管理する文書の名前。architecture がそのパスを持つ。
+    document: config.document,
     architecture: {
       path: config.architecturePath,
       relative: config.architectureRelative,
@@ -108,12 +109,9 @@ export function runGetConfig(ctx: GetContext): void {
     cli: {
       path: metatronCliPath(),
       command: CLI_COMMAND,
-      stageArchitecture: commandLine("stage-architecture --input <path>"),
-      commitArchitecture: commandLine("commit-architecture --staging-id <id>"),
       initConfig: commandLine("init-config"),
       moveArchitecture: commandLine("move-architecture --from <path>")
     },
-    inputSchemas: INPUT_SCHEMAS,
     warnings
   })
 }
@@ -155,10 +153,28 @@ export function runGetArchitecture(ctx: GetContext): void {
   }
 
   if (!file.exists) {
+    // move-architecture が移せるのは .md だけなので、ほかの候補は案内しない。
+    const movable = config.migrationCandidates.filter(
+      (p) => path.extname(p).toLowerCase() === ".md"
+    )
+    const next =
+      target.path !== config.architecturePath
+        ? ""
+        : movable.length > 0
+          ? `${movable.join("、")} を /metatron:update で移します。`
+          : config.document !== ARCHITECTURE_PATH &&
+              realFileInside(
+                path.join(config.docRoot, ARCHITECTURE_PATH),
+                config.docRoot
+              ) !== null
+            ? `残っている ${ARCHITECTURE_PATH} を /metatron:update で移します。`
+            : "/metatron:init で作成します。"
     emitReadFailure(
       command,
       "not_created",
-      `${target.path} は未作成です。stage-architecture${target.path === config.architecturePath ? "" : ` --architecture ${target.relative}`} で新規作成の diff を取得できます。`,
+      file.warnings.length > 0
+        ? `${target.path} を読めません。権限などを確かめてください。`
+        : `${target.path} は未作成です。${next}`,
       {
         path: target.path,
         exists: false,
@@ -201,7 +217,9 @@ export function runGetArchitecture(ctx: GetContext): void {
   }
 
   const lineCount = countArchitectureLines(file.text)
-  const lineWarning = lineLimitWarning(lineCount)
+  // 目安は注入の量を抑えるためにあるので、注入しない文書には当てない。
+  const lineWarning =
+    config.document === ARCHITECTURE_PATH ? lineLimitWarning(lineCount) : null
   if (lineWarning !== null) {
     warnings.push(lineWarning)
     noteWarnings([lineWarning])

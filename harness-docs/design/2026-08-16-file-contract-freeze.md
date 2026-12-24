@@ -35,7 +35,7 @@ metatron / codiel / sandalphon の 3 プラグインは、互いのインスト�
 - データ形式は `{ "<ドメイン名>": ["<glob>", ...] }`。
 
 - **同一ファイル内にブロックが 2 個以上あるときは、最初のものを採る。**
-  警告は経路を問わず返す(書き込み経路も読み取り経路も拒否しない)。
+  警告は経路を問わず返す(拒否はしない)。
   重複は異常な状態であり、気づける形にしておく価値が、警告 1 行のコストを上回る。
   注入経路では他の警告と合わせて上限行数に収まるため、予算を圧迫しない。
   §4-2 の同名見出しの扱いと同型にする。ブロックだけを別扱いにすると、
@@ -76,7 +76,7 @@ metatron / codiel / sandalphon の 3 プラグインは、互いのインスト�
 
 ### 検証(4 項目)
 
-書き込み時に次をすべて満たすことを確認する。1 つでも反すれば書き込まない。
+ARCHITECTURE を書いた後に、次をすべて満たすことを確かめる。1 つでも反すれば直す。確かめるのはスキルの手順であり、`get domains` の結果を使う。
 
 1. ブロック内が有効な JSON である。
 2. トップレベルがオブジェクトで、配列でない。
@@ -95,7 +95,7 @@ metatron / codiel / sandalphon の 3 プラグインは、互いのインスト�
 
 - 開始行・終了フェンス・複数ブロックの扱い・フェンスに取り込まれたときの警告は、ドメインマップと同じ規則(上の各項目)に従う。文書全体で最初のブロックを採り、置いた見出しは問わない。
 - データ形式は、1 件以上の要素を持つ配列である。要素は `id`・`kind`・`from`・`to`・`message` を必須とし、`exceptFrom`・`exceptTo` を省ける。`kind` は metatron が用意した種類(今は `no-import`)だけを受け付ける。書式の詳細は metatron の `references/check-format.md` が定める。
-- 検証に反するブロックは「読めない定義」とする。書き込み経路は `invalid_checks` で拒否し(§4-3)、`check` は終了コード 2 で返す。変更前から読めない文書では、ドメインマップと同じく書き込みを拒否しない。
+- 検証に反するブロックは「読めない定義」とし、`check` は終了コード 2 で返す。スキルは、書いた後に `check` で確かめる(§4-3)。
 
 ---
 
@@ -113,8 +113,9 @@ metatron / codiel / sandalphon の 3 プラグインは、互いのインスト�
 ```json
 {
   "version": 1,
+  "document": "ARCHITECTURE.md",
   "paths": {
-    "architecture": "docs/ARCHITECTURE.md",
+    "architecture": ["packages/app/ARCHITECTURE.md"],
     "rulesDir": ".claude/rules/metatron"
   },
   "injection": {
@@ -128,12 +129,15 @@ metatron / codiel / sandalphon の 3 プラグインは、互いのインスト�
 | キー | 型 | 既定値 | 意味 |
 | --- | --- | --- | --- |
 | `version` | number | `1` | スキーマバージョン。未知の値なら**全項目を既定値として扱い**、警告を 1 行添える(読み手を止めない) |
-| `paths.architecture` | string | `docs/ARCHITECTURE.md` | ARCHITECTURE のパス |
+| `document` | string | `ARCHITECTURE.md` | 正本にする文書。`ARCHITECTURE.md`・`CLAUDE.md`・`AGENTS.md` のどれか |
+| `paths.architecture` | string または string の配列 | 無し | 正本とは別にフォルダごとに置く `ARCHITECTURE.md` のパス |
 | `paths.rulesDir` | string | `.claude/rules/metatron` | metatron が管理する rules の置き場 |
 | `injection.enabled` | boolean | `true` | SessionStart 注入の有効/無効 |
 | `injection.gotchasRecentCount` | number | `5` | 全文で注入する直近エントリ数 |
 | `injection.maxChars` | number | `9000` | 注入全体の文字数上限 |
 
+- `document` は大文字と小文字を区別する。3 つの名前のほかの値(文字列でない値を含む)は `ARCHITECTURE.md` として扱い、警告を 1 件返す。
+- `document` が `CLAUDE.md` か `AGENTS.md` のときは `paths.architecture` を無視する。値が空(未設定・空文字列・空の配列)でなければ、無視したことを警告 1 件で返す。個々の要素の警告は返さない。
 - `paths.gotchas` は 2026-11-27 に廃止した。残っていても未知キーとして無視し、警告を出さない。
 - `$schema` キーは定義しない。利用者が独自に書いた場合は**未知キーとして無視する**(エラーにしない)。
 - 未知キー全般をエラーにしない。
@@ -189,7 +193,11 @@ metatron / codiel / sandalphon の 3 プラグインは、互いのインスト�
 
 ### 規則 2: パスの解決
 
-`paths.architecture` を `docRoot` からの**相対パス**として解決する。
+正本は、`docRoot` 直下にある `document` の名前のファイルとする。
+
+`paths.architecture` は、`document` が `ARCHITECTURE.md` のときだけ、`docRoot` からの**相対パス**として解決する。
+
+正本へ移すよう促す警告も、`document` が `ARCHITECTURE.md` のときだけ返す。`paths.architecture` に書かれたファイル名が `CLAUDE.md`・`AGENTS.md`・`CLAUDE.local.md` の要素は、大文字と小文字によらず移す候補にしない。
 
 ### 規則 3: 拒否
 
@@ -249,27 +257,26 @@ sandalphon は「無い」と判定し、正当な委譲経路を塞ぐ。
 
 ### 4-1. セクション構成(8 セクション)
 
-見出し名と順序を固定する。CLI はこのキー列以外の見出しに `body` を伴う変更を受け付けない。
+metatron が書くセクションの役割と順序を次の 8 つに固定する。日本語の文書では、この見出しを一字一句そのまま使う。ほかの言語の文書では、数・順序・意味を保って文言だけを訳す。CLI は見出しの文言を検査しない。
 
-| # | 見出し | CLI の `heading` キー | 機械可読 |
-| --- | --- | --- | --- |
-| 1 | `## システム概要` | `システム概要` | — |
-| 2 | `## 技術スタック` | `技術スタック` | — |
-| 3 | `## ディレクトリ構成` | `ディレクトリ構成` | — |
-| 4 | `## ドメインマップ` | `ドメインマップ` | **○**(§1) |
-| 5 | `## コマンド定義` | `コマンド定義` | △ |
-| 6 | `## テスト方針` | `テスト方針` | — |
-| 7 | `## 禁止事項` | `禁止事項` | **○**(§1 の `metatron:checks`) |
-| 8 | `## 変更時の追随` | `変更時の追随` | — |
+| # | 見出し | 機械可読 |
+| --- | --- | --- |
+| 1 | `## システム概要` | — |
+| 2 | `## 技術スタック` | — |
+| 3 | `## ディレクトリ構成` | — |
+| 4 | `## ドメインマップ` | **○**(§1) |
+| 5 | `## コマンド定義` | △ |
+| 6 | `## テスト方針` | — |
+| 7 | `## 禁止事項` | **○**(§1 の `metatron:checks`) |
+| 8 | `## 変更時の追随` | — |
 
 - **すべてのセクションは任意である。** 存在しないセクションがあってもエラーにしない。
   `## ドメインマップ` だけを持つ最小ファイルも正当な ARCHITECTURE として扱う。
 - `overview` 疑似キーは**廃止**した。冒頭の概要は `システム概要` に統合する。
-- `# ARCHITECTURE` と最初の `##` の間に本文を置かない。既存ファイルにそこへ本文がある場合、
-  書き込み経路は**警告を返す**(拒否しない)。
+- 8 つの役割に当たらない見出し、最初の `##` より前の本文、`@` の取り込み行、frontmatter があっても受け入れる。CLI は警告も所見も返さず、スキルは手を加えない。
+- どのセクションがどの役割に当たるかと、無いセクションは、更新のスキルが見出しと本文の意味で判定する。
 - `## テスト方針` は rules から ARCHITECTURE へ戻した。`## 規約` は ARCHITECTURE で扱わず、プロジェクトの CLAUDE.md に書く。ARCHITECTURE と CLAUDE.md の境界は metatron の `references/document-boundary.md` が定める。
-- 0.6.4 で見出しを 8 つの新構成に改めた。旧見出し(`レイヤー構造` / `ディレクトリ構成と責務` / `保護パス`)の読み取りは今までどおり通す。旧見出しを `body` 付きで渡すと `unknown_heading` で拒否し、メッセージに移し先を添える。`remove: true` は通る。旧見出しは `diff-architecture` が `legacy_section` として返し、`/metatron:update` の「旧構成の移行」で移す。
-- 表に無い見出しのセクションは、`stage-architecture` の `{ heading, remove: true }` で削除できる。`remove: true` は見出し許可リストではなく、対象ファイルにそのセクションがあるかで検証する。表に無い見出しを `body` 付きで渡すと `unknown_heading` で拒否する。
+- 0.6.3 までの旧見出し(`レイヤー構造` / `ディレクトリ構成と責務` / `保護パス`)は、ほかの見出しと同じく受け入れる。検出と移行は 0.9.0 で廃止した。
 
 ### 4-2. セクション分割の規範アルゴリズム
 
@@ -300,33 +307,23 @@ Mermaid 図やコードブロックの中の `##` を見出しと誤認しない
 (`- 使い方:` の下に 2 スペース下げて書かれたコードブロックなど)を行頭固定の判定が取りこぼし、
 その中身の `## ` を見出しと誤認するためである。これは 4-2 冒頭の目的と正面から反する失敗方向である。
 
-同名の見出しが複数あるときは**最初のものを採り**、書き込み経路は重複を警告する(拒否しない)。
+同名の見出しが複数あるときは**最初のものを採る**。
 
-### 4-3. `unclosed_fence` の扱い(3 層に分かれる)
+### 4-3. `unclosed_fence` の扱い
 
 | 経路 | 挙動 |
 | --- | --- |
-| **ARCHITECTURE の書き込み経路**(`stage-architecture`) | **拒否**し `stagingId` を発行しない |
-| **rules の書き込み経路**(`stage-rules` / `commit-rules`) | `unclosed_fence` の判定を適用しない。rules の本文は Markdown だがセクション分割の対象ではなく、`prepareRulesUpdate` はフェンスの状態機械を持たない |
 | **読み取り・注入経路** | 処理を続け、未閉フェンス以降を 1 セクション扱いにしたうえで警告を 1 行添える |
 | **検査の経路**(`check`) | 拒否しない。ブロックの走査を続け、警告を返す |
 
-書き込み経路は、差し替えた後の全文を読み直してから保存する。`unclosed_fence` のほかに、次のどれかに当たれば拒否し、`stagingId` を発行しない。
+ARCHITECTURE の書き込みは、スキルが編集ツールで直接行う。書いた後に、`get architecture` の警告で `unclosed_fence` が無いことを、`get domains` と `check` で §1 のブロックが読めることを確かめ、誤りがあれば直す。
 
-| エラーコード | 条件 |
-| --- | --- |
-| `invalid_domains` | `metatron:domains` のブロックが読めない(§1 の検証 4 項目に反する)。どのセクションに置いたブロックも対象にする |
-| `invalid_checks` | `metatron:checks` のブロックが読めない(§1 の検査の定義の検証に反する)。どのセクションに置いたブロックも対象にする |
-
-どちらも、変更前からブロックが読めない文書では拒否しない。
-
-**「書き込み経路」「読み取り・注入経路」の定義**(§12 のサブコマンド一覧と 1 対 1 に対応する。
-以後この文書ではこの定義で用いる)
+**「書き込み経路」「読み取り・注入経路」「検査の経路」の定義**(以後この文書ではこの定義で用いる)
 
 | 経路 | 該当するもの |
 | --- | --- |
-| 書き込み経路(第 1 層・フェイルクローズド) | `stage-architecture` / `commit-architecture` / `stage-rules` / `commit-rules` / `link-claude-md` |
-| 読み取り・注入経路(第 2 層・フェイルオープン) | `get config` / `get architecture` / `get domains` / `scan` / `diff-architecture` / SessionStart 注入 hook / PreToolUse deny hook |
+| 書き込み経路(第 1 層・フェイルクローズド) | `init-config` / `move-architecture` |
+| 読み取り・注入経路(第 2 層・フェイルオープン) | `get config` / `get architecture` / `get domains` / `scan` / `diff-architecture` / 本文を注入する hook |
 | 検査の経路(第 3 層) | `check` |
 
 ### 4-4. `## システム概要` と `## ディレクトリ構成` の要件
@@ -380,7 +377,7 @@ metatron が管理する rules は次の 3 ファイルに固定する。ファ�
 ## 6. ADR の書式
 
 metatron の ADR 機能は 2026-11-27 に廃止した。この章は廃止前の書式の記録であり、実装の基準ではない。
-`## ADR 一覧` は許可リストに無いセクションとして扱い、`remove: true` で削除できる。`diff-architecture` は残った `## ADR 一覧` を `legacy_section` の所見で示す。
+`## ADR 一覧` は書式に無い内容として受け入れ、検出も削除もしない。
 
 ### 6-1. エントリ書式
 
@@ -550,7 +547,7 @@ metatron の GOTCHAS 機能は 2026-11-27 に廃止した。この章は廃止�
 
 | 文書 | 既定パス |
 | --- | --- |
-| ARCHITECTURE | `docs/ARCHITECTURE.md` |
+| ARCHITECTURE(正本) | `ARCHITECTURE.md`(**`docRoot` 直下。名前は `document` で `CLAUDE.md` か `AGENTS.md` に変更可**) |
 | `rulesDir` | `.claude/rules/metatron`(**`docRoot` 基準、設定変更可**) |
 | intent 文書 | `docs/intents/YYYY-MM-DD-<slug>.md`(**`repoRoot` 基準**) |
 
@@ -730,9 +727,8 @@ node <metatron-plugin-root>/scripts/metatron.mjs <subcommand> [options]
 | `get domains` | 読 |
 | `scan` | 読 |
 | `diff-architecture` | 読 |
-| `stage-architecture --input <path>` | 段階 |
-| `commit-architecture --staging-id <id>` | 書 |
-| `link-claude-md` | 書 |
+| `init-config [--document <名前>]` | 書 |
+| `move-architecture --from <path>` | 書 |
 | `check` | 検査 |
 
 ### 規約
@@ -750,52 +746,7 @@ node <metatron-plugin-root>/scripts/metatron.mjs <subcommand> [options]
   | 3 | 想定外の内部エラー |
 
   標準出力に JSON(`violations`・`checked`・`skipped`・`warnings`)を返し、標準エラーに違反を 1 件 1 行で出す。
-- **長い入力は一時ファイルに書き、`--input <path>` で渡す。** これを正式な呼び出し規約とする。
-  スキル・拒否メッセージ・注入の案内はすべてこの形式で書く。
-- 一時ファイルの置き場は OS の一時ディレクトリ。CLI は読み取り後に削除しない。
-
-### staging の保証
-
-1. **diff を計算せずに書き込むことはできない。** `commit-architecture` / `commit-rules` は `stagingId` 無しでは失敗する。
-2. **staging は単回使用かつ有効期限つき**(既定 30 分)。
-3. **stage 後に対象ファイルが変化していたら commit は失敗する**(ハッシュ照合、`file_changed`)。
-4. staging の種別は `architecture` だけである。廃止した種別(`adr`・`gotchas`)の記録は読めないものとして扱い、`commit-architecture` は `unknown_id` で拒否する。
-
-保存先は `<tmpdir>/metatron-staging/<プロジェクトパスのハッシュ>/<id>.json`。
-プロジェクト内には置かない。
-
-### 書き込みの排他
-
-1. `<対象文書パス>.lock` を **`fs.open` の `wx` フラグ**で作成してロックを取る。
-2. 取得できたら「書き込み → ロック削除」を行う。
-3. 取得できなければ **50ms 間隔で最大 20 回リトライ**(合計約 1 秒)。
-   それでも取れなければ非 0 終了し `{ error: "lock_timeout" }` を返す。
-4. ロックファイルの**更新時刻が 60 秒より古ければ死んだロックとみなして奪う**。
-   奪取の手順は次に固定する。
-   1. `unlink` の**直前に更新時刻を再取得し**、なお 60 秒より古いことを確認する。
-      新しくなっていた場合は奪わず、3 のリトライへ戻る。
-   2. `unlink` する。ファイルが既に無い(`ENOENT`)場合もそのまま次へ進む。
-   3. 改めて `wx` で作成を試みる。**奪取後の作成成功を仮定しない。**
-      作成に失敗したら他プロセスが先に取ったものとして 3 のリトライへ戻る。
-
-**既知の限界(受け入れる)**: 上記の再確認を経てもなお、奪取側が `unlink` する直前に
-正当な保持者がロックを取り直した場合、両者が同時に保持者だと信じる窓が残る。
-ロックファイルの内容にトークン(PID・取得時刻・nonce)を持たせるフェンシングを導入すれば塞げるが、
-**導入しない**。理由は 2 つある。
-
-1. 設計書 §7-4 が `wx` による排他・50ms × 20 回・mtime 60 秒を明示的に決定しており、
-   機構の追加は契約ではなく設計の変更にあたる。
-2. この窓に入るには「正当な保持者が 60 秒を超えてロックを保持し、かつ奪取側の
-   再確認と `unlink` の間の数ミリ秒で取り直す」ことが要る。ARCHITECTURE への
-   書き込みは初回生成と時々の記録・更新だけであり、この同時性は実運用で起こらない。
-
-フェンシングが要ると判断する材料が出たら、そのときに設計書へ差し戻して決める。
-
-ロックの取得と解放は `plugins/metatron/src/lib/file-lock.ts` の `withFileLock` が行う。
-
-| ロック | 取得するサブコマンド |
-| --- | --- |
-| `<architecture パス>.lock` | `commit-architecture`(書き込み) |
+- ARCHITECTURE の本文を書く経路は CLI に無い。`updating-architecture` と `capturing-architecture` のスキルが、承認を得た文面を編集ツールで直接書き、書いた後に CLI で書式を確かめる。
 
 ---
 
@@ -816,7 +767,7 @@ process.stdout.write(
 )
 ```
 
-### PreToolUse
+### PreToolUse(拒否か確認を返す hook)
 
 ```ts
 process.stdout.write(
@@ -835,21 +786,12 @@ process.exit(0)
   (許可システムをバイパスして自動実行になるため)。
 - `hooks.json` の `command` は `node "${CLAUDE_PLUGIN_ROOT}/scripts/<name>.mjs"` の形式。
 
-### deny hook から CLI の絶対パスを組み立てる
-
-- **deny hook は CLI を実行しない。** hook が行うのは、CLI の絶対パスを**文字列として組み立て、
-  `permissionDecisionReason` に載せる**ことだけである。実際に CLI を実行するのはモデル(Bash 経由)。
-- 組み立て方は、**hook 自身の位置(`import.meta.url`)からプラグインルートを求め、
-  その配下の `scripts/metatron.mjs` を連結する**。これにより、AI は metatron が
-  どこにインストールされているかを知らなくても CLI を呼べる。
-- 拒否メッセージには必ずこの絶対パスを含める。ARCHITECTURE への直接編集は `updating-architecture` スキルの起動へ誘導する。
-
 ### 失敗時の方針(プラグインごとに異なる。混同しない)
 
 | 対象 | 方針 |
 | --- | --- |
 | metatron の SessionStart 注入 hook | **フェイルオープン**。**文書の内容**を出力せず exit 0(CLI 案内は出す。下の限定を見よ) |
-| metatron の PreToolUse deny hook | **フェイルオープン**。素通しする |
+| metatron の PreToolUse 注入 hook | **フェイルオープン**。本文を注入せず、ツールの呼び出しを通す |
 | codiel の PreToolUse hook(既存) | **フェイルクローズド**。catch で `emit("ask", ...)` |
 
 **SessionStart 注入の「何も出力しない」の限定(metatron 設計書 §8-7)。**
@@ -866,7 +808,7 @@ process.exit(0)
 - **`injection.enabled: false` のとき。** 利用者が明示的に切っている。
 
 metatron がフェイルオープンなのは、metatron の不具合でセッション開始やユーザーのあらゆる編集が
-止まる損害のほうが、直接編集 1 回の見逃しより大きいためである。
+止まる損害のほうが、本文が 1 回届かない損害より大きいためである。
 
 ---
 
@@ -898,6 +840,7 @@ metatron がフェイルオープンなのは、metatron の不具合でセッ�
 - **リポジトリの外に置いた設定ファイル**(ワークスペースの直下の設定ファイルを、その中のリポジトリから
   拾わないこと)
 - **ネストした git リポジトリ**(`repo/inner/.git` があり `repo/inner/sub` から実行)
+- **`document` の選択**(3 つの値・未設定・不正な値・未知の `version` との組み合わせ・`paths.architecture` を無視する構成)
 - **Windows 形式のパス区切り**(`\` を含む構成で `docRoot` と解決パスが一致すること)
 
 ---
@@ -906,7 +849,7 @@ metatron がフェイルオープンなのは、metatron の不具合でセッ�
 
 本書の内容を変更したときは、次をすべて更新する。
 
-- [ ] `plugins/metatron/src/lib/config.ts`(および関連する `architecture.ts` / `file-lock.ts`)
+- [ ] `plugins/metatron/src/lib/config.ts`(および関連する `architecture.ts`)
 - [ ] `plugins/metatron/references/config-schema.md` / `architecture-format.md`
 - [ ] `plugins/codiel/src/hooks/lib.ts` の `findDocRoot` / `resolveDocPaths` / `readDomains`
 - [ ] `plugins/sandalphon/src/check-intent-env.ts`

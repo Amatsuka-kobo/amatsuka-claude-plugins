@@ -9,6 +9,7 @@ import os from "node:os"
 import path from "node:path"
 import {
   ARCHITECTURE_PATH,
+  DOCUMENT_NAMES,
   findDocRoot,
   gitSpawnEnv,
   loadConfig
@@ -82,10 +83,6 @@ test("C2: paths.architecture はフォルダごとの文書の一覧になり、
   expect(cfg.configExists).toBe(true)
   expect(cfg.architectureRelative).toBe(ARCHITECTURE_PATH)
   expect(cfg.folderArchitecturePaths).toStrictEqual([
-    path.join(dir, "documents", "ARCHITECTURE.md")
-  ])
-  expect(cfg.protectedPaths).toStrictEqual([
-    path.join(dir, "ARCHITECTURE.md"),
     path.join(dir, "documents", "ARCHITECTURE.md")
   ])
   expect(cfg.warnings).toStrictEqual([])
@@ -385,7 +382,6 @@ test("C18: paths.architecture はファイル名が ARCHITECTURE.md の要素だ
   expect(cfg.folderArchitecturePaths).toStrictEqual([
     path.join(dir, "pkg/ARCHITECTURE.md")
   ])
-  expect(cfg.protectedPaths).not.toContain(path.join(dir, "CLAUDE.md"))
   expect(cfg.warnings).toHaveLength(1)
   expect(cfg.warnings[0]).toContain("ファイル名")
 })
@@ -446,6 +442,80 @@ test("C20: injection.excludeAgentTypes は空でない文字列の配列だけ�
 
   const none = mkTmp()
   expect(loadConfig(none).excludeAgentTypes).toStrictEqual([])
+})
+
+test("C21: document で管理する文書を選べ、未設定なら ARCHITECTURE.md になる", () => {
+  for (const document of [undefined, ...DOCUMENT_NAMES]) {
+    const dir = mkTmp()
+    writeConfig(dir, { version: 1, document })
+    const expected = document ?? "ARCHITECTURE.md"
+    const cfg = loadConfig(dir)
+    expect(cfg.document).toBe(expected)
+    expect(cfg.architectureRelative).toBe(expected)
+    expect(cfg.architecturePath).toBe(path.join(dir, expected))
+    expect(cfg.warnings).toStrictEqual([])
+  }
+})
+
+test("C22: document が 3 つの名前のどれでもなければ、理由を積んで ARCHITECTURE.md を使う", () => {
+  for (const document of ["claude.md", "README.md", 1, null]) {
+    const dir = mkTmp()
+    writeConfig(dir, { version: 1, document })
+    const cfg = loadConfig(dir)
+    expect(cfg.document, String(document)).toBe("ARCHITECTURE.md")
+    expect(cfg.warnings, String(document)).toHaveLength(1)
+    expect(cfg.warnings[0]).toContain(JSON.stringify(document))
+  }
+})
+
+test("C23: ARCHITECTURE.md でない文書を選ぶと、paths.architecture を無視し、移す候補も無い", () => {
+  const dir = mkTmp()
+  writeConfig(dir, {
+    version: 1,
+    document: "CLAUDE.md",
+    paths: { architecture: ["api/ARCHITECTURE.md", "/abs"] }
+  })
+  mkSub(dir, "docs")
+  fs.writeFileSync(path.join(dir, "docs/ARCHITECTURE.md"), "# x\n")
+  const cfg = loadConfig(dir)
+  expect(cfg.folderArchitecturePaths).toStrictEqual([])
+  expect(cfg.migrationCandidates).toStrictEqual([])
+  expect(cfg.warnings).toStrictEqual([
+    "document が CLAUDE.md のため、paths.architecture を無視します。"
+  ])
+})
+
+test("C24: ARCHITECTURE.md でない文書を選んでも、空の paths.architecture は警告しない", () => {
+  for (const architecture of [[], ""]) {
+    const dir = mkTmp()
+    writeConfig(dir, {
+      version: 1,
+      document: "AGENTS.md",
+      paths: { architecture }
+    })
+    const cfg = loadConfig(dir)
+    expect(cfg.document).toBe("AGENTS.md")
+    expect(cfg.warnings).toStrictEqual([])
+  }
+})
+
+test("C25: paths.architecture の CLAUDE.md・AGENTS.md・CLAUDE.local.md は、大文字と小文字によらず移す候補にしない", () => {
+  const dir = mkTmp()
+  writeConfig(dir, {
+    version: 1,
+    paths: { architecture: ["CLAUDE.md", "sub/agents.md", "CLAUDE.local.md"] }
+  })
+  mkSub(dir, "sub")
+  fs.writeFileSync(path.join(dir, "CLAUDE.md"), "# x\n")
+  fs.writeFileSync(path.join(dir, "sub/agents.md"), "# x\n")
+  fs.writeFileSync(path.join(dir, "CLAUDE.local.md"), "# x\n")
+  expect(loadConfig(dir).migrationCandidates).toStrictEqual([])
+})
+
+test("C26: 未知の version では document も既定値になる", () => {
+  const dir = mkTmp()
+  writeConfig(dir, { version: 99, document: "CLAUDE.md" })
+  expect(loadConfig(dir).document).toBe("ARCHITECTURE.md")
 })
 
 test("R4-a: 開始ディレクトリ自身に設定ファイルがある(inclusive 探索)", () => {

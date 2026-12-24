@@ -550,22 +550,6 @@ function runChecks(root, checks) {
 }
 
 // src/lib/architecture.ts
-var ARCHITECTURE_TITLE = "# ARCHITECTURE";
-var ARCHITECTURE_HEADINGS = [
-  "システム概要",
-  "技術スタック",
-  "ディレクトリ構成",
-  "ドメインマップ",
-  "コマンド定義",
-  "テスト方針",
-  "禁止事項",
-  "変更時の追随"
-];
-var LEGACY_HEADINGS = {
-  レイヤー構造: "レイヤーと許される依存方向は「ディレクトリ構成」、禁止する依存方向は「禁止事項」",
-  ディレクトリ構成と責務: "「ディレクトリ構成」",
-  保護パス: "触らないパスは「禁止事項」、変更に慎重を要するパスは「変更時の追随」"
-};
 var ARCHITECTURE_LINE_LIMIT = 200;
 function splitTextLines(text) {
   if (text === "")
@@ -586,14 +570,8 @@ function lineLimitWarning(lineCount) {
     return null;
   return `ARCHITECTURE が ${String(lineCount)} 行あり、目安の ${String(ARCHITECTURE_LINE_LIMIT)} 行を超えています。削れる内容(writing-discipline.md の「削れる内容」)を洗い出してください。`;
 }
-var DOMAINS_HEADING = "ドメインマップ";
 var DOMAINS_MARKER = "metatron:domains";
-var RETIRED_PSEUDO_KEYS = new Set(["overview"]);
 var UNCLOSED_FENCE_WARNING = "閉じていないコードフェンスがあります。未閉フェンス以降を 1 セクションとして扱いました。";
-function normalizeNewlines(value) {
-  return value.replace(/\r\n?/g, `
-`);
-}
 function splitLines(text) {
   if (text === "")
     return [];
@@ -617,31 +595,6 @@ function detectEol(text) {
 var FENCE_OPEN_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 var FENCE_CLOSE_RE = /^ {0,3}(`+|~+)[ \t]*$/;
 var HEADING_RE = /^ {0,3}## (.*)$/;
-var SUBHEADING_RE = /^ {0,3}### (.*)$/;
-function splitSubsections(body) {
-  const scan = scanFences(body);
-  const out = [];
-  let heading = null;
-  let headingLine = null;
-  let buf = "";
-  const flush = () => {
-    if (heading !== null || buf.trim() !== "")
-      out.push({ heading, line: headingLine, body: buf });
-  };
-  scan.lines.forEach((line, i) => {
-    const m = scan.insideFence[i] ? null : SUBHEADING_RE.exec(line.text);
-    if (m === null) {
-      buf += line.raw;
-      return;
-    }
-    flush();
-    heading = m[1].trim();
-    headingLine = line.text;
-    buf = "";
-  });
-  flush();
-  return out;
-}
 function matchFenceOpen(lineText) {
   const m = FENCE_OPEN_RE.exec(lineText);
   if (!m)
@@ -695,107 +648,34 @@ function parseArchitecture(text) {
   for (let s = 0;s < starts.length; s++) {
     const startLine = starts[s];
     const endLine = s + 1 < starts.length ? starts[s + 1] : lines.length;
-    let contentEndLine = endLine;
-    while (contentEndLine > startLine + 1 && lines[contentEndLine - 1].text.trim() === "") {
-      contentEndLine--;
-    }
     const body = joinRaw(lines, startLine + 1, endLine);
     sections.push({
       heading: headings[s],
       headingLine: lines[startLine].text,
       startLine,
-      contentEndLine,
       endLine,
       body,
       raw: lines[startLine].raw + body
     });
   }
   const preambleEnd = starts.length > 0 ? starts[0] : lines.length;
-  const warnings = [];
-  let strayLines = 0;
-  for (let i = 0;i < preambleEnd; i++) {
-    const t = lines[i].text;
-    if (t.trim() === "")
-      continue;
-    if (/^ {0,3}# /.test(t))
-      continue;
-    strayLines++;
-  }
-  if (strayLines > 0) {
-    warnings.push(`${ARCHITECTURE_TITLE} と最初の ## 見出しの間に本文が ${strayLines} 行あります。` + "冒頭の概要は `## システム概要` に移してください。");
-  }
-  const counts = new Map;
-  for (const h of headings)
-    counts.set(h, (counts.get(h) ?? 0) + 1);
-  for (const [h, n] of counts) {
-    if (n > 1) {
-      warnings.push(`## ${h} が ${n} 個あります。最初のものだけを対象にします。`);
-    }
-  }
   return {
     text,
     eol,
     preamble: joinRaw(lines, 0, preambleEnd),
     sections,
     error: scan.unclosed ? "unclosed_fence" : null,
-    warnings
+    warnings: []
   };
 }
 function parseArchitectureForRead(text) {
   const doc = parseArchitecture(text);
   if (doc.error === null)
     return doc;
-  return { ...doc, warnings: [...doc.warnings, UNCLOSED_FENCE_WARNING] };
-}
-function parseArchitectureForWrite(text) {
-  const doc = parseArchitecture(text);
-  if (doc.error !== null) {
-    return {
-      ok: false,
-      error: doc.error,
-      message: "閉じていないコードフェンスがあるため、セクションの差し替えを行いません。" + "フェンスを閉じてから再実行してください。",
-      warnings: doc.warnings
-    };
-  }
-  return { ok: true, doc, warnings: doc.warnings };
+  return { ...doc, warnings: [UNCLOSED_FENCE_WARNING] };
 }
 function findSection(doc, heading) {
   return doc.sections.find((s) => s.heading === heading);
-}
-function isArchitectureHeading(value) {
-  return ARCHITECTURE_HEADINGS.includes(value);
-}
-function canonicalIndex(heading) {
-  return ARCHITECTURE_HEADINGS.indexOf(heading);
-}
-function validateHeadingKey(heading, options = {}) {
-  if (typeof heading !== "string" || heading.trim() === "") {
-    return {
-      ok: false,
-      error: "unknown_heading",
-      message: `heading が空です。指定できるのは ${ARCHITECTURE_HEADINGS.join(" / ")} のいずれかです。`
-    };
-  }
-  const value = heading.trim();
-  if (RETIRED_PSEUDO_KEYS.has(value.toLowerCase())) {
-    return {
-      ok: false,
-      error: "retired_overview_key",
-      message: "`overview` 疑似キーは廃止しました。冒頭の概要は `システム概要` セクションに書いてください。"
-    };
-  }
-  if (options.allowUnlisted === true)
-    return { ok: true, heading: value };
-  if (!isArchitectureHeading(value)) {
-    const destination = Object.hasOwn(LEGACY_HEADINGS, value) ? LEGACY_HEADINGS[value] : undefined;
-    const legacyHint = destination === undefined ? "" : ` 「${value}」は廃止した旧見出しです。本文の移し先は ${destination} です。/metatron:update の旧構成の移行で新しい見出しへ移してから、{ "heading": "${value}", "remove": true } で旧見出しを削除してください。`;
-    return {
-      ok: false,
-      error: "unknown_heading",
-      message: `未知の見出し「${value}」です。指定できるのは ${ARCHITECTURE_HEADINGS.join(" / ")} のいずれかです。${legacyHint}`
-    };
-  }
-  return { ok: true, heading: value };
 }
 function isMarkerInfo(info, marker) {
   const tokens = info.trim().split(/[ \t]+/).filter(Boolean);
@@ -927,320 +807,6 @@ function extractDomains(text) {
     warnings
   };
 }
-function normalizeBody(body, eol) {
-  const unified = body.replace(/\r\n/g, `
-`).replace(/\r/g, `
-`);
-  const trimmed = unified.replace(/^\n+/, "").replace(/[ \t\n]+$/, "");
-  if (trimmed === "")
-    return "";
-  return trimmed.split(`
-`).join(eol);
-}
-function buildSectionText(heading, body, eol, trailingBlank) {
-  const normalized = normalizeBody(body, eol);
-  if (normalized === "") {
-    return trailingBlank ? `## ${heading}${eol}${eol}` : `## ${heading}${eol}`;
-  }
-  const head = `## ${heading}${eol}${eol}`;
-  return `${head}${normalized}${eol}${trailingBlank ? eol : ""}`;
-}
-function insertionAnchor(doc, heading) {
-  const target = canonicalIndex(heading);
-  if (target < 0)
-    return null;
-  for (const section of doc.sections) {
-    const idx = canonicalIndex(section.heading);
-    if (idx >= 0 && idx > target)
-      return section.startLine;
-  }
-  return null;
-}
-function createArchitecture(changes, eol) {
-  const ordered = [...changes].sort((a, b) => canonicalIndex(a.heading) - canonicalIndex(b.heading));
-  let out = `${ARCHITECTURE_TITLE}${eol}${eol}`;
-  for (const change of ordered) {
-    out += buildSectionText(change.heading, change.body ?? "", eol, true);
-  }
-  return out.replace(/(\r?\n)+$/, eol);
-}
-function applySectionChanges(current, changes) {
-  const warnings = [];
-  const text = current ?? "";
-  const eol = detectEol(text);
-  if (text.trim() === "") {
-    const created = createArchitecture(changes.filter((c) => c.remove !== true), eol);
-    return rejectBrokenResult(text, created, warnings) ?? {
-      ok: true,
-      text: created,
-      created: true,
-      applied: changes.filter((c) => c.remove !== true).map((c) => ({ heading: c.heading, mode: "added" })),
-      warnings
-    };
-  }
-  const parsed = parseArchitectureForWrite(text);
-  if (!parsed.ok) {
-    return {
-      ok: false,
-      error: parsed.error,
-      message: parsed.message,
-      warnings: [...warnings, ...parsed.warnings]
-    };
-  }
-  const doc = parsed.doc;
-  warnings.push(...doc.warnings);
-  const lines = splitLines(text);
-  const chunks = lines.map((l) => l.raw);
-  const ops = [];
-  const applied = [];
-  const removedRanges = changes.filter((c) => c.remove === true).map((c) => findSection(doc, c.heading)).filter((s) => s !== undefined);
-  const isRemovedLine = (index) => removedRanges.some((s) => index >= s.startLine && index < s.endLine);
-  const appended = [];
-  for (const change of changes) {
-    const order = canonicalIndex(change.heading);
-    const section = findSection(doc, change.heading);
-    if (change.remove === true) {
-      if (!section)
-        continue;
-      ops.push({
-        start: section.startLine,
-        end: section.endLine,
-        text: "",
-        order,
-        touchesEnd: section.endLine === lines.length
-      });
-      applied.push({ heading: change.heading, mode: "removed" });
-      continue;
-    }
-    if (section) {
-      const body = normalizeBody(change.body ?? "", eol);
-      ops.push({
-        start: section.startLine + 1,
-        end: section.contentEndLine,
-        text: body === "" ? "" : `${eol}${body}${eol}`,
-        order,
-        touchesEnd: section.endLine === lines.length
-      });
-      applied.push({ heading: change.heading, mode: "replaced" });
-      continue;
-    }
-    const anchor = insertionAnchor(doc, change.heading);
-    if (anchor !== null) {
-      ops.push({
-        start: anchor,
-        end: anchor,
-        text: buildSectionText(change.heading, change.body ?? "", eol, true),
-        order
-      });
-    } else {
-      appended.push(change);
-    }
-    applied.push({ heading: change.heading, mode: "added" });
-  }
-  if (appended.length > 0) {
-    let lastIndex = lines.length - 1;
-    while (lastIndex >= 0 && isRemovedLine(lastIndex))
-      lastIndex--;
-    const last = lastIndex >= 0 ? lines[lastIndex] : undefined;
-    let prefix = "";
-    if (last !== undefined) {
-      if (!last.raw.endsWith(`
-`))
-        prefix += eol;
-      if (last.text.trim() !== "")
-        prefix += eol;
-    }
-    const body = [...appended].sort((a, b) => canonicalIndex(a.heading) - canonicalIndex(b.heading)).map((c) => buildSectionText(c.heading, c.body ?? "", eol, true)).join("");
-    ops.push({
-      start: lines.length,
-      end: lines.length,
-      text: prefix + body,
-      order: Number.MAX_SAFE_INTEGER,
-      touchesEnd: true
-    });
-  }
-  ops.sort((a, b) => b.start - a.start || b.order - a.order);
-  for (const op of ops)
-    chunks.splice(op.start, op.end - op.start, op.text);
-  let next = chunks.join("");
-  if (ops.some((op) => op.touchesEnd === true)) {
-    const endEol = /\r\n$/.test(text) ? `\r
-` : /\n$/.test(text) ? `
-` : eol;
-    next = next.replace(/(?:[ \t]*\r?\n)+$/, endEol);
-  }
-  return rejectBrokenResult(text, next, warnings) ?? {
-    ok: true,
-    text: next,
-    created: false,
-    applied,
-    warnings
-  };
-}
-function rejectBrokenResult(before, text, warnings) {
-  if (parseArchitecture(text).error === "unclosed_fence") {
-    return {
-      ok: false,
-      error: "unclosed_fence",
-      message: "差し替えた後の文書に閉じていないコードフェンスがあります。body のフェンスを閉じてください。",
-      warnings
-    };
-  }
-  const isBroken = (result) => !result.ok && result.reason !== "block_not_found";
-  const domains = extractDomains(text);
-  if (isBroken(domains) && !isBroken(extractDomains(before))) {
-    return {
-      ok: false,
-      error: "invalid_domains",
-      message: `差し替えた後の文書の \`${DOMAINS_MARKER}\` ブロックを読めません: ${domains.message}`,
-      warnings
-    };
-  }
-  const checksError = (doc) => {
-    const { block } = findMarkedBlock(doc, CHECKS_MARKER);
-    if (block === null)
-      return null;
-    const parsed = parseChecksContent(block.content);
-    return parsed.ok ? null : parsed.message;
-  };
-  const afterChecks = checksError(text);
-  if (afterChecks !== null && checksError(before) === null) {
-    return {
-      ok: false,
-      error: "invalid_checks",
-      message: `差し替えた後の文書の \`${CHECKS_MARKER}\` ブロックを読めません: ${afterChecks}`,
-      warnings
-    };
-  }
-  return null;
-}
-function prepareArchitectureUpdate(current, changes) {
-  const warnings = [];
-  if (!Array.isArray(changes) || changes.length === 0) {
-    return {
-      ok: false,
-      error: "empty_changes",
-      message: "sections が空です。差し替える見出しを 1 つ以上指定してください。",
-      warnings
-    };
-  }
-  const normalizedChanges = [];
-  const seen = new Set;
-  for (const change of changes) {
-    const remove = change?.remove;
-    if (remove !== undefined && remove !== true) {
-      return {
-        ok: false,
-        error: "invalid_input",
-        message: "remove は true のときだけ指定できます。false や true 以外の値は受け付けません。",
-        warnings
-      };
-    }
-    const isRemove = remove === true;
-    const validated = validateHeadingKey(change?.heading, {
-      allowUnlisted: isRemove
-    });
-    if (!validated.ok) {
-      return {
-        ok: false,
-        error: validated.error,
-        message: validated.message,
-        warnings
-      };
-    }
-    if (seen.has(validated.heading)) {
-      return {
-        ok: false,
-        error: "duplicate_heading",
-        message: `「${validated.heading}」が sections に 2 回以上あります。1 回にまとめてください。`,
-        warnings
-      };
-    }
-    seen.add(validated.heading);
-    if (isRemove) {
-      if (change?.body !== undefined) {
-        return {
-          ok: false,
-          error: "invalid_input",
-          message: `「${validated.heading}」に remove と body を同時に指定できません。削除なら body を書かないでください。`,
-          warnings
-        };
-      }
-      normalizedChanges.push({ heading: validated.heading, remove: true });
-      continue;
-    }
-    if (typeof change?.body !== "string") {
-      return {
-        ok: false,
-        error: "invalid_body",
-        message: `「${validated.heading}」の body が文字列ではありません。`,
-        warnings
-      };
-    }
-    const body = normalizeNewlines(change.body);
-    if (scanFences(body).unclosed) {
-      return {
-        ok: false,
-        error: "unclosed_fence",
-        message: `「${validated.heading}」の body に閉じていないコードフェンスがあります。body の中でフェンスを閉じてください。`,
-        warnings
-      };
-    }
-    const bodyScan = scanFences(body);
-    const stray = bodyScan.lines.findIndex((line, i) => !bodyScan.insideFence[i] && HEADING_RE.test(line.text));
-    if (stray >= 0) {
-      return {
-        ok: false,
-        error: "invalid_body",
-        message: `「${validated.heading}」の body に \`## \` の見出し(${bodyScan.lines[stray].text.trim()})があります。小見出しは \`### \` 以下で書いてください。`,
-        warnings
-      };
-    }
-    normalizedChanges.push({ heading: validated.heading, body });
-  }
-  const removals = normalizedChanges.filter((c) => c.remove === true);
-  if (removals.length > 0) {
-    const parsed = parseArchitectureForWrite(current ?? "");
-    if (!parsed.ok) {
-      return {
-        ok: false,
-        error: parsed.error,
-        message: parsed.message,
-        warnings: [...warnings, ...parsed.warnings]
-      };
-    }
-    for (const removal of removals) {
-      if (findSection(parsed.doc, removal.heading) === undefined) {
-        return {
-          ok: false,
-          error: "section_not_found",
-          message: `「${removal.heading}」は ARCHITECTURE に存在しません。削除できるのは存在する節だけです。`,
-          warnings
-        };
-      }
-    }
-  }
-  const domainsChange = normalizedChanges.find((c) => c.heading === DOMAINS_HEADING && c.remove !== true);
-  if (domainsChange) {
-    const lookup = findDomainsBlock(domainsChange.body ?? "");
-    if (!lookup.block) {
-      warnings.push(`\`## ${DOMAINS_HEADING}\` に \`${DOMAINS_MARKER}\` ブロックがありません。機械可読な写像が失われます。`);
-    } else {
-      warnings.push(...lookup.warnings);
-      const validated = parseDomainsContent(lookup.block.content);
-      if (!validated.ok) {
-        return {
-          ok: false,
-          error: "invalid_domains",
-          message: validated.message,
-          warnings
-        };
-      }
-    }
-  }
-  const result = applySectionChanges(current, normalizedChanges);
-  return { ...result, warnings: [...warnings, ...result.warnings] };
-}
 function extractChecks(text) {
   const { block, warnings } = findMarkedBlock(text, CHECKS_MARKER);
   if (block === null) {
@@ -1261,6 +827,11 @@ import path3 from "node:path";
 var CONFIG_FILENAME = "metatron.config.json";
 var SUPPORTED_VERSION = 1;
 var ARCHITECTURE_PATH = "ARCHITECTURE.md";
+var DOCUMENT_NAMES = [
+  ARCHITECTURE_PATH,
+  "CLAUDE.md",
+  "AGENTS.md"
+];
 var LEGACY_ARCHITECTURE_PATH = "docs/ARCHITECTURE.md";
 function isPlainObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -1361,6 +932,17 @@ function resolveConfiguredPath(docRoot, raw, label, warnings) {
   }
   return absolute;
 }
+function isDocumentName(value) {
+  return DOCUMENT_NAMES.includes(value);
+}
+function resolveDocument(raw, warnings) {
+  if (raw === undefined)
+    return ARCHITECTURE_PATH;
+  if (isDocumentName(raw))
+    return raw;
+  warnings.push(`document の値(${JSON.stringify(raw)})は ${DOCUMENT_NAMES.join("・")} のどれでもないため、${ARCHITECTURE_PATH} を使います。`);
+  return ARCHITECTURE_PATH;
+}
 function resolveFolderArchitectures(docRoot, raw, warnings) {
   if (raw === undefined)
     return [];
@@ -1391,7 +973,10 @@ function renamedFolders(docRoot, raw) {
     const absolute = resolveConfiguredPath(docRoot, item, "", []);
     if (absolute === null)
       continue;
-    if (path3.basename(absolute) === ARCHITECTURE_PATH)
+    const name = path3.basename(absolute);
+    if (name === ARCHITECTURE_PATH)
+      continue;
+    if (["claude.md", "agents.md", "claude.local.md"].includes(name.toLowerCase()))
       continue;
     if (!result.includes(absolute))
       result.push(absolute);
@@ -1447,19 +1032,18 @@ function resolveExcludeAgentTypes(source, warnings) {
   }
   return [...new Set(raw.map((v) => v.trim()))];
 }
-function buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes = [], renamed = []) {
-  const root = path3.resolve(docRoot, ARCHITECTURE_PATH);
-  const migrationCandidates = migrationWarning(docRoot, folders, warnings, renamed);
+function buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes = [], renamed = [], document = ARCHITECTURE_PATH) {
+  const migrationCandidates = document === ARCHITECTURE_PATH ? migrationWarning(docRoot, folders, warnings, renamed) : [];
   return {
     docRoot,
     configPath,
     configExists,
-    architecturePath: root,
-    architectureRelative: ARCHITECTURE_PATH,
+    document,
+    architecturePath: path3.resolve(docRoot, document),
+    architectureRelative: document,
     folderArchitecturePaths: folders,
     migrationCandidates,
     excludeAgentTypes,
-    protectedPaths: [root, ...folders],
     warnings
   };
 }
@@ -1522,9 +1106,17 @@ function loadConfigInner(startDir) {
   if (pathsRaw !== undefined && paths === undefined) {
     warnings.push("paths がオブジェクトでないため、文書パスに既定値を使用します。");
   }
-  const folders = resolveFolderArchitectures(docRoot, paths?.architecture, warnings);
+  const document = resolveDocument(source?.document, warnings);
+  let foldersRaw = paths?.architecture;
+  if (document !== ARCHITECTURE_PATH) {
+    const empty = foldersRaw === undefined || foldersRaw === "" || Array.isArray(foldersRaw) && foldersRaw.length === 0;
+    if (!empty)
+      warnings.push(`document が ${document} のため、paths.architecture を無視します。`);
+    foldersRaw = undefined;
+  }
+  const folders = resolveFolderArchitectures(docRoot, foldersRaw, warnings);
   const excludeAgentTypes = resolveExcludeAgentTypes(source, warnings);
-  return buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes, renamedFolders(docRoot, paths?.architecture));
+  return buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes, renamedFolders(docRoot, foldersRaw), document);
 }
 function loadConfig(startDir) {
   try {
@@ -1546,22 +1138,6 @@ function loadConfig(startDir) {
 import { spawnSync as spawnSync2 } from "node:child_process";
 import fs4 from "node:fs";
 import path4 from "node:path";
-var ARCHITECTURE_SECTIONS = [
-  "システム概要",
-  "技術スタック",
-  "ディレクトリ構成",
-  "ドメインマップ",
-  "コマンド定義",
-  "テスト方針",
-  "禁止事項",
-  "変更時の追随"
-];
-var LEGACY_SECTIONS = {
-  レイヤー構造: '## レイヤー構造 は 0.6.4 で廃止した旧見出しです。レイヤーと許される依存方向は ## ディレクトリ構成 へ、禁止する依存方向は ## 禁止事項 へ移し、旧見出しは stage-architecture の { "heading": "レイヤー構造", "remove": true } で削除します。',
-  ディレクトリ構成と責務: '## ディレクトリ構成と責務 は 0.6.4 で廃止した旧見出しです。本文を ## ディレクトリ構成 へ移し、旧見出しは stage-architecture の { "heading": "ディレクトリ構成と責務", "remove": true } で削除します。',
-  保護パス: '## 保護パス は 0.6.4 で廃止した旧見出しです。触らないパスは ## 禁止事項 へ、変更に慎重を要するパスは ## 変更時の追随 へ移し、旧見出しは stage-architecture の { "heading": "保護パス", "remove": true } で削除します。',
-  "ADR 一覧": '## ADR 一覧 が残っています。metatron は ADR 機能を廃止したため、このセクションを管理しません。本文を残すなら別のファイルへ写してから、stage-architecture の { "heading": "ADR 一覧", "remove": true } で削除できます。'
-};
 var EXCLUDED_DIRECTORY_NAMES = new Set([
   ".git",
   "node_modules",
@@ -1820,7 +1396,7 @@ function extractHeadings(text, maxHeadings) {
   }
   return { headings, truncated };
 }
-function stripFencedBlocks(text) {
+function blankFencedBlocks(text) {
   const kept = [];
   let fenceChar = null;
   let fenceLength = 0;
@@ -1829,6 +1405,7 @@ function stripFencedBlocks(text) {
     const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
     const rest = /^ {4,}/.test(line) ? line : line.replace(/^ {0,3}/, "");
     if (fenceChar !== null) {
+      kept.push("");
       const close = new RegExp(`^(\\${fenceChar}{${fenceLength},})[ \\t]*$`);
       if (close.test(rest)) {
         fenceChar = null;
@@ -1841,6 +1418,7 @@ function stripFencedBlocks(text) {
       const marker = open[1] ?? "";
       fenceChar = marker[0] ?? null;
       fenceLength = marker.length;
+      kept.push("");
       continue;
     }
     kept.push(line);
@@ -1849,17 +1427,11 @@ function stripFencedBlocks(text) {
 `);
 }
 function extractInlineCode(text) {
-  const out = [];
-  const body = stripFencedBlocks(text);
-  const re = /`([^`\n]+)`/g;
-  let m = re.exec(body);
-  while (m !== null) {
-    const token = (m[1] ?? "").trim();
-    if (token !== "")
-      out.push(token);
-    m = re.exec(body);
-  }
-  return out;
+  return blankFencedBlocks(text).split(`
+`).flatMap((body, index) => [...body.matchAll(/`([^`]+)`/g)].map((m) => ({
+    code: (m[1] ?? "").trim(),
+    line: index + 1
+  })));
 }
 var GIT_REPOSITORY_ENV_KEYS = [
   "GIT_DIR",
@@ -2278,7 +1850,7 @@ function scanDocuments(root, boundary, limits, truncation, ignored, warnings) {
     if (!dirent.isFile() || ignored.has(dirent.name))
       continue;
     const lower = dirent.name.toLowerCase();
-    if (lower === "readme.md" || lower === "claude.md")
+    if (["readme.md", "claude.md", "agents.md"].includes(lower))
       targets.push(dirent.name);
   }
   const docsDir = path4.join(root, "docs");
@@ -2462,38 +2034,9 @@ function scan(startDir, options = {}) {
   }
 }
 var FINDING_ORDER = {
-  section_missing: 0,
-  legacy_section: 1,
-  domain_gap: 7,
-  domain_dead_glob: 8
+  domain_gap: 0,
+  domain_dead_glob: 1
 };
-function normalizeSections(sections) {
-  const map = new Map;
-  if (Array.isArray(sections)) {
-    for (const section of sections) {
-      if (section === null || typeof section !== "object")
-        continue;
-      const heading = String(section.heading ?? "").trim();
-      if (heading === "")
-        continue;
-      if (map.has(heading))
-        continue;
-      map.set(heading, String(section.body ?? ""));
-    }
-    return map;
-  }
-  if (isPlainObject2(sections)) {
-    for (const [heading, body] of Object.entries(sections)) {
-      const key = heading.trim();
-      if (key === "")
-        continue;
-      if (map.has(key))
-        continue;
-      map.set(key, typeof body === "string" ? body : "");
-    }
-  }
-  return map;
-}
 var SOURCE_FILE_RES = [
   /^package\.json$/,
   /^deno\.jsonc?$/,
@@ -2586,17 +2129,17 @@ function segmentMayMatchExcluded(segment) {
   const re = new RegExp(`^${segment.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]")}$`);
   return [...EXCLUDED_DIRECTORY_NAMES].some((name) => re.test(name));
 }
-function diffDirectories(result, section, body, skipped) {
-  if (body === undefined)
+function diffDirectories(result, text, skipped) {
+  if (text === "")
     return;
-  const unlisted = result.tree.filter((entry) => entry.type === "directory" && entry.depth === 1 && !body.includes(entry.path)).map((entry) => entry.path);
+  const unlisted = result.tree.filter((entry) => entry.type === "directory" && entry.depth === 1 && !text.includes(entry.path)).map((entry) => entry.path);
   if (unlisted.length > 0) {
-    skipped.push(`ディレクトリ構成の未記載: ## ${section} に名前の無いトップレベルのディレクトリ(${unlisted.join(", ")})は、全件を書かない規定のため乖離として扱いませんでした。`);
+    skipped.push(`ディレクトリ構成の未記載: 文書に名前の無いトップレベルのディレクトリ(${unlisted.join(", ")})は、全件を書かない規定のため乖離として扱いませんでした。`);
   }
   const seen = new Set;
   const unconfirmed = [];
-  for (const raw of extractInlineCode(body)) {
-    const token = raw.replace(/\/+$/, "");
+  for (const { code, line } of extractInlineCode(text)) {
+    const token = code.replace(/\/+$/, "");
     if (token === "" || seen.has(token))
       continue;
     seen.add(token);
@@ -2610,10 +2153,10 @@ function diffDirectories(result, section, body, skipped) {
       continue;
     if (existsFromRoot(result.root, token))
       continue;
-    unconfirmed.push(token);
+    unconfirmed.push(`${token}(${line} 行目)`);
   }
   if (unconfirmed.length > 0) {
-    skipped.push(`ディレクトリの実在の未確認: ## ${section} に書かれた次のパスは、ルートからは実在を確かめられませんでした。パッケージ内の相対パスやリンクの先でありうるため、消えたとは断定していません。どこを指すかを確かめてください: ${unconfirmed.join(", ")}`);
+    skipped.push(`ディレクトリの実在の未確認: 文書に書かれた次のパスは、ルートからは実在を確かめられませんでした。パッケージ内の相対パスやリンクの先でありうるため、消えたとは断定していません。どこを指すかを確かめてください: ${unconfirmed.join(", ")}`);
   }
 }
 function diffDomains(result, domains, findings, skipped) {
@@ -2677,32 +2220,9 @@ function diffArchitectureInner(input) {
   const findings = [];
   const skipped = [];
   const warnings = [];
-  const sections = normalizeSections(input.sections);
-  const exists = input.architectureExists ?? sections.size > 0;
-  for (const heading of ARCHITECTURE_SECTIONS) {
-    if (exists && sections.has(heading))
-      continue;
-    findings.push({
-      kind: "section_missing",
-      section: heading,
-      subject: heading,
-      detail: exists ? `## ${heading} が ARCHITECTURE にありません。` : `ARCHITECTURE が無いため ## ${heading} もありません。`
-    });
-  }
-  for (const [heading, detail] of Object.entries(LEGACY_SECTIONS)) {
-    if (!exists || !sections.has(heading))
-      continue;
-    findings.push({
-      kind: "legacy_section",
-      section: heading,
-      subject: heading,
-      detail
-    });
-  }
   const sources = collectSources(input.scan, skipped);
   skipped.push("技術スタック / コマンド定義の突き合わせ: 要約として書く節のため機械的には検出しません。書かれた技術とコマンドが sources に残っているかを読んで確かめてください。");
-  const directorySection = sections.has("ディレクトリ構成") ? "ディレクトリ構成" : "ディレクトリ構成と責務";
-  diffDirectories(input.scan, directorySection, sections.get(directorySection), skipped);
+  diffDirectories(input.scan, input.text, skipped);
   diffDomains(input.scan, input.domains, findings, skipped);
   findings.sort((a, b) => FINDING_ORDER[a.kind] - FINDING_ORDER[b.kind] || compareStrings(a.subject, b.subject));
   return { findings, sources, skipped, warnings };
@@ -2722,409 +2242,86 @@ function diffArchitecture(input) {
 }
 
 // src/cli/input.ts
-import fs7 from "node:fs";
-
-// src/lib/staging.ts
-import crypto2 from "node:crypto";
-import fs6 from "node:fs";
-import os from "node:os";
-import path6 from "node:path";
-
-// src/lib/atomic-write.ts
-import crypto from "node:crypto";
 import fs5 from "node:fs";
-import path5 from "node:path";
-function errnoCode(error) {
-  return error?.code;
+function outsideFolderMessage(dir) {
+  return `${dir} の実体が、metatron.config.json のあるフォルダの外にあるため、走査しません。そのフォルダの外を指すシンボリックリンクになっていないか確かめてください。`;
 }
-function resolveWriteTarget(target) {
+function outsideDocumentMessage(filePath) {
+  return `${filePath} の実体が、metatron.config.json のあるフォルダの中の通常のファイルではないため、扱いません。そのフォルダの外を指すシンボリックリンクや、フォルダになっていないか確かめてください。`;
+}
+function readDocument(filePath, root) {
   try {
-    return fs5.realpathSync(target);
-  } catch (error) {
-    if (errnoCode(error) !== "ENOENT")
-      throw error;
-  }
-  return resolveLoose(path5.resolve(target));
-}
-function existingIsDirectory(filePath) {
-  try {
-    return fs5.lstatSync(filePath).isDirectory();
-  } catch {
-    return false;
-  }
-}
-function existingMode(filePath) {
-  try {
-    const stat = fs5.lstatSync(filePath);
-    return stat.isSymbolicLink() ? null : stat.mode & 4095;
-  } catch (error) {
-    if (errnoCode(error) === "ENOENT")
-      return null;
-    throw error;
-  }
-}
-function writeFileAtomic(target, data) {
-  replaceFileAtomic(resolveWriteTarget(target), data);
-}
-function replaceFileAtomic(dest, data) {
-  if (existingIsDirectory(dest)) {
-    const err = new Error(`EISDIR: illegal operation on a directory, '${dest}'`);
-    err.code = "EISDIR";
-    throw err;
-  }
-  fs5.mkdirSync(path5.dirname(dest), { recursive: true });
-  const mode = existingMode(dest);
-  const tmp = `${dest}.tmp-${crypto.randomUUID()}`;
-  try {
-    fs5.writeFileSync(tmp, data);
-    if (mode !== null)
-      fs5.chmodSync(tmp, mode);
-    fs5.renameSync(tmp, dest);
-  } catch (error) {
-    try {
-      fs5.rmSync(tmp, { force: true });
-    } catch {}
-    throw error;
-  }
-}
-
-// src/lib/staging.ts
-var STAGING_DIR_NAME = "metatron-staging";
-var STAGING_RECORD_VERSION = 2;
-var DEFAULT_STAGING_TTL_MS = 30 * 60 * 1000;
-function hashBuffer(buf) {
-  return crypto2.createHash("sha256").update(buf).digest("hex");
-}
-function hashContent(content) {
-  const buf = Buffer.isBuffer(content) ? content : Buffer.from(content, "utf8");
-  return hashBuffer(buf);
-}
-function inspectTarget(filePath, root) {
-  try {
+    const outside = {
+      path: filePath,
+      exists: false,
+      text: "",
+      outside: true,
+      warnings: []
+    };
     if (!pathInside(filePath, root))
-      return { kind: "unusable" };
+      return outside;
     const real = realFileInside(filePath, root);
     if (real === null) {
-      fs6.statSync(filePath);
-      return { kind: "unusable" };
+      fs5.statSync(filePath);
+      return outside;
     }
     const buf = readRealFile(real);
-    return buf === null ? { kind: "unusable" } : { kind: "file", hash: hashBuffer(buf), real };
+    if (buf === null)
+      return outside;
+    return {
+      path: filePath,
+      exists: true,
+      text: buf.toString("utf8"),
+      outside: false,
+      warnings: []
+    };
   } catch (error) {
-    const code = error.code;
-    return code === "ENOENT" ? { kind: "missing" } : { kind: "unusable" };
-  }
-}
-function projectKey(projectRoot) {
-  let resolved;
-  try {
-    resolved = path6.resolve(projectRoot);
-  } catch {
-    resolved = projectRoot;
-  }
-  let real = resolved;
-  try {
-    real = fs6.realpathSync(resolved);
-  } catch {}
-  return hashContent(real.split(path6.sep).join("/")).slice(0, 16);
-}
-function stagingRootDir() {
-  return path6.join(os.tmpdir(), STAGING_DIR_NAME);
-}
-function stagingDirFor(projectRoot) {
-  return path6.join(stagingRootDir(), projectKey(projectRoot));
-}
-var STAGING_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
-function isSafeStagingId(stagingId) {
-  return typeof stagingId === "string" && STAGING_ID_PATTERN.test(stagingId);
-}
-function stagingRecordPath(projectRoot, stagingId) {
-  if (!isSafeStagingId(stagingId))
-    return null;
-  return path6.join(stagingDirFor(projectRoot), `${stagingId}.json`);
-}
-function isInside(root, target) {
-  const rel = path6.relative(root, target);
-  if (rel === "" || rel === "..")
-    return false;
-  return !rel.startsWith(`..${path6.sep}`) && !path6.isAbsolute(rel);
-}
-function isPlainObject3(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function isStagingKind(value) {
-  return value === "architecture";
-}
-function canonicalize(value) {
-  if (Array.isArray(value))
-    return value.map(canonicalize);
-  if (isPlainObject3(value)) {
-    const out = {};
-    for (const key of Object.keys(value).sort()) {
-      const canonical = canonicalize(value[key]);
-      if (canonical !== undefined)
-        out[key] = canonical;
-    }
-    return out;
-  }
-  return value;
-}
-function computeRecordHash(record) {
-  const { recordHash: _ignored, ...rest } = record;
-  const roundTripped = JSON.parse(JSON.stringify(rest));
-  return hashContent(JSON.stringify(canonicalize(roundTripped)));
-}
-function verifyRecordHash(record) {
-  return record.recordHash === computeRecordHash(record);
-}
-function tamperedReason(stagingId) {
-  return `staging ${stagingId} の内容が stage 時から変化しています(recordHash 不一致)。承認された diff と一致しないため書き込みません。stage からやり直してください。`;
-}
-function parseRecord(raw, stagingId) {
-  if (!isPlainObject3(raw))
-    return null;
-  if (raw.stagingId !== stagingId)
-    return null;
-  if (typeof raw.version !== "number")
-    return null;
-  if (!isStagingKind(raw.kind))
-    return null;
-  if (typeof raw.targetPath !== "string" || raw.targetPath === "")
-    return null;
-  if (typeof raw.nextContent !== "string")
-    return null;
-  if (raw.baseHash !== null && typeof raw.baseHash !== "string")
-    return null;
-  if (typeof raw.createdAt !== "number")
-    return null;
-  if (typeof raw.expiresAt !== "number")
-    return null;
-  if (raw.usedAt !== null && typeof raw.usedAt !== "number")
-    return null;
-  return {
-    version: raw.version,
-    stagingId,
-    kind: raw.kind,
-    targetPath: raw.targetPath,
-    baseHash: raw.baseHash,
-    nextContent: raw.nextContent,
-    createdAt: raw.createdAt,
-    expiresAt: raw.expiresAt,
-    usedAt: raw.usedAt,
-    meta: isPlainObject3(raw.meta) ? raw.meta : {},
-    recordHash: typeof raw.recordHash === "string" ? raw.recordHash : ""
-  };
-}
-function loadRecord(projectRoot, stagingId) {
-  const recordPath = stagingRecordPath(projectRoot, stagingId);
-  if (recordPath === null)
-    return null;
-  try {
-    const text = fs6.readFileSync(recordPath, "utf8");
-    return parseRecord(JSON.parse(text), stagingId);
-  } catch {
-    return null;
-  }
-}
-function writeRecord(recordPath, record) {
-  const dir = path6.dirname(recordPath);
-  fs6.mkdirSync(dir, { recursive: true });
-  const tmpPath = `${recordPath}.tmp-${crypto2.randomUUID()}`;
-  const body = `${JSON.stringify(record, null, 2)}
-`;
-  fs6.writeFileSync(tmpPath, body, { encoding: "utf8", mode: 384 });
-  try {
-    fs6.renameSync(tmpPath, recordPath);
-  } catch (err) {
-    try {
-      fs6.rmSync(tmpPath, { force: true });
-    } catch {}
-    throw err;
-  }
-}
-function createStaging(input) {
-  const errors = input.validationErrors ?? [];
-  if (errors.length > 0) {
-    return { ok: false, error: "invalid", reasons: [...errors] };
-  }
-  const projectRoot = path6.resolve(input.projectRoot);
-  const targetPath = path6.resolve(projectRoot, input.targetPath);
-  if (!isInside(projectRoot, targetPath)) {
+    const code = error?.code;
+    const warnings = code === "ENOENT" ? [] : [
+      `${filePath} を読めませんでした(${code ?? "unknown"})。未作成として扱います。`
+    ];
     return {
-      ok: false,
-      error: "invalid",
-      reasons: [
-        `書き込み対象 ${targetPath} がプロジェクトルート ${projectRoot} の外を指しています。`
-      ]
+      path: filePath,
+      exists: false,
+      text: "",
+      outside: false,
+      warnings
     };
   }
-  const now = input.now ?? Date.now();
-  const ttlMs = typeof input.ttlMs === "number" && Number.isFinite(input.ttlMs) && input.ttlMs > 0 ? input.ttlMs : DEFAULT_STAGING_TTL_MS;
-  let baseHash;
-  if (input.baseHash !== undefined) {
-    baseHash = input.baseHash;
-  } else {
-    const state = inspectTarget(targetPath, projectRoot);
-    if (state.kind === "unusable") {
-      return {
-        ok: false,
-        error: "invalid",
-        reasons: [
-          `書き込み対象 ${targetPath} が、プロジェクトルート ${projectRoot} の中の読める通常のファイルではありません。`
-        ]
-      };
-    }
-    baseHash = state.kind === "file" ? state.hash : null;
-  }
-  const stagingId = crypto2.randomUUID();
-  const draft = {
-    version: STAGING_RECORD_VERSION,
-    stagingId,
-    kind: input.kind,
-    targetPath,
-    baseHash,
-    nextContent: input.nextContent,
-    createdAt: now,
-    expiresAt: now + ttlMs,
-    usedAt: null,
-    meta: input.meta ?? {}
-  };
-  const recordPath = path6.join(stagingDirFor(projectRoot), `${stagingId}.json`);
-  try {
-    writeRecord(recordPath, { ...draft, recordHash: computeRecordHash(draft) });
-  } catch (err) {
-    return {
-      ok: false,
-      error: "staging_unavailable",
-      reasons: [`staging を保存できませんでした(${recordPath}): ${String(err)}`]
-    };
-  }
-  return {
-    ok: true,
-    stagingId,
-    recordPath,
-    targetPath,
-    baseHash,
-    createdAt: draft.createdAt,
-    expiresAt: draft.expiresAt
-  };
 }
-function readStaging(projectRoot, stagingId) {
-  const record = loadRecord(projectRoot, stagingId);
-  if (record === null) {
-    return {
-      ok: false,
-      error: "unknown_id",
-      reason: `staging ${stagingId} が見つかりません。stage からやり直してください。`
-    };
-  }
-  if (!verifyRecordHash(record)) {
-    return {
-      ok: false,
-      error: "tampered",
-      reason: tamperedReason(record.stagingId)
-    };
-  }
-  return { ok: true, record };
+
+// src/cli/output.ts
+var EXIT_REJECTED = 1;
+var EXIT_USAGE = 2;
+function emitResult(command, payload) {
+  process.stdout.write(`${JSON.stringify({ command, ...payload }, null, 2)}
+`);
 }
-function commitStaging(input) {
-  const projectRoot = path6.resolve(input.projectRoot);
-  const now = input.now ?? Date.now();
-  const record = loadRecord(projectRoot, input.stagingId);
-  if (record === null) {
-    return {
-      ok: false,
-      error: "unknown_id",
-      reason: `staging ${input.stagingId} が見つかりません。stage からやり直してください。`
-    };
-  }
-  if (!verifyRecordHash(record)) {
-    return {
-      ok: false,
-      error: "tampered",
-      reason: tamperedReason(record.stagingId)
-    };
-  }
-  if (record.usedAt !== null) {
-    return {
-      ok: false,
-      error: "already_used",
-      reason: `staging ${record.stagingId} は既に使用済みです(${new Date(record.usedAt).toISOString()})。stage からやり直してください。`
-    };
-  }
-  if (now >= record.expiresAt) {
-    return {
-      ok: false,
-      error: "expired",
-      reason: `staging ${record.stagingId} は有効期限(${new Date(record.expiresAt).toISOString()})を過ぎています。stage からやり直してください。`
-    };
-  }
-  if (!isInside(projectRoot, record.targetPath)) {
-    return {
-      ok: false,
-      error: "unknown_id",
-      reason: `staging ${record.stagingId} の書き込み先がプロジェクトルートの外を指しています。stage からやり直してください。`
-    };
-  }
-  const current = inspectTarget(record.targetPath, projectRoot);
-  if (current.kind === "unusable") {
-    return {
-      ok: false,
-      error: "file_changed",
-      reason: `${record.targetPath} が、プロジェクトルートの中の読める通常のファイルではありません。stage からやり直してください。`
-    };
-  }
-  const currentHash = current.kind === "file" ? current.hash : null;
-  if (currentHash !== record.baseHash) {
-    const before = record.baseHash === null ? "未作成" : record.baseHash;
-    const after = currentHash === null ? "未作成" : currentHash;
-    return {
-      ok: false,
-      error: "file_changed",
-      reason: `${record.targetPath} が stage 後に変化しています(${before} → ${after})。stage からやり直してください。`
-    };
-  }
-  const recordPath = stagingRecordPath(projectRoot, record.stagingId);
-  if (recordPath === null) {
-    return {
-      ok: false,
-      error: "unknown_id",
-      reason: `staging ${record.stagingId} が見つかりません。stage からやり直してください。`
-    };
-  }
-  try {
-    const used = { ...record, usedAt: now };
-    writeRecord(recordPath, { ...used, recordHash: computeRecordHash(used) });
-  } catch (err) {
-    return {
-      ok: false,
-      error: "staging_unavailable",
-      reason: `staging ${record.stagingId} を使用済みにできませんでした(${recordPath}): ${String(err)}。単回使用を保証できないため書き込みません。${record.targetPath} は変更していません。`
-    };
-  }
-  const buf = Buffer.from(record.nextContent, "utf8");
-  try {
-    if (current.kind === "file")
-      replaceFileAtomic(current.real, buf);
-    else
-      writeFileAtomic(record.targetPath, buf);
-  } catch (err) {
-    return {
-      ok: false,
-      error: "write_failed",
-      reason: `${record.targetPath} へ書き込めませんでした: ${String(err)}。この staging は消費済みになったため、stage からやり直してください。`
-    };
-  }
-  return {
-    ok: true,
-    stagingId: record.stagingId,
-    kind: record.kind,
-    path: record.targetPath,
-    bytesWritten: buf.byteLength,
-    meta: record.meta,
-    warnings: []
-  };
+function note(line) {
+  process.stderr.write(`${line}
+`);
 }
+function noteWarnings(warnings) {
+  for (const warning of warnings)
+    note(`warning: ${warning}`);
+}
+function emitReadFailure(command, error, message, extra = {}) {
+  emitResult(command, { ok: false, error, message, ...extra });
+  note(message);
+}
+function emitWriteFailure(command, error, message, extra = {}, exitCode = EXIT_REJECTED) {
+  emitResult(command, { ok: false, error, message, ...extra });
+  note(message);
+  process.exitCode = exitCode;
+}
+function messageOf(error) {
+  if (error instanceof Error)
+    return error.message;
+  return String(error);
+}
+
+// src/cli/target.ts
+import path5 from "node:path";
 
 // src/cli/args.ts
 var BOOLEAN_FLAGS = new Set(["help"]);
@@ -3171,140 +2368,9 @@ function stringFlag(flags, name) {
   return value;
 }
 
-// src/cli/output.ts
-var EXIT_REJECTED = 1;
-var EXIT_USAGE = 2;
-function emitResult(command, payload) {
-  process.stdout.write(`${JSON.stringify({ command, ...payload }, null, 2)}
-`);
-}
-function note(line) {
-  process.stderr.write(`${line}
-`);
-}
-function noteWarnings(warnings) {
-  for (const warning of warnings)
-    note(`warning: ${warning}`);
-}
-function emitReadFailure(command, error, message, extra = {}) {
-  emitResult(command, { ok: false, error, message, ...extra });
-  note(message);
-}
-function emitWriteFailure(command, error, message, extra = {}, exitCode = EXIT_REJECTED) {
-  emitResult(command, { ok: false, error, message, ...extra });
-  note(message);
-  process.exitCode = exitCode;
-}
-function messageOf(error) {
-  if (error instanceof Error)
-    return error.message;
-  return String(error);
-}
-
-// src/cli/input.ts
-function readStdinSync() {
-  if (process.stdin.isTTY === true)
-    return null;
-  try {
-    return fs7.readFileSync(0, "utf8");
-  } catch {
-    return null;
-  }
-}
-function loadInputJson(flags) {
-  const inputPath = stringFlag(flags, "input");
-  let raw;
-  let source;
-  if (inputPath !== undefined) {
-    source = inputPath;
-    try {
-      raw = fs7.readFileSync(inputPath, "utf8");
-    } catch (error) {
-      return {
-        ok: false,
-        error: "unreadable_input",
-        message: `--input ${inputPath} を読めませんでした: ${messageOf(error)}`
-      };
-    }
-  } else {
-    const piped = readStdinSync();
-    if (piped === null || piped.trim() === "") {
-      return {
-        ok: false,
-        error: "missing_input",
-        message: "--input <path> が必要です。入力の JSON を一時ファイルに書いてからパスを渡してください。"
-      };
-    }
-    source = "<stdin>";
-    raw = piped;
-  }
-  try {
-    return { ok: true, source, value: JSON.parse(raw) };
-  } catch (error) {
-    return {
-      ok: false,
-      error: "invalid_json",
-      message: `${source} が有効な JSON ではありません: ${messageOf(error)}`
-    };
-  }
-}
-function isPlainObject4(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function outsideFolderMessage(dir) {
-  return `${dir} の実体が、metatron.config.json のあるフォルダの外にあるため、走査しません。そのフォルダの外を指すシンボリックリンクになっていないか確かめてください。`;
-}
-function outsideDocumentMessage(filePath) {
-  return `${filePath} の実体が、metatron.config.json のあるフォルダの中の通常のファイルではないため、扱いません。そのフォルダの外を指すシンボリックリンクや、フォルダになっていないか確かめてください。`;
-}
-function readDocument(filePath, root) {
-  try {
-    const outside = {
-      path: filePath,
-      exists: false,
-      text: "",
-      hash: null,
-      outside: true,
-      warnings: []
-    };
-    if (!pathInside(filePath, root))
-      return outside;
-    const real = realFileInside(filePath, root);
-    if (real === null) {
-      fs7.statSync(filePath);
-      return outside;
-    }
-    const buf = readRealFile(real);
-    if (buf === null)
-      return outside;
-    return {
-      path: filePath,
-      exists: true,
-      text: buf.toString("utf8"),
-      hash: hashContent(buf),
-      outside: false,
-      warnings: []
-    };
-  } catch (error) {
-    const code = error?.code;
-    const warnings = code === "ENOENT" ? [] : [
-      `${filePath} を読めませんでした(${code ?? "unknown"})。未作成として扱います。`
-    ];
-    return {
-      path: filePath,
-      exists: false,
-      text: "",
-      hash: null,
-      outside: false,
-      warnings
-    };
-  }
-}
-
 // src/cli/target.ts
-import path7 from "node:path";
 function relativeOf(docRoot, p) {
-  return path7.relative(docRoot, p).split(path7.sep).join("/");
+  return path5.relative(docRoot, p).split(path5.sep).join("/");
 }
 function acceptedTargets(config) {
   return [
@@ -3322,13 +2388,13 @@ function resolveTarget(config, flags) {
     return { ok: true, target: root };
   const raw = stringFlag(flags, "architecture")?.trim() ?? "";
   const accepted = acceptedTargets(config).join(" / ");
-  if (raw === "" || path7.isAbsolute(raw)) {
+  if (raw === "" || path5.isAbsolute(raw)) {
     return {
       ok: false,
       message: `--architecture には docRoot からの相対パスを渡してください。受け付ける文書: ${accepted}`
     };
   }
-  const resolved = path7.resolve(config.docRoot, raw);
+  const resolved = path5.resolve(config.docRoot, raw);
   if (resolved === config.architecturePath)
     return { ok: true, target: root };
   if (config.folderArchitecturePaths.includes(resolved)) {
@@ -3337,13 +2403,14 @@ function resolveTarget(config, flags) {
       target: {
         path: resolved,
         relative: relativeOf(config.docRoot, resolved),
-        baseDir: path7.dirname(resolved)
+        baseDir: path5.dirname(resolved)
       }
     };
   }
+  const hint = config.document === ARCHITECTURE_PATH ? "(フォルダの文書は metatron.config.json の paths.architecture に挙げる)" : `(document が ${config.document} のときは、フォルダの文書を対象にできません)`;
   return {
     ok: false,
-    message: `${raw} は metatron の対象の文書ではありません。受け付ける文書: ${accepted}(フォルダの文書は metatron.config.json の paths.architecture に挙げる)`
+    message: `${raw} は metatron の対象の文書ではありません。受け付ける文書: ${accepted}${hint}`
   };
 }
 
@@ -3400,18 +2467,13 @@ function runDiffArchitecture(ctx) {
     }
     const doc = parseArchitectureForRead(file.text);
     const domains = extractDomains(file.text);
-    const sections = doc.sections.map((section) => ({
-      heading: section.heading,
-      body: section.body
-    }));
     const scanned = scan(ctx.cwd, {
       root: target.baseDir,
       boundary: config.docRoot
     });
     const result = diffArchitecture({
       scan: scanned,
-      sections,
-      architectureExists: file.exists,
+      text: file.text,
       domains: domains.ok ? domains.domains : null
     });
     const warnings = [
@@ -3504,231 +2566,152 @@ function runCheck(ctx) {
     process.exitCode = EXIT_VIOLATIONS;
 }
 
-// src/lib/file-lock.ts
-import fs8 from "node:fs";
-import path8 from "node:path";
-var LOCK_RETRY_INTERVAL_MS = 50;
-var LOCK_MAX_RETRIES = 20;
-var LOCK_STALE_MS = 60000;
+// src/cli/config-file.ts
+import fs7 from "node:fs";
+import path7 from "node:path";
 
-class FileLockError extends Error {
-  code = "lock_timeout";
-  constructor(message) {
-    super(message);
-    this.name = "FileLockError";
-  }
-}
-function lockPathFor(targetPath) {
-  return `${targetPath}.lock`;
-}
-function sleepSync(ms) {
-  const shared = new Int32Array(new SharedArrayBuffer(4));
-  Atomics.wait(shared, 0, 0, ms);
-}
-function errnoCode2(error) {
+// src/lib/atomic-write.ts
+import crypto from "node:crypto";
+import fs6 from "node:fs";
+import path6 from "node:path";
+function errnoCode(error) {
   return error?.code;
 }
-function tryCreateLock(lockPath) {
+function resolveWriteTarget(target) {
   try {
-    const fd = fs8.openSync(lockPath, "wx");
-    try {
-      fs8.writeSync(fd, `${process.pid} ${new Date().toISOString()}
-`);
-    } finally {
-      fs8.closeSync(fd);
-    }
-    return true;
+    return fs6.realpathSync(target);
   } catch (error) {
-    if (errnoCode2(error) === "EEXIST")
-      return false;
+    if (errnoCode(error) !== "ENOENT")
+      throw error;
+  }
+  return resolveLoose(path6.resolve(target));
+}
+function existingIsDirectory(filePath) {
+  try {
+    return fs6.lstatSync(filePath).isDirectory();
+  } catch {
+    return false;
+  }
+}
+function existingMode(filePath) {
+  try {
+    const stat = fs6.lstatSync(filePath);
+    return stat.isSymbolicLink() ? null : stat.mode & 4095;
+  } catch (error) {
+    if (errnoCode(error) === "ENOENT")
+      return null;
     throw error;
   }
 }
-function statMtimeMs(lockPath) {
-  try {
-    return fs8.statSync(lockPath).mtimeMs;
-  } catch {
-    return null;
+function writeFileAtomic(target, data) {
+  const dest = resolveWriteTarget(target);
+  if (existingIsDirectory(dest)) {
+    const err = new Error(`EISDIR: illegal operation on a directory, '${dest}'`);
+    err.code = "EISDIR";
+    throw err;
   }
-}
-function tryStealStaleLock(lockPath) {
-  const mtimeMs = statMtimeMs(lockPath);
-  if (mtimeMs === null)
-    return tryCreateLock(lockPath);
-  if (Date.now() - mtimeMs <= LOCK_STALE_MS)
-    return false;
+  fs6.mkdirSync(path6.dirname(dest), { recursive: true });
+  const mode = existingMode(dest);
+  const tmp = `${dest}.tmp-${crypto.randomUUID()}`;
   try {
-    fs8.unlinkSync(lockPath);
+    fs6.writeFileSync(tmp, data);
+    if (mode !== null)
+      fs6.chmodSync(tmp, mode);
+    fs6.renameSync(tmp, dest);
   } catch (error) {
-    if (errnoCode2(error) !== "ENOENT")
-      return false;
-  }
-  return tryCreateLock(lockPath);
-}
-function withFileLock(targetPath, fn) {
-  const lockPath = lockPathFor(targetPath);
-  try {
-    fs8.mkdirSync(path8.dirname(lockPath), { recursive: true });
-  } catch {}
-  let acquired = tryCreateLock(lockPath);
-  for (let attempt = 0;!acquired && attempt < LOCK_MAX_RETRIES; attempt++) {
-    const mtimeMs = statMtimeMs(lockPath);
-    if (mtimeMs !== null && Date.now() - mtimeMs > LOCK_STALE_MS) {
-      acquired = tryStealStaleLock(lockPath);
-      if (acquired)
-        break;
-    }
-    sleepSync(LOCK_RETRY_INTERVAL_MS);
-    acquired = tryCreateLock(lockPath);
-  }
-  if (!acquired) {
-    throw new FileLockError(`${lockPath} のロックを取得できませんでした。他のプロセスが書き込み中の可能性があります。`);
-  }
-  try {
-    return fn();
-  } finally {
     try {
-      fs8.rmSync(lockPath, { force: true });
+      fs6.rmSync(tmp, { force: true });
     } catch {}
+    throw error;
   }
-}
-
-// src/cli/commit.ts
-function runCommit(ctx, spec) {
-  const { command } = spec;
-  const stagingId = stringFlag(ctx.flags, "staging-id");
-  if (stagingId === undefined || stagingId.trim() === "") {
-    emitWriteFailure(command, "missing_staging_id", `--staging-id <id> が必要です。${spec.stageHint}`, { written: false }, EXIT_USAGE);
-    return;
-  }
-  const config = loadConfig(ctx.cwd);
-  const requested = ctx.flags.architecture === undefined ? null : resolveTarget(config, ctx.flags);
-  if (requested !== null && !requested.ok) {
-    emitWriteFailure(command, "unknown_architecture", requested.message, { written: false, stagingId: stagingId.trim() }, EXIT_USAGE);
-    return;
-  }
-  const found = readStaging(config.docRoot, stagingId.trim());
-  if (!found.ok) {
-    emitWriteFailure(command, found.error, found.reason, {
-      written: false,
-      stagingId: stagingId.trim()
-    });
-    return;
-  }
-  const targetPath = found.record.targetPath;
-  if (requested !== null && requested.target.path !== targetPath) {
-    emitWriteFailure(command, "architecture_mismatch", `staging ${stagingId.trim()} の書き込み先は ${targetPath} で、--architecture の ${requested.target.relative} と一致しません。`, { written: false, stagingId: stagingId.trim(), path: targetPath }, EXIT_USAGE);
-    return;
-  }
-  if (!pathInside(targetPath, config.docRoot)) {
-    emitWriteFailure(command, "outside_root", outsideDocumentMessage(targetPath), {
-      written: false,
-      stagingId: stagingId.trim(),
-      path: targetPath
-    });
-    return;
-  }
-  let result;
-  try {
-    result = withFileLock(targetPath, () => commitStaging({
-      projectRoot: config.docRoot,
-      stagingId: stagingId.trim()
-    }));
-  } catch (error) {
-    if (error instanceof FileLockError) {
-      emitWriteFailure(command, error.code, error.message, {
-        written: false,
-        stagingId: stagingId.trim(),
-        path: targetPath
-      });
-      return;
-    }
-    emitWriteFailure(command, "internal_error", messageOf(error), {
-      written: false,
-      stagingId: stagingId.trim(),
-      path: targetPath
-    });
-    return;
-  }
-  if (!result.ok) {
-    emitWriteFailure(command, result.error, result.reason, {
-      written: false,
-      stagingId: stagingId.trim(),
-      path: targetPath
-    });
-    return;
-  }
-  noteWarnings(result.warnings);
-  emitResult(command, {
-    ok: true,
-    written: true,
-    path: result.path,
-    bytesWritten: result.bytesWritten,
-    stagingId: result.stagingId,
-    kind: result.kind,
-    meta: result.meta,
-    warnings: [...config.warnings, ...result.warnings]
-  });
-}
-function runCommitArchitecture(ctx) {
-  runCommit(ctx, {
-    command: "commit-architecture",
-    stageHint: "stage-architecture が返した stagingId を渡してください。"
-  });
 }
 
 // src/cli/config-file.ts
-import fs9 from "node:fs";
-import path9 from "node:path";
 function runInitConfig(ctx) {
   const command = "init-config";
-  const config = loadConfig(ctx.cwd);
-  noteWarnings(config.warnings);
-  let configCreated;
-  try {
-    configCreated = createConfigIfMissing(config.configPath);
-  } catch (error) {
-    emitWriteFailure(command, "write_failed", messageOf(error), {
-      written: false
-    });
+  const document = stringFlag(ctx.flags, "document");
+  if (document !== undefined && !isDocumentName(document)) {
+    emitWriteFailure(command, "invalid_option", `--document には ${DOCUMENT_NAMES.join("・")} のどれかを渡してください(受領: ${JSON.stringify(document)})。`, { written: false }, EXIT_USAGE);
     return;
   }
+  const { configPath, docRoot, warnings } = loadConfig(ctx.cwd);
+  let configCreated;
+  let configUpdated = false;
+  try {
+    configCreated = createConfigIfMissing(configPath, document);
+    if (!configCreated && document !== undefined)
+      configUpdated = writeDocument(configPath, docRoot, document);
+  } catch (error) {
+    noteWarnings(warnings);
+    emitWriteFailure(command, error instanceof InvalidConfigError ? "invalid_config" : "write_failed", messageOf(error), { written: false });
+    return;
+  }
+  const after = loadConfig(ctx.cwd);
+  noteWarnings(after.warnings);
   emitResult(command, {
     ok: true,
-    written: configCreated,
-    configPath: config.configPath,
+    written: configCreated || configUpdated,
+    configPath,
     configCreated,
-    warnings: config.warnings
+    document: after.document,
+    warnings: after.warnings
   });
 }
-function createConfigIfMissing(configPath) {
+
+class InvalidConfigError extends Error {
+}
+function writeDocument(configPath, docRoot, document) {
+  let raw;
+  let parsed;
+  try {
+    raw = readConfigText(configPath, docRoot);
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new InvalidConfigError(`${configPath} を JSON として読めないか、実体がそのフォルダの中の通常のファイルでないため、書き換えません。中身を直してからやり直してください。`);
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
+    throw new InvalidConfigError(`${configPath} のトップレベルがオブジェクトでないため、書き換えません。中身を直してからやり直してください。`);
+  const source = parsed;
+  if (source.version !== undefined && source.version !== SUPPORTED_VERSION)
+    throw new InvalidConfigError(`${configPath} の version(${JSON.stringify(source.version)})が未知のため、書き換えません。metatron を更新するか、version を ${SUPPORTED_VERSION} に直してからやり直してください。`);
+  if (source.document === document)
+    return false;
+  source.document = document;
+  const text = `${JSON.stringify(source, null, indentOf(raw))}
+`;
+  writeFileAtomic(configPath, raw.includes(`\r
+`) ? text.replaceAll(`
+`, `\r
+`) : text);
+  return true;
+}
+function createConfigIfMissing(configPath, document) {
   let fd;
   try {
-    fd = fs9.openSync(configPath, "wx");
+    fd = fs7.openSync(configPath, "wx");
   } catch (error) {
     if (error.code !== "EEXIST")
       throw error;
-    if (fs9.existsSync(configPath))
+    if (fs7.existsSync(configPath))
       return false;
     throw new Error(`${configPath} に読めないもの(切れた symlink など)があるため、設定ファイルを作れません。`);
   }
   try {
-    fs9.writeFileSync(fd, `{
-  "version": 1
-}
+    const body = { version: SUPPORTED_VERSION, document };
+    fs7.writeFileSync(fd, `${JSON.stringify(body, null, 2)}
 `);
   } catch (error) {
     try {
-      fs9.closeSync(fd);
+      fs7.closeSync(fd);
     } catch {}
-    fs9.rmSync(configPath, { force: true });
+    fs7.rmSync(configPath, { force: true });
     throw error;
   }
-  fs9.closeSync(fd);
+  fs7.closeSync(fd);
   return true;
 }
 function toPosix3(value) {
-  return value.split(path9.sep).join("/");
+  return value.split(path7.sep).join("/");
 }
 function indentOf(raw) {
   const match = /\n([ \t]+)"/.exec(raw);
@@ -3746,7 +2729,7 @@ function withoutFolder(raw, docRoot, target) {
   if (typeof paths !== "object" || paths === null || Array.isArray(paths))
     return null;
   const value = paths.architecture;
-  const matches = (item) => typeof item === "string" && path9.resolve(docRoot, item.replace(/\\/g, "/")) === target;
+  const matches = (item) => typeof item === "string" && path7.resolve(docRoot, item.replace(/\\/g, "/")) === target;
   if (typeof value === "string") {
     if (!matches(value))
       return null;
@@ -3776,52 +2759,58 @@ function runMoveArchitecture(ctx) {
     emitWriteFailure(command, "invalid_option", "--from <相対パス> が必要です。", {}, EXIT_USAGE);
     return;
   }
-  const fromRelative = toPosix3(path9.relative(config.docRoot, path9.resolve(config.docRoot, from)));
+  const fromRelative = toPosix3(path7.relative(config.docRoot, path7.resolve(config.docRoot, from)));
   if (!config.migrationCandidates.includes(fromRelative)) {
     noteWarnings(config.warnings);
     emitWriteFailure(command, "not_a_candidate", `${fromRelative} は移動の候補ではありません。候補: ${config.migrationCandidates.join("・") || "無し"}`, { written: false, candidates: config.migrationCandidates });
     return;
   }
-  if (path9.extname(fromRelative).toLowerCase() !== ".md") {
+  if (path7.extname(fromRelative).toLowerCase() !== ".md") {
     noteWarnings(config.warnings);
     emitWriteFailure(command, "not_markdown", `${fromRelative} は Markdown(拡張子 .md)ではないため移しません。中身を確かめてから手で ${config.architectureRelative} へ移してください。`, { written: false });
     return;
   }
   let architectureIsLink = false;
   try {
-    architectureIsLink = fs9.lstatSync(config.architecturePath).isSymbolicLink();
+    architectureIsLink = fs7.lstatSync(config.architecturePath).isSymbolicLink();
   } catch {}
   if (architectureIsLink && !pathInside(config.architecturePath, config.docRoot)) {
     noteWarnings(config.warnings);
     emitWriteFailure(command, "outside_root", outsideDocumentMessage(config.architecturePath), { written: false });
     return;
   }
-  if (fs9.existsSync(config.architecturePath)) {
+  if (fs7.existsSync(config.architecturePath)) {
     noteWarnings(config.warnings);
     emitWriteFailure(command, "architecture_exists", `${config.architectureRelative} が既にあります。中身を突き合わせて 1 つにまとめてから、移動の元を消してください。`, { written: false });
     return;
   }
-  const source = path9.resolve(config.docRoot, fromRelative);
+  const source = path7.resolve(config.docRoot, fromRelative);
   const real = realFileInside(source, config.docRoot);
   if (real === null) {
     noteWarnings(config.warnings);
     emitWriteFailure(command, "source_outside_root", `${fromRelative} の実体がリポジトリの中の通常のファイルではありません。中身を確かめてから手で ${config.architectureRelative} へ移してください。`, { written: false });
     return;
   }
+  const linked = ["CLAUDE.md", "AGENTS.md"].find((name) => realFileInside(path7.join(config.docRoot, name), config.docRoot) === real);
+  if (linked !== undefined) {
+    noteWarnings(config.warnings);
+    emitWriteFailure(command, "source_linked", `${linked} が ${fromRelative} へのリンクのため、移すと ${linked} を読めなくなります。${linked} を通常のファイルに置き換えてからやり直してください。`, { written: false });
+    return;
+  }
   let nextConfig = null;
   try {
-    if (fs9.existsSync(config.configPath)) {
+    if (fs7.existsSync(config.configPath)) {
       nextConfig = withoutFolder(readConfigText(config.configPath, config.docRoot), config.docRoot, source);
     }
   } catch {
     nextConfig = null;
   }
   try {
-    fs9.copyFileSync(real, config.architecturePath, fs9.constants.COPYFILE_EXCL);
+    fs7.copyFileSync(real, config.architecturePath, fs7.constants.COPYFILE_EXCL);
   } catch (error) {
     if (error.code !== "EEXIST") {
       try {
-        fs9.rmSync(config.architecturePath, { force: true });
+        fs7.rmSync(config.architecturePath, { force: true });
       } catch {}
     }
     noteWarnings(config.warnings);
@@ -3831,7 +2820,7 @@ function runMoveArchitecture(ctx) {
     return;
   }
   try {
-    fs9.unlinkSync(source);
+    fs7.unlinkSync(source);
   } catch (error) {
     emitWriteFailure(command, "source_remove_failed", `文書は ${config.architectureRelative} へ写しましたが、元の ${fromRelative} を消せませんでした: ${messageOf(error)}`, { written: true, from: fromRelative, to: config.architectureRelative });
     return;
@@ -3861,30 +2850,23 @@ function runMoveArchitecture(ctx) {
 }
 
 // src/cli/get.ts
-import fs10 from "node:fs";
-import path11 from "node:path";
+import fs8 from "node:fs";
+import path9 from "node:path";
 
 // src/cli/paths.ts
-import path10 from "node:path";
+import path8 from "node:path";
 import { fileURLToPath } from "node:url";
 function metatronCliPath() {
   const here = fileURLToPath(import.meta.url);
-  if (path10.basename(here) === "metatron.mjs")
+  if (path8.basename(here) === "metatron.mjs")
     return here;
-  const pluginRoot = path10.resolve(path10.dirname(here), "..", "..");
-  return path10.join(pluginRoot, "scripts", "metatron.mjs");
+  const pluginRoot = path8.resolve(path8.dirname(here), "..", "..");
+  return path8.join(pluginRoot, "scripts", "metatron.mjs");
 }
 var CLI_COMMAND = "metatron-run metatron.mjs";
 function commandLine(args) {
   return `${CLI_COMMAND} ${args}`;
 }
-var INPUT_SCHEMAS = {
-  "stage-architecture": {
-    input: "{ sections: [{ heading, body } | { heading, remove: true }], reason? }",
-    headings: [...ARCHITECTURE_HEADINGS],
-    note: "remove: true の削除は見出し許可リストの制限を受けません(body との同時指定は拒否)。書き込みは commit-architecture --staging-id <id>。"
-  }
-};
 var USAGE_LINES = [
   `usage: ${CLI_COMMAND} <subcommand> [options]`,
   "",
@@ -3895,12 +2877,8 @@ var USAGE_LINES = [
   "  scan [--architecture <path>]",
   "  diff-architecture [--architecture <path>]",
   "",
-  "段階(拒否は非 0):",
-  "  stage-architecture --input <path> [--architecture <path>]",
-  "",
   "書き込み(拒否・失敗は非 0):",
-  "  commit-architecture --staging-id <id> [--architecture <path>]",
-  "  init-config",
+  "  init-config [--document <名前>]",
   "  move-architecture --from <path>",
   "",
   "検査(違反 1、定義や走査の問題 2、内部エラー 3):",
@@ -3925,12 +2903,12 @@ function runGetConfig(ctx) {
   const config = configOf(ctx.cwd);
   const architecture = readDocument(config.architecturePath, config.docRoot);
   const presence = (p) => {
-    const outside = !pathInside(p, config.docRoot) || fs10.existsSync(p) && realFileInside(p, config.docRoot) === null;
-    return { exists: !outside && fs10.existsSync(p), outside };
+    const outside = !pathInside(p, config.docRoot) || fs8.existsSync(p) && realFileInside(p, config.docRoot) === null;
+    return { exists: !outside && fs8.existsSync(p), outside };
   };
   const folderArchitectures = config.folderArchitecturePaths.map((p) => ({
     path: p,
-    relative: path11.relative(config.docRoot, p).split(path11.sep).join("/"),
+    relative: path9.relative(config.docRoot, p).split(path9.sep).join("/"),
     ...presence(p)
   }));
   const warnings = [
@@ -3947,6 +2925,7 @@ function runGetConfig(ctx) {
     docRoot: config.docRoot,
     configPath: config.configPath,
     configExists: config.configExists,
+    document: config.document,
     architecture: {
       path: config.architecturePath,
       relative: config.architectureRelative,
@@ -3962,12 +2941,9 @@ function runGetConfig(ctx) {
     cli: {
       path: metatronCliPath(),
       command: CLI_COMMAND,
-      stageArchitecture: commandLine("stage-architecture --input <path>"),
-      commitArchitecture: commandLine("commit-architecture --staging-id <id>"),
       initConfig: commandLine("init-config"),
       moveArchitecture: commandLine("move-architecture --from <path>")
     },
-    inputSchemas: INPUT_SCHEMAS,
     warnings
   });
 }
@@ -3996,7 +2972,9 @@ function runGetArchitecture(ctx) {
     return;
   }
   if (!file.exists) {
-    emitReadFailure(command, "not_created", `${target.path} は未作成です。stage-architecture${target.path === config.architecturePath ? "" : ` --architecture ${target.relative}`} で新規作成の diff を取得できます。`, {
+    const movable = config.migrationCandidates.filter((p) => path9.extname(p).toLowerCase() === ".md");
+    const next = target.path !== config.architecturePath ? "" : movable.length > 0 ? `${movable.join("、")} を /metatron:update で移します。` : config.document !== ARCHITECTURE_PATH && realFileInside(path9.join(config.docRoot, ARCHITECTURE_PATH), config.docRoot) !== null ? `残っている ${ARCHITECTURE_PATH} を /metatron:update で移します。` : "/metatron:init で作成します。";
+    emitReadFailure(command, "not_created", file.warnings.length > 0 ? `${target.path} を読めません。権限などを確かめてください。` : `${target.path} は未作成です。${next}`, {
       path: target.path,
       exists: false,
       section: section ?? null,
@@ -4030,7 +3008,7 @@ function runGetArchitecture(ctx) {
     return;
   }
   const lineCount = countArchitectureLines(file.text);
-  const lineWarning = lineLimitWarning(lineCount);
+  const lineWarning = config.document === ARCHITECTURE_PATH ? lineLimitWarning(lineCount) : null;
   if (lineWarning !== null) {
     warnings.push(lineWarning);
     noteWarnings([lineWarning]);
@@ -4116,336 +3094,9 @@ function runGet(target, ctx) {
   }
 }
 
-// src/cli/diff.ts
-var MAX_DIFF_LINES = 1500;
-var DEFAULT_CONTEXT = 3;
-function diffOps(a, b) {
-  const n = a.length;
-  const m = b.length;
-  const width = m + 1;
-  const lcs = new Int32Array((n + 1) * width);
-  for (let i = n - 1;i >= 0; i--) {
-    for (let j = m - 1;j >= 0; j--) {
-      lcs[i * width + j] = a[i] === b[j] ? lcs[(i + 1) * width + (j + 1)] + 1 : Math.max(lcs[(i + 1) * width + j], lcs[i * width + (j + 1)]);
-    }
-  }
-  const entries = [];
-  let i = 0;
-  let j = 0;
-  const push = (kind, line) => {
-    if (kind === "eq") {
-      entries.push({ kind, line, aNo: i + 1, bNo: j + 1 });
-    } else if (kind === "del") {
-      entries.push({ kind, line, aNo: i + 1, bNo: 0 });
-    } else {
-      entries.push({ kind, line, aNo: 0, bNo: j + 1 });
-    }
-  };
-  while (i < n && j < m) {
-    if (a[i] === b[j]) {
-      push("eq", a[i]);
-      i++;
-      j++;
-    } else if (lcs[(i + 1) * width + j] >= lcs[i * width + (j + 1)]) {
-      push("del", a[i]);
-      i++;
-    } else {
-      push("add", b[j]);
-      j++;
-    }
-  }
-  while (i < n) {
-    push("del", a[i]);
-    i++;
-  }
-  while (j < m) {
-    push("add", b[j]);
-    j++;
-  }
-  return entries;
-}
-function unifiedDiff(beforeText, afterText, options = {}) {
-  const context = options.context ?? DEFAULT_CONTEXT;
-  const fromLabel = options.fromLabel ?? "a";
-  const toLabel = options.toLabel ?? "b";
-  const a = splitTextLines(beforeText);
-  const b = splitTextLines(afterText);
-  const base = {
-    truncated: false,
-    truncatedReason: null,
-    beforeLines: a.length,
-    afterLines: b.length,
-    maxLines: MAX_DIFF_LINES
-  };
-  if (a.length === 0 && b.length === 0)
-    return { ...base, unified: "" };
-  if (a.length > MAX_DIFF_LINES || b.length > MAX_DIFF_LINES) {
-    const reason = `行数が上限 ${MAX_DIFF_LINES} を超えたため unified diff を省略した(${a.length} 行 → ${b.length} 行)。sections の before / after から提示すること。`;
-    return {
-      ...base,
-      unified: `(差分を省略しました: ${reason})`,
-      truncated: true,
-      truncatedReason: reason
-    };
-  }
-  const entries = diffOps(a, b);
-  const changed = entries.map((e) => e.kind !== "eq");
-  if (!changed.includes(true))
-    return { ...base, unified: "" };
-  const hunks = [];
-  let idx = 0;
-  while (idx < entries.length) {
-    if (!changed[idx]) {
-      idx++;
-      continue;
-    }
-    const start = Math.max(0, idx - context);
-    let last = idx;
-    let k = idx + 1;
-    while (k < entries.length) {
-      if (changed[k]) {
-        last = k;
-        k++;
-        continue;
-      }
-      let run = k;
-      while (run < entries.length && !changed[run])
-        run++;
-      if (run < entries.length && run - k <= context * 2) {
-        k = run;
-        continue;
-      }
-      break;
-    }
-    const end = Math.min(entries.length - 1, last + context);
-    hunks.push({ start, end });
-    idx = end + 1;
-  }
-  const out = [`--- ${fromLabel}`, `+++ ${toLabel}`];
-  for (const hunk of hunks) {
-    const slice = entries.slice(hunk.start, hunk.end + 1);
-    let aStart = 0;
-    let bStart = 0;
-    let aCount = 0;
-    let bCount = 0;
-    for (const entry of slice) {
-      if (entry.kind !== "add") {
-        if (aStart === 0)
-          aStart = entry.aNo;
-        aCount++;
-      }
-      if (entry.kind !== "del") {
-        if (bStart === 0)
-          bStart = entry.bNo;
-        bCount++;
-      }
-    }
-    out.push(`@@ -${aStart},${aCount} +${bStart},${bCount} @@`);
-    for (const entry of slice) {
-      const prefix = entry.kind === "eq" ? " " : entry.kind === "del" ? "-" : "+";
-      out.push(`${prefix}${entry.line}`);
-    }
-  }
-  return { ...base, unified: out.join(`
-`) };
-}
-
-// src/cli/stage.ts
-function keyed(body) {
-  const seen = new Map;
-  return splitSubsections(body ?? "").map((sub) => {
-    const name = sub.heading ?? "";
-    const n = seen.get(name) ?? 0;
-    seen.set(name, n + 1);
-    return {
-      key: `${sub.heading === null ? "n" : "h"}${n}:${name}`,
-      body: sub.body,
-      line: sub.line,
-      heading: sub.heading
-    };
-  });
-}
-function wholeSection(section, beforeBody, afterBody) {
-  const diff = unifiedDiff(beforeBody ?? "", afterBody ?? "", {
-    fromLabel: `${section} (現行)`,
-    toLabel: `${section} (stage)`
-  });
-  return [
-    {
-      heading: null,
-      before: beforeBody,
-      after: afterBody,
-      changed: true,
-      unified: diff.unified,
-      truncated: diff.truncated
-    }
-  ];
-}
-function subsectionDiffs(section, beforeBody, afterBody) {
-  const before = keyed(beforeBody);
-  const after = keyed(afterBody);
-  const keys = (list) => list.map((s) => s.key).join("\x00");
-  if (keys(before) !== keys(after))
-    return wholeSection(section, beforeBody, afterBody);
-  const last = after.length - 1;
-  const result = after.map((a, i) => {
-    const b = before[i];
-    const text = (s) => `${s.line ?? ""}
-${i === last ? s.body.replace(/\n+$/, "") : s.body}`;
-    const changed = text(b) !== text(a);
-    const label = a.heading ?? "(冒頭)";
-    const diff = changed ? unifiedDiff(b.body, a.body, {
-      fromLabel: `${section} / ${label} (現行)`,
-      toLabel: `${section} / ${label} (stage)`
-    }) : null;
-    return {
-      heading: a.heading,
-      before: b.body,
-      after: a.body,
-      changed,
-      unified: diff?.unified ?? "",
-      truncated: diff?.truncated ?? false
-    };
-  });
-  const strip = (s) => s === null ? null : s.replace(/\n+$/, "");
-  if (!result.some((s) => s.changed) && strip(beforeBody) !== strip(afterBody))
-    return wholeSection(section, beforeBody, afterBody);
-  return result;
-}
-function sectionDiffs(beforeText, afterText, headings) {
-  const before = parseArchitectureForRead(beforeText);
-  const after = parseArchitectureForRead(afterText);
-  return headings.map((entry) => {
-    const b = findSection(before, entry.heading)?.body ?? null;
-    const a = findSection(after, entry.heading)?.body ?? null;
-    return {
-      heading: entry.heading,
-      mode: entry.mode,
-      before: b,
-      after: a,
-      subsections: subsectionDiffs(entry.heading, b, a)
-    };
-  });
-}
-function diffPayload(diff, sections) {
-  return {
-    unified: diff.unified,
-    truncated: diff.truncated,
-    truncatedReason: diff.truncatedReason,
-    beforeLines: diff.beforeLines,
-    afterLines: diff.afterLines,
-    maxLines: diff.maxLines,
-    sections
-  };
-}
-function withTruncationNote(diff, reminder) {
-  if (!diff.truncated)
-    return reminder;
-  return `${reminder} なお unified diff は省略されている(diff.truncated)。照合と提示には diff.sections を使うこと。省略されたまま承認を求めない。`;
-}
-function runStageArchitecture(ctx) {
-  const command = "stage-architecture";
-  const input = loadInputJson(ctx.flags);
-  if (!input.ok) {
-    emitWriteFailure(command, input.error, input.message, { valid: false }, EXIT_USAGE);
-    return;
-  }
-  if (!isPlainObject4(input.value)) {
-    emitWriteFailure(command, "invalid_input", `${input.source} のトップレベルは { sections: [{ heading, body } | { heading, remove: true }] } のオブジェクトである必要があります。`, { valid: false }, EXIT_USAGE);
-    return;
-  }
-  const config = loadConfig(ctx.cwd);
-  const resolved = resolveTarget(config, ctx.flags);
-  if (!resolved.ok) {
-    emitWriteFailure(command, "unknown_architecture", resolved.message, { valid: false, stagingId: null }, EXIT_USAGE);
-    return;
-  }
-  const { target } = resolved;
-  const file = readDocument(target.path, config.docRoot);
-  if (file.outside) {
-    emitWriteFailure(command, "outside_root", outsideDocumentMessage(target.path), { valid: false, stagingId: null, path: target.path });
-    return;
-  }
-  if (!file.exists && file.warnings.length > 0) {
-    emitWriteFailure(command, "write_failed", `${target.path} を読めないため、stage しません。権限を確かめてください。`, {
-      valid: false,
-      stagingId: null,
-      path: target.path,
-      warnings: file.warnings
-    });
-    return;
-  }
-  const rawSections = input.value.sections;
-  const reason = input.value.reason;
-  const changes = rawSections;
-  const update = prepareArchitectureUpdate(file.text, changes);
-  const warnings = [...config.warnings, ...file.warnings, ...update.warnings];
-  noteWarnings(warnings);
-  if (!update.ok) {
-    emitWriteFailure(command, update.error, update.message, {
-      valid: false,
-      stagingId: null,
-      path: target.path,
-      warnings
-    });
-    return;
-  }
-  const staged = createStaging({
-    projectRoot: config.docRoot,
-    kind: "architecture",
-    targetPath: target.path,
-    nextContent: update.text,
-    baseHash: file.hash,
-    meta: {
-      applied: update.applied,
-      reason: typeof reason === "string" ? reason : null
-    }
-  });
-  if (!staged.ok) {
-    emitWriteFailure(command, staged.error, staged.reasons.join(" / "), {
-      valid: false,
-      stagingId: null,
-      path: target.path,
-      warnings
-    });
-    return;
-  }
-  const diff = unifiedDiff(file.text, update.text, {
-    fromLabel: `${target.relative} (現行)`,
-    toLabel: `${target.relative} (stage)`
-  });
-  const lineCount = countArchitectureLines(update.text);
-  const lineWarning = lineLimitWarning(lineCount);
-  if (lineWarning !== null) {
-    warnings.push(lineWarning);
-    noteWarnings([lineWarning]);
-  }
-  emitResult(command, {
-    ok: true,
-    valid: true,
-    stagingId: staged.stagingId,
-    path: target.path,
-    baseExists: file.exists,
-    created: update.created,
-    applied: update.applied,
-    lineCount,
-    lineLimit: ARCHITECTURE_LINE_LIMIT,
-    diff: diffPayload(diff, sectionDiffs(file.text, update.text, update.applied)),
-    expiresAt: new Date(staged.expiresAt).toISOString(),
-    warnings,
-    next: commandLine(`commit-architecture --staging-id ${staged.stagingId}`),
-    reminder: withTruncationNote(diff, "diff.sections の before / after を、ユーザーが承認した文面と照合すること。一致すれば承認を取り直さずに commit-architecture を実行する。ただし warnings に行数以外の警告があれば、先に示して書き込んでよいかを尋ねる。承認を得ていないか一致しないセクションは、subsections の changed な要素を全文提示し、承認を得るまで commit-architecture を実行しないこと。CLI は承認の有無を判定できない。")
-  });
-}
-
 // src/cli/main.ts
 var READ_SUBCOMMANDS = new Set(["get", "scan", "diff-architecture"]);
-var WRITE_SUBCOMMANDS = new Set([
-  "stage-architecture",
-  "commit-architecture",
-  "init-config",
-  "move-architecture"
-]);
+var WRITE_SUBCOMMANDS = new Set(["init-config", "move-architecture"]);
 var CHECK_SUBCOMMANDS = new Set(["check"]);
 function emitUsage(command, message, exitCode) {
   emitResult(command, {
@@ -4498,12 +3149,6 @@ function main(argv, cwd = process.cwd()) {
         return;
       case "move-architecture":
         runMoveArchitecture(ctx);
-        return;
-      case "stage-architecture":
-        runStageArchitecture(ctx);
-        return;
-      case "commit-architecture":
-        runCommitArchitecture(ctx);
         return;
       case "check":
         runCheck(ctx);

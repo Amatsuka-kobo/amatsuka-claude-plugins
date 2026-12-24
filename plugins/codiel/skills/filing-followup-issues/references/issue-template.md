@@ -2,7 +2,7 @@
 
 本文は intent 草案の形にする。各セクションに書く内容は `../../../references/intent-writing.md` の「triage の intent 草案」に従う。タイトルは、直した後の状態を1行で表す。
 
-以下は形の例であり、`<>` と例示の値は実際の内容に置き換える。`state.pr.url` が null なら、`## 出典` の「元 PR」を「元の run」にし、run ブランチの名前を書く。
+見出しと定型文は、`ja` 以外の出力の言語では `../../../references/output-language.md` に従って文言だけを訳す。以下は形の例であり、`<>` と例示の値は実際の内容に置き換える。`state.pr.url` が null なら、`## 出典` の「元 PR」を「元の run」にし、run ブランチの名前を書く。
 
 ```markdown
 <!-- intent:v2 -->

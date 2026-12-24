@@ -1,8 +1,8 @@
 // `scan` と `diff-architecture`(設計書 §9-1・§9-3)。どちらも読み取り経路であり、
 // 書き込みを行わず、常に exit 0 で返す。
 //
-// **ファイルの読み取りとセクション分解は CLI の責務**である。scan.ts は
-// architecture.ts に依存せず、セクション本文の文字列と抽出済みの domains を受け取る。
+// **ファイルの読み取りは CLI の責務**である。scan.ts は
+// architecture.ts に依存せず、文書の全文と抽出済みの domains を受け取る。
 
 import {
   extractDomains,
@@ -10,11 +10,7 @@ import {
 } from "../lib/architecture.js"
 import { loadConfig } from "../lib/config.js"
 import { pathInside } from "../lib/inside-root.js"
-import {
-  diffArchitecture,
-  type ArchitectureSection as ScanArchitectureSection,
-  scan
-} from "../lib/scan.js"
+import { diffArchitecture, scan } from "../lib/scan.js"
 import {
   outsideDocumentMessage,
   outsideFolderMessage,
@@ -98,19 +94,13 @@ export function runDiffArchitecture(ctx: AnalysisContext): void {
     const doc = parseArchitectureForRead(file.text)
     const domains = extractDomains(file.text)
 
-    const sections: ScanArchitectureSection[] = doc.sections.map((section) => ({
-      heading: section.heading,
-      body: section.body
-    }))
-
     const scanned = scan(ctx.cwd, {
       root: target.baseDir,
       boundary: config.docRoot
     })
     const result = diffArchitecture({
       scan: scanned,
-      sections,
-      architectureExists: file.exists,
+      text: file.text,
       domains: domains.ok ? domains.domains : null
     })
 

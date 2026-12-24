@@ -28,7 +28,7 @@ discuss フェーズの進行と `<runsDir>/<slug>/discussion.md` への合意�
 
 ## discussion.md の書式
 
-項目名は変えない。以下は形の例であり、`<>` の値は実際の内容に置き換える。
+項目名は変えない。`ja` 以外の出力の言語では、`../../references/output-language.md` に従って文言だけを訳す。以下は形の例であり、`<>` の値は実際の内容に置き換える。
 
 ```markdown
 # discussion: <intent のゴール>

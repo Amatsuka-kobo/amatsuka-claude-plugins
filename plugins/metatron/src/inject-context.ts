@@ -4,6 +4,8 @@
 // ARCHITECTURE の正本(ルートの ARCHITECTURE.md)の本文を注入する。メインセッションには
 // SessionStart で案内文と本文を、サブエージェントには SubagentStart で本文を渡す。
 // CLAUDE.md の @メンションを経由しないので、利用者の CLAUDE.md に metatron 用の行は要らない。
+// 設定の document で CLAUDE.md か AGENTS.md を選んだときは、本文はハーネスが読むので、
+// SessionStart に案内だけを出し、SubagentStart には何も出さない。
 // 入力の hook_event_name が SubagentStart ならサブエージェント向けを、それ以外(無い・読めないを
 // 含む)は SessionStart 向けを組み立てる。
 //
@@ -30,13 +32,14 @@ import {
   readArchitectureFile
 } from "./lib/architecture.js"
 import {
+  ARCHITECTURE_PATH,
   loadConfig,
   type ResolvedConfig,
   readConfigText
 } from "./lib/config.js"
 import { injectContext } from "./lib/emit.js"
 import { type HookInput, readHookInput } from "./lib/hook-input.js"
-import { outsideRootWarning } from "./lib/inside-root.js"
+import { outsideRootWarning, realFileInside } from "./lib/inside-root.js"
 import {
   capToBudget,
   clipWarning,
@@ -106,17 +109,20 @@ function cliLines(cli: string): string[] {
   return [
     "全文取得は次の CLI を使う:",
     "  読む:     metatron-run metatron.mjs get architecture",
-    `metatron-run が見つからないときは、node "${cli}" get architecture で呼ぶ。`,
-    "※長い入力は一時ファイルへ書き、--input <path> で渡す(CLI の呼び出し規約)。"
+    `metatron-run が見つからないときは、node "${cli}" get architecture で呼ぶ。`
   ]
 }
 
-// 更新は stage → commit の CLI 手順を見せず、スキルへ誘導する。手順が見えると、
-// スキルを起動せずに CLI へ直行し、乖離の検出・草案の検査・承認の手順を飛ばす。
-function updateLines(): string[] {
+// 更新はスキルへ誘導する。直接書き換えると、乖離の検出・草案の検査・承認の手順を飛ばす。
+function updateLines(hasFolders: boolean): string[] {
   return [
     "ARCHITECTURE の更新は、Skill ツールで metatron:updating-architecture を起動して行う。",
-    "計画書に stage-* の手順が書かれていても、先にスキルを起動する。"
+    ...(hasFolders
+      ? [
+          "`paths.architecture` に挙げたフォルダの文書の更新も、同じスキルで行う。"
+        ]
+      : []),
+    "計画書に ARCHITECTURE を直す手順が書かれていても、先にスキルを起動する。"
   ]
 }
 
@@ -124,7 +130,7 @@ function updateLines(): string[] {
 const PLACEMENT_LINE =
   "今後の振る舞いを残すとき(置き場を指定されたときを除き、頼まれたときも、自分で memory などに残そうとするときも)は、書く前に Skill ツールで metatron:placing-instructions を起動し、置き場を決める。"
 
-// 移行が要る状態の案内。旧 rules が残っている、または CLAUDE.md に @メンションが残っている。
+// 移行が要る状態の案内。旧 rules が残っている、または設定ファイルが無い。
 function migrationLines(
   config: ResolvedConfig,
   hasArchitecture: boolean
@@ -137,7 +143,7 @@ function migrationLines(
     )
   ) {
     lines.push(
-      `廃止した rules(${rulesDir}/)が残っている。/metatron:update で ARCHITECTURE と CLAUDE.md へ移行する。`
+      `廃止した rules(${rulesDir}/)が残っている。/metatron:update で ${config.document === ARCHITECTURE_PATH ? "ARCHITECTURE と CLAUDE.md" : config.document} へ移行する。`
     )
   }
   if (!hasArchitecture) return { lines, screen: lines }
@@ -180,6 +186,7 @@ function buildSessionStart(
   const cli = metatronCliPath(env)
   const arch = readArchitecture(config)
   const hasArchitecture = arch.doc !== null
+  const injectsBody = config.document === ARCHITECTURE_PATH
 
   const lines = ["# metatron: 案内", ""]
   if (!hasArchitecture) {
@@ -189,14 +196,27 @@ function buildSessionStart(
         ? `正本の ${config.architectureRelative} を読めない。権限などを確かめる。**\`/metatron:init\` で作り直さない。**`
         : config.migrationCandidates.length > 0
           ? `正本の ${config.architectureRelative} がまだ無い。**新しく作らず、${config.migrationCandidates.join("・")} を \`/metatron:update\` で移す。**`
-          : "このプロジェクトにはまだ ARCHITECTURE が無い。**`/metatron:init` で作成する。**",
+          : !injectsBody &&
+              realFileInside(
+                path.join(config.docRoot, ARCHITECTURE_PATH),
+                config.docRoot
+              ) !== null
+            ? `管理する文書の ${config.document} がまだ無い。**新しく作らず、残っている ${ARCHITECTURE_PATH} を \`/metatron:update\` で移す。**`
+            : `このプロジェクトにはまだ ${injectsBody ? "ARCHITECTURE" : config.document} が無い。**\`/metatron:init\` で作成する。**`,
+      ...cliLines(cli)
+    )
+  } else if (!injectsBody) {
+    // metatron を入れていない人も編集する文書なので、編集のたびにスキルへ誘導しない。
+    lines.push(
+      `metatron が管理する文書は ${config.document} である。この文書は、自由に直接編集してよい。`,
+      "構成や決まりを実装と突き合わせて直すよう利用者が頼んだときは、Skill ツールで metatron:updating-architecture を起動する。",
       ...cliLines(cli)
     )
   } else {
     lines.push(
-      `${config.architectureRelative} は metatron の管理下にあり、本文(上限を超えるときは短くしたもの)をこの案内の後に載せる。**直接編集は PreToolUse hook が拒否する。**`,
+      `${config.architectureRelative} は metatron の管理下にあり、本文(上限を超えるときは短くしたもの)をこの案内の後に載せる。`,
       ...cliLines(cli),
-      ...updateLines(),
+      ...updateLines(config.folderArchitecturePaths.length > 0),
       "サブエージェントには SubagentStart hook が同じ本文を注入する。委譲の依頼文には、文書の原文も要約も書き写さない。"
     )
   }
@@ -213,7 +233,7 @@ function buildSessionStart(
   // 二重の読み込み・旧 rules は、モデル経由でなく画面にも出す。
   return {
     content:
-      arch.doc === null
+      arch.doc === null || !injectsBody
         ? capToBudget(`${guide}\n`)
         : fitToBudget(
             guide,
@@ -284,13 +304,14 @@ function claimSession(env: NodeJS.ProcessEnv, sessionId: unknown): boolean {
   }
 }
 
-// サブエージェント向け。文書が無いとき・除外一覧にある agent_type のとき・同じサブエージェントに
+// サブエージェント向け。本文を注入しない文書のとき・文書が無いとき・除外一覧にある agent_type のとき・同じサブエージェントに
 // 注入済みのときは何も出さない(null)。更新と記録はメインセッションが行うので、CLI と更新の案内は載せない。
 function buildSubagentStart(
   config: ResolvedConfig,
   input: InjectHookInput,
   env: NodeJS.ProcessEnv
 ): string | null {
+  if (config.document !== ARCHITECTURE_PATH) return null
   const agentType = input.agent_type
   if (
     typeof agentType === "string" &&
@@ -303,7 +324,7 @@ function buildSubagentStart(
   const guide = [
     "# metatron: ARCHITECTURE",
     "",
-    "以下はプロジェクトの技術的前提である。前提として読むだけにし、直接編集しない。"
+    "以下はプロジェクトの技術的前提である。前提として読み、更新が必要なら依頼元に報告する。"
   ].join("\n")
   return fitToBudget(
     guide,

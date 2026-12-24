@@ -146,10 +146,14 @@ test("I1: 案内文の後に本文を注入し、CLI の絶対パスと更新・
   expect(content).toContain(
     "ARCHITECTURE の更新は、Skill ツールで metatron:updating-architecture を起動して行う。"
   )
+  expect(content).not.toContain("フォルダの文書の更新も")
   expect(content).toContain(
     "サブエージェントには SubagentStart hook が同じ本文を注入する。"
   )
   expect(content).not.toContain("rules")
+  expect(content.replaceAll(CLI, "")).not.toMatch(
+    /拒否|直接編集|stage-|commit-|--input/
+  )
 })
 
 test("I16: ARCHITECTURE の有無に関わらず、置き場を決めるスキルの案内を 1 行出す", () => {
@@ -213,7 +217,8 @@ test("I8: SubagentStart では本文だけを注入し、CLI と更新の案内�
   const content = injectSubagent(root)
   if (content === null) throw new Error("何も出力されなかった")
   expect(content).toContain("ARCH-BODY")
-  expect(content).toContain("前提として読むだけにし、直接編集しない")
+  expect(content).toContain("前提として読み、更新が必要なら依頼元に報告する。")
+  expect(content).not.toMatch(/直接編集|metatron-run/)
   expect(content).not.toContain(`node "${CLI}" get architecture`)
   expect(content).not.toContain("updating-architecture")
   expect(content).not.toContain("placing-instructions")
@@ -406,6 +411,60 @@ function runWithEvent(
   return out.trim() === "" ? null : (JSON.parse(out) as HookOutput)
 }
 
+test("I20b: 縮めた注入は、英語の要約をピリオドで切り、最初の ## より前の本文があることを示す", () => {
+  const notice = "最初の ## 見出しより前にも本文がある。"
+  const long = "Short line.\n".repeat(900)
+  const root = project({
+    "ARCHITECTURE.md": `# Guide\n\nRead this first.\n\n## Overview\n\nThis is an API. It serves clients.\n\n## Runtime\n\nUses v1.2 only.\n\n## Details\n\n${long}`
+  })
+  const content = mustInject(root)
+  expect(content.length).toBeLessThanOrEqual(PLATFORM_MAX_CHARS)
+  expect(content).toContain(notice)
+  expect(content).toContain("- Overview: This is an API.\n")
+  expect(content).toContain("- Runtime: Uses v1.2 only.\n")
+
+  // 見出しの一覧だけになるときも示す。
+  const headingsOnly = project({
+    "ARCHITECTURE.md": `Read this first.\n\n${largeArchitecture(400, 10)}`
+  })
+  expect(mustInject(headingsOnly)).toContain(notice)
+  // 前置きがタイトルか frontmatter だけのときと、## の無い文書では示さない。
+  const large = largeArchitecture(10, 2_000)
+  for (const body of [
+    large,
+    `---\ntitle: Guide\n---\n\n${large}`,
+    `# Guide\n\n${long}`
+  ]) {
+    const root = project({ "ARCHITECTURE.md": body })
+    expect(mustInject(root)).not.toContain(notice)
+  }
+})
+
+test("I20c: 要約は略語の後で切らず、折り返した段落をつないで 1 文を採る", () => {
+  const cases = [
+    [
+      "Uses a relational store, e.g. PostgreSQL 17, for all state. More.",
+      "Uses a relational store, e.g. PostgreSQL 17, for all state."
+    ],
+    [
+      "Acme ingests events from systems, normalizes them into a common\nschema. More.",
+      "Acme ingests events from systems, normalizes them into a common schema."
+    ],
+    [
+      "依存は最小にする(e.g. lodash を入れない)。Node.js 22 で動かす。",
+      "依存は最小にする(e.g. lodash を入れない)。"
+    ],
+    ["日本語の段落を\n折り返す。次の文。", "日本語の段落を折り返す。"],
+    ["- 句点の無い項目\n- 次の項目", "句点の無い項目"]
+  ]
+  for (const [body, summary] of cases) {
+    const root = project({
+      "ARCHITECTURE.md": `# G\n\n## A\n\n${body}\n\n## B\n\n${"x\n".repeat(6_000)}`
+    })
+    expect(mustInject(root)).toContain(`- A: ${summary}\n`)
+  }
+})
+
 test("I22: 最初の ## より前の本文も注入し、# だけで書いた文書でも本文が届く", () => {
   const root = project({
     "ARCHITECTURE.md":
@@ -451,6 +510,18 @@ test("I24: 引数のイベント名を使い、stdin を読めなくてもサブ
       "metatron-run metatron.mjs get"
     )
   }
+})
+
+test("I25b: フォルダの文書があるときだけ、その更新も同じスキルで行うと案内する", () => {
+  const root = project({
+    "ARCHITECTURE.md": ARCH,
+    "pkg/ARCHITECTURE.md": ARCH,
+    "metatron.config.json":
+      '{"version":1,"paths":{"architecture":["pkg/ARCHITECTURE.md"]}}'
+  })
+  expect(mustInject(root)).toContain(
+    "フォルダの文書の更新も、同じスキルで行う。"
+  )
 })
 
 test("I25: 正本を読めないときは理由を出し、init へ誘導しない", () => {
@@ -615,4 +686,92 @@ test("PostCompact で記録を消し、次の PreToolUse で注入し直す", ()
     )
   ).toBeNull()
   expect(preToolUse(root, data, { session_id: "s1" })).not.toBeNull()
+})
+
+// ---------------------------------------------------------------------------
+// document が CLAUDE.md か AGENTS.md: 本文を注入せず、編集のたびにスキルへ誘導しない
+// ---------------------------------------------------------------------------
+
+const DIRECT_EDIT = "自由に直接編集してよい"
+
+for (const name of ["CLAUDE.md", "AGENTS.md"]) {
+  const config = JSON.stringify({ version: 1, document: name })
+
+  test(`I31: ${name} を選ぶと、本文を載せず、直接編集してよいことと CLI を案内する`, () => {
+    const content = mustInject(
+      project({ "metatron.config.json": config, [name]: ARCH })
+    )
+    expect(content).toContain(`metatron が管理する文書は ${name} である`)
+    for (const text of [
+      DIRECT_EDIT,
+      "metatron:updating-architecture",
+      "metatron:placing-instructions",
+      "get architecture"
+    ])
+      expect(content, text).toContain(text)
+    expect(content).not.toContain("ARCH-BODY")
+    expect(content).not.toContain("## 技術的前提")
+    expect(content).not.toContain("SubagentStart")
+  })
+
+  test(`I32: ${name} を選ぶと、ARCHITECTURE.md が残っていてもサブエージェントに何も出さない`, () => {
+    const root = project({
+      "metatron.config.json": config,
+      [name]: ARCH,
+      "ARCHITECTURE.md": ARCH
+    })
+    expect(injectSubagent(root)).toBeNull()
+    expect(
+      preToolUse(root, mkTmp(), {
+        session_id: "s1",
+        subagent_type: "general-purpose"
+      })
+    ).toBeNull()
+  })
+
+  test(`I33: 選んだ ${name} が無ければ、init を案内する`, () => {
+    const content = mustInject(project({ "metatron.config.json": config }))
+    expect(content).toContain(`このプロジェクトにはまだ ${name} が無い`)
+    expect(content).toContain("`/metatron:init` で作成する")
+    expect(content).not.toContain(DIRECT_EDIT)
+  })
+
+  test(`I36: 選んだ ${name} が無く ARCHITECTURE.md が残っていれば、update を案内する`, () => {
+    const content = mustInject(
+      project({ "metatron.config.json": config, "ARCHITECTURE.md": ARCH })
+    )
+    expect(content).toContain("ARCHITECTURE.md を `/metatron:update` で")
+    expect(content).not.toContain("/metatron:init")
+  })
+
+  test(`I37: ${name} を選び、残った ARCHITECTURE.md が外を指すリンクなら、移動を案内しない`, () => {
+    const root = project({ "metatron.config.json": config })
+    const outside = path.join(mkTmp(), "secret.md")
+    fs.writeFileSync(outside, "secret\n")
+    fs.symlinkSync(outside, path.join(root, "ARCHITECTURE.md"))
+    expect(mustInject(root)).not.toContain("/metatron:update")
+  })
+
+  test(`I34: ${name} を選んで旧 rules が残っていれば、その文書への移行を案内する`, () => {
+    const content = mustInject(
+      project({
+        "metatron.config.json": config,
+        [name]: ARCH,
+        ".claude/rules/metatron/conventions.md": "# 規約\n"
+      })
+    )
+    expect(content).toContain(`/metatron:update で ${name} へ移行する`)
+    expect(content).not.toContain("ARCHITECTURE")
+  })
+}
+
+test("I35: document の値が不正なら、理由を添えて ARCHITECTURE.md の本文を注入する", () => {
+  const content = mustInject(
+    project({
+      "metatron.config.json": '{ "version": 1, "document": "README.md" }',
+      "ARCHITECTURE.md": ARCH
+    })
+  )
+  expect(content).toContain('※注意: document の値("README.md")')
+  expect(content).toContain("ARCH-BODY")
 })

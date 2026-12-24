@@ -64,7 +64,7 @@
     "should_trigger": false
   },
   {
-    "query": "うちの `ARCHITECTURE.md` はまだ `## レイヤー構造` と `## 保護パス` がある古い見出しのままです。中身は活かしつつ、今の metatron の見出しの構成へ移し替えてください。",
+    "query": "テストを bun test から vitest に切り替えたのに、`ARCHITECTURE.md` の `## テスト方針` は前の書き方のままです。今のテストの置き場と命名を調べて、記述を合わせてください。",
     "should_trigger": true
   },
   {
@@ -84,7 +84,35 @@
     "should_trigger": true
   },
   {
-    "query": "モノレポの web パッケージ用に置いた ARCHITECTURE(paths.architecture に登録済み)を直そうとしたら直接編集を拒否されました。禁止事項に `web/legacy/` の扱いを足したいです。",
+    "query": "モノレポの web パッケージ用に置いた ARCHITECTURE(paths.architecture に登録済み)を直したいです。禁止事項に `web/legacy/` の扱いを足したいです。",
     "should_trigger": true
+  },
+  {
+    "query": "CLAUDE.md を metatron で管理しているのですが、先月 API を Express から Hono に移したあと構成の説明を直していません。CLAUDE.md の技術スタックとディレクトリ構成を今のコードと突き合わせて、ずれを洗い出してください。",
+    "should_trigger": true
+  },
+  {
+    "query": "OSS として公開するので、metatron で管理する文書を ARCHITECTURE.md から CLAUDE.md に切り替えたいです。中身は欠かさず移して、終わったら ARCHITECTURE.md は消してください。",
+    "should_trigger": true
+  },
+  {
+    "query": "We moved the queue worker from `src/jobs/` to `packages/worker/` last week and ARCHITECTURE.md still describes the old layout. Compare it with the code, tell me what else drifted, and fix it.",
+    "should_trigger": true
+  },
+  {
+    "query": "CLAUDE.md の「作業の進め方」に「PR は squash merge する」を 1 行足しておいて。metatron で管理してるけど、そこ以外は触らなくていいです。",
+    "should_trigger": false
+  },
+  {
+    "query": "Add one bullet to AGENTS.md under \"Workflow\": run `bun run lint` before every commit. Leave the rest of the file as it is.",
+    "should_trigger": false
+  },
+  {
+    "query": "There is no architecture document in this repo yet. Analyze the codebase and draft the first ARCHITECTURE.md with me, section by section.",
+    "should_trigger": false
+  },
+  {
+    "query": "CLAUDE.md の言い回しが固いので、「コミットの書き方」のセクションだけ、意味を変えずに読みやすく書き直してください。",
+    "should_trigger": false
   }
 ]

@@ -49,7 +49,7 @@ export function realpathDeepest(absolutePath: string): string {
 
 /**
  * absolutePath を含むフォルダの文書の絶対パス。外側から内側の順に並べる。
- * 文書そのものは含めない(Read なら本文が結果に載り、Edit・Write は guard-docs が拒否する)。
+ * 文書そのものは含めない(Read なら本文が結果に載り、書き換える前には Read が要る)。
  */
 export function folderArchitecturesFor(
   config: ResolvedConfig,
@@ -154,7 +154,8 @@ export function targetPaths(input: HookInput, cwd: string): string[] {
 export function buildFolderContext(
   config: ResolvedConfig,
   absolutePaths: readonly string[],
-  dir: string | null
+  dir: string | null,
+  subagent: boolean
 ): { content: string | null; warnings: string[] } {
   const reals = documentRealpaths(config)
   const docs = [
@@ -190,7 +191,7 @@ export function buildFolderContext(
       pending.push({ relative, absolute, doc: file.doc })
     }
     return {
-      content: pending.length === 0 ? null : render(pending),
+      content: pending.length === 0 ? null : render(pending, subagent),
       warnings
     }
   } catch (error) {
@@ -200,11 +201,15 @@ export function buildFolderContext(
   }
 }
 
-function guide(relative: string): string {
+// サブエージェントは承認を得られないので、更新を始めさせず報告させる。
+function guide(relative: string, subagent: boolean): string {
+  const update = subagent
+    ? "前提として読み、更新が必要なら依頼元に報告する。"
+    : "更新は、Skill ツールで metatron:updating-architecture を起動して行う。"
   return [
     `# metatron: ${relative}`,
     "",
-    `以下は ${path.posix.dirname(relative)}/ の技術的前提である。前提として読むだけにし、直接編集しない。`
+    `以下は ${path.posix.dirname(relative)}/ の技術的前提である。${update}`
   ].join("\n")
 }
 
@@ -214,12 +219,19 @@ function render(
     relative: string
     absolute: string
     doc: ArchitectureDocument
-  }[]
+  }[],
+  subagent: boolean
 ): string {
   const each = (budget: number): string =>
     pending
       .map((p) =>
-        fitToBudget(guide(p.relative), p.relative, p.absolute, p.doc, budget)
+        fitToBudget(
+          guide(p.relative, subagent),
+          p.relative,
+          p.absolute,
+          p.doc,
+          budget
+        )
       )
       .join(SEPARATOR)
   const full = each(PLATFORM_MAX_CHARS)

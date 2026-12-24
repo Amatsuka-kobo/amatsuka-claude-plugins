@@ -18,8 +18,15 @@ import { pathInside, readRealFile, realFileInside } from "./inside-root.js"
 export const CONFIG_FILENAME = "metatron.config.json"
 export const SUPPORTED_VERSION = 1
 
-/** ARCHITECTURE の正本。設定によらず常に docRoot 直下のこのファイルである。 */
+/** 既定の正本と、フォルダごとの文書のファイル名。 */
 export const ARCHITECTURE_PATH = "ARCHITECTURE.md"
+/** document で選べる文書。どれも docRoot 直下のファイルを指す。 */
+export const DOCUMENT_NAMES = [
+  ARCHITECTURE_PATH,
+  "CLAUDE.md",
+  "AGENTS.md"
+] as const
+export type DocumentName = (typeof DOCUMENT_NAMES)[number]
 /** 0.6.3 までの既定の配置。paths.architecture に挙げていなければ、ルートへの移動を促す。 */
 export const LEGACY_ARCHITECTURE_PATH = "docs/ARCHITECTURE.md"
 
@@ -30,21 +37,21 @@ export interface ResolvedConfig {
   configPath: string
   /** 設定ファイルが存在したか。存在しないことは異常ではなく、警告も積まない。 */
   configExists: boolean
-  /** ARCHITECTURE の正本(docRoot 直下の ARCHITECTURE.md)の絶対パス。 */
+  /** 管理する文書(正本)の名前。 */
+  document: DocumentName
+  /** 正本(docRoot 直下の document)の絶対パス。 */
   architecturePath: string
-  /** ARCHITECTURE の正本の docRoot からの相対パス(区切りは常に "/")。 */
+  /** 正本の docRoot からの相対パス。document と同じ値になる。 */
   architectureRelative: string
   /**
    * paths.architecture に挙げた、フォルダごとの ARCHITECTURE.md の絶対パス。
-   * 無効な要素と正本と同じパスは含めない。
+   * 無効な要素と正本と同じパスは含めない。document が ARCHITECTURE.md でなければ空になる。
    */
   folderArchitecturePaths: string[]
   /** /metatron:update で正本へ移すよう警告した文書の docRoot からの相対パス。 */
   migrationCandidates: string[]
   /** SubagentStart で本文を注入しないサブエージェントの agent_type。 */
   excludeAgentTypes: string[]
-  /** 直接編集を拒否する絶対パス。正本とフォルダごとの文書。 */
-  protectedPaths: string[]
   /** 設定を読めなかった理由・無効な要素を捨てた理由・移動の案内。空配列が正常。 */
   warnings: string[]
 }
@@ -226,6 +233,20 @@ function resolveConfiguredPath(
   return absolute
 }
 
+export function isDocumentName(value: unknown): value is DocumentName {
+  return (DOCUMENT_NAMES as readonly unknown[]).includes(value)
+}
+
+// 管理する文書の名前。codiel の resolveDocPaths が同じ規則を独立に持つ。
+function resolveDocument(raw: unknown, warnings: string[]): DocumentName {
+  if (raw === undefined) return ARCHITECTURE_PATH
+  if (isDocumentName(raw)) return raw
+  warnings.push(
+    `document の値(${JSON.stringify(raw)})は ${DOCUMENT_NAMES.join("・")} のどれでもないため、${ARCHITECTURE_PATH} を使います。`
+  )
+  return ARCHITECTURE_PATH
+}
+
 // paths.architecture(文字列か配列)をフォルダごとの文書の絶対パスの一覧にする。
 // 無効な要素は捨てて理由を積む。正本と同じパスと重複は除く。
 function resolveFolderArchitectures(
@@ -243,7 +264,7 @@ function resolveFolderArchitectures(
       : "paths.architecture"
     const absolute = resolveConfiguredPath(docRoot, item, label, warnings)
     if (absolute === null) return
-    // フォルダごとの文書は ARCHITECTURE.md に限る。他のファイルを挙げると直接編集を拒否してしまう。
+    // フォルダごとの文書は ARCHITECTURE.md に限る。他のファイルを挙げると、その本文を注入してしまう。
     if (path.basename(absolute) !== ARCHITECTURE_PATH) {
       warnings.push(
         `${label} のファイル名が ${ARCHITECTURE_PATH} でない(${String(item)})ため、この要素を無視します。`
@@ -258,6 +279,7 @@ function resolveFolderArchitectures(
 
 // paths.architecture のうち、ファイル名が ARCHITECTURE.md でないために外した要素の絶対パス。
 // 0.6 までは独自の名前のファイルを正本にできたので、ルートに正本が無いときは移す候補にする。
+// ハーネスが読む CLAUDE.md・AGENTS.md・CLAUDE.local.md は、移すと指示書が消えるので候補にしない。
 // 警告は resolveFolderArchitectures が積むので、ここでは積まない。
 function renamedFolders(docRoot: string, raw: unknown): string[] {
   if (raw === undefined) return []
@@ -266,7 +288,12 @@ function renamedFolders(docRoot: string, raw: unknown): string[] {
   for (const item of items) {
     const absolute = resolveConfiguredPath(docRoot, item, "", [])
     if (absolute === null) continue
-    if (path.basename(absolute) === ARCHITECTURE_PATH) continue
+    const name = path.basename(absolute)
+    if (name === ARCHITECTURE_PATH) continue
+    if (
+      ["claude.md", "agents.md", "claude.local.md"].includes(name.toLowerCase())
+    )
+      continue
     if (!result.includes(absolute)) result.push(absolute)
   }
   return result
@@ -293,7 +320,7 @@ function sameFile(a: string, b: string): boolean {
 //   ただし、正本か挙げた文書と同じ実体(移した後に残したリンクなど)のときは除く。
 // - ルートに ARCHITECTURE.md が無く、paths.architecture に挙げた文書がある。ファイル名が
 //   ARCHITECTURE.md でないために外した要素(0.6 までの独自の名前の正本)も含める。
-// 警告した文書の相対パスを返す。SessionStart と guard-docs が init でなく移動を案内するのに使う。
+// 警告した文書の相対パスを返す。SessionStart が init でなく移動を案内するのに使う。
 // codiel の resolveDocPaths が同じ規則を独立に持つ。警告の有無と件数を揃える。
 function migrationWarning(
   docRoot: string,
@@ -364,25 +391,23 @@ function buildConfig(
   folders: string[],
   warnings: string[],
   excludeAgentTypes: string[] = [],
-  renamed: string[] = []
+  renamed: string[] = [],
+  document: DocumentName = ARCHITECTURE_PATH
 ): ResolvedConfig {
-  const root = path.resolve(docRoot, ARCHITECTURE_PATH)
-  const migrationCandidates = migrationWarning(
-    docRoot,
-    folders,
-    warnings,
-    renamed
-  )
+  const migrationCandidates =
+    document === ARCHITECTURE_PATH
+      ? migrationWarning(docRoot, folders, warnings, renamed)
+      : []
   return {
     docRoot,
     configPath,
     configExists,
-    architecturePath: root,
-    architectureRelative: ARCHITECTURE_PATH,
+    document,
+    architecturePath: path.resolve(docRoot, document),
+    architectureRelative: document,
     folderArchitecturePaths: folders,
     migrationCandidates,
     excludeAgentTypes,
-    protectedPaths: [root, ...folders],
     warnings
   }
 }
@@ -475,11 +500,20 @@ function loadConfigInner(startDir?: string): ResolvedConfig {
     )
   }
 
-  const folders = resolveFolderArchitectures(
-    docRoot,
-    paths?.architecture,
-    warnings
-  )
+  const document = resolveDocument(source?.document, warnings)
+  let foldersRaw = paths?.architecture
+  if (document !== ARCHITECTURE_PATH) {
+    const empty =
+      foldersRaw === undefined ||
+      foldersRaw === "" ||
+      (Array.isArray(foldersRaw) && foldersRaw.length === 0)
+    if (!empty)
+      warnings.push(
+        `document が ${document} のため、paths.architecture を無視します。`
+      )
+    foldersRaw = undefined
+  }
+  const folders = resolveFolderArchitectures(docRoot, foldersRaw, warnings)
   const excludeAgentTypes = resolveExcludeAgentTypes(source, warnings)
   // 未知キー($schema と、廃止した paths.gotchas を含む)は無視する。エラーにしない(契約 §2)。
   return buildConfig(
@@ -489,7 +523,8 @@ function loadConfigInner(startDir?: string): ResolvedConfig {
     folders,
     warnings,
     excludeAgentTypes,
-    renamedFolders(docRoot, paths?.architecture)
+    renamedFolders(docRoot, foldersRaw),
+    document
   )
 }
 

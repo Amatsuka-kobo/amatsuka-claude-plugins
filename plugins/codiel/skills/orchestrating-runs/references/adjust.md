@@ -41,7 +41,7 @@ triage の後の adjust では、何を直したいか、聞きたい点があ�
 | `from` が `adjust` か `finalize`。または `fromPhaseStatus` が `in_progress` か `awaiting_human` | 追記し、adjust の間にコミットする |
 | `fromPhaseStatus` が `passed`(フェーズの間) | 追記し、コミットせずに残す。`adjust-end --to continue` の後、次のフェーズの `start-phase` の後にコミットする |
 
-コード系フェーズの `pass-gate` の後で次の `start-phase` の前にコミットすると、連続性の検査が失敗する。表の扱いは、これを避けるためである。
+コード系フェーズの `pass-gate` の後で次の `start-phase` の前にコミットすると、連続性の検査が失敗する。表の扱いは、これを避けるためである。intent の frontmatter の `language` を書き換えたときも、コミットする時点は表に従う。
 
 追記を run に含めるかは、「終え方」の戻り先で決める。含めない追記には、`<plugin-root>/references/intent-format.md` の持ち越しの注記を足す。
 
@@ -89,6 +89,7 @@ triage の後の adjust では、何を直したいか、聞きたい点があ�
 | run の外の文書だけ(README など) | `pr` |
 | 新しい intent 草案 | `triage` |
 | intent の原文への、run に含めない追記と持ち越しの注記だけ | `continue` |
+| intent の frontmatter の `language` だけ | `continue` |
 | ファイルを変えていない(Issue の起票と会話だけ) | `continue` |
 
 ## intent 草案と run の外の文書

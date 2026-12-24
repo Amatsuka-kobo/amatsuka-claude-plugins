@@ -90,35 +90,17 @@ const cases = shells.flatMap((shell) =>
 )
 
 const sessionStart = { cwd: project, hook_event_name: "SessionStart" }
-const editArchitecture = {
-  cwd: project,
-  tool_name: "Edit",
-  tool_input: { file_path: path.join(project, "ARCHITECTURE.md") }
-}
 
 describe("hooks.json の1行で、選んだ実行環境の hook が node と同じ結果を返す", () => {
   // 比べる基準は、sh から node で起動した結果
   const sh = shells.find((s) => s.name === "sh")
   const expectedInject =
     sh && run(sh, line("SessionStart"), "node", sessionStart)
-  const expectedGuard =
-    sh &&
-    run(
-      sh,
-      line("PreToolUse", "Edit|Write|NotebookEdit"),
-      "node",
-      editArchitecture
-    )
 
-  test("node の結果が、注入と拒否になっている", () => {
+  test("node の結果が、注入になっている", () => {
     expect(expectedInject?.stdout, expectedInject?.stderr).toContain(
       "RUNTIME-BODY"
     )
-    expect(
-      JSON.parse(expectedGuard?.stdout ?? "null")?.hookSpecificOutput
-        ?.permissionDecision,
-      expectedGuard?.stderr
-    ).toBe("deny")
   })
 
   test.each(cases)("$label: SessionStart は ARCHITECTURE の本文を注入する", ({
@@ -127,20 +109,6 @@ describe("hooks.json の1行で、選んだ実行環境の hook が node と同�
   }) => {
     const r = run(shell, line("SessionStart"), runtime, sessionStart)
     expect(r.stdout, r.stderr).toBe<unknown>(expectedInject?.stdout)
-    expect(r.code).toBe(0)
-  }, 40_000)
-
-  test.each(cases)("$label: guard-docs は ARCHITECTURE の直接編集を拒否する", ({
-    shell,
-    runtime
-  }) => {
-    const r = run(
-      shell,
-      line("PreToolUse", "Edit|Write|NotebookEdit"),
-      runtime,
-      editArchitecture
-    )
-    expect(r.stdout, r.stderr).toBe<unknown>(expectedGuard?.stdout)
     expect(r.code).toBe(0)
   }, 40_000)
 
@@ -157,16 +125,9 @@ describe("hooks.json の1行で、選んだ実行環境の hook が node と同�
     expect(r.stderr).toContain("AMATSUKA_JS_RUNTIME must be node, bun or deno")
   }, 40_000)
 
-  test("guard-docs と inject-folder-context は、起動に失敗してもツールを止めない(onFailure: continue)", () => {
-    for (const matcher of [
-      "Edit|Write|NotebookEdit",
-      "Read|Write|Edit|NotebookEdit|Bash"
-    ]) {
-      const group = hooksJson.hooks.PreToolUse.find(
-        (g) => g.matcher === matcher
-      )
-      expect(group?.hooks[0].onFailure, matcher).toBe("continue")
-    }
+  test("inject-folder-context は、起動に失敗してもツールを止めない(onFailure: continue)", () => {
+    expect(hooksJson.hooks.PreToolUse).toHaveLength(1)
+    expect(hooksJson.hooks.PreToolUse[0].hooks[0].onFailure).toBe("continue")
   })
 
   // bun test に test.runIf は無いので skipIf で書く

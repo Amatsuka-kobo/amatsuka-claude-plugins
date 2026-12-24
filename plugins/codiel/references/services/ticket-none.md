@@ -42,7 +42,7 @@
 
 課題は起票しない。triage の所見の起票には、代わりに `status: proposed` の intent 草案を `docs/intents/` に作成する。
 
-1. `../intent-writing.md` に従って、`status: proposed`・frontmatter の `run` は空の intent 草案を `docs/intents/YYYY-MM-DD-<slug>.md` に書く。`## 現状調査` には `review-<m>.md` の行参照だけにせず所見の内容(severity・対象・内容)を書き、原文のセクション(`## ASIS` / `## TOBE`)には見出しの下に `<!-- codiel:unrecorded -->` だけを置く。
+1. `../intent-writing.md` に従って、`status: proposed`・frontmatter の `run` は空・`language` は元の run の intent と同じ値の intent 草案を `docs/intents/YYYY-MM-DD-<slug>.md` に書く。`## 現状調査` には `review-<m>.md` の行参照だけにせず所見の内容(severity・対象・内容)を書き、原文のセクション(`## ASIS` / `## TOBE`)には見出しの下に `<!-- codiel:unrecorded -->` だけを置く。
 2. 書いた intent 草案を `codiel(triage): <要約> (<slug>)` の件名でコミットする。
 3. `reports/review-<m>.md` の該当所見に、その intent 草案のパスを追記する。
 

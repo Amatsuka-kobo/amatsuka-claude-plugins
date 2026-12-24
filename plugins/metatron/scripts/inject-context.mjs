@@ -128,8 +128,6 @@ var ECMASCRIPT_EXTENSIONS = new Set([
 var SKIPPED_DIRECTORIES = new Set(["node_modules", ".git"]);
 
 // src/lib/architecture.ts
-var ARCHITECTURE_TITLE = "# ARCHITECTURE";
-var RETIRED_PSEUDO_KEYS = new Set(["overview"]);
 var UNCLOSED_FENCE_WARNING = "閉じていないコードフェンスがあります。未閉フェンス以降を 1 セクションとして扱いました。";
 function splitLines(text) {
   if (text === "")
@@ -207,57 +205,31 @@ function parseArchitecture(text) {
   for (let s = 0;s < starts.length; s++) {
     const startLine = starts[s];
     const endLine = s + 1 < starts.length ? starts[s + 1] : lines.length;
-    let contentEndLine = endLine;
-    while (contentEndLine > startLine + 1 && lines[contentEndLine - 1].text.trim() === "") {
-      contentEndLine--;
-    }
     const body = joinRaw(lines, startLine + 1, endLine);
     sections.push({
       heading: headings[s],
       headingLine: lines[startLine].text,
       startLine,
-      contentEndLine,
       endLine,
       body,
       raw: lines[startLine].raw + body
     });
   }
   const preambleEnd = starts.length > 0 ? starts[0] : lines.length;
-  const warnings = [];
-  let strayLines = 0;
-  for (let i = 0;i < preambleEnd; i++) {
-    const t = lines[i].text;
-    if (t.trim() === "")
-      continue;
-    if (/^ {0,3}# /.test(t))
-      continue;
-    strayLines++;
-  }
-  if (strayLines > 0) {
-    warnings.push(`${ARCHITECTURE_TITLE} と最初の ## 見出しの間に本文が ${strayLines} 行あります。` + "冒頭の概要は `## システム概要` に移してください。");
-  }
-  const counts = new Map;
-  for (const h of headings)
-    counts.set(h, (counts.get(h) ?? 0) + 1);
-  for (const [h, n] of counts) {
-    if (n > 1) {
-      warnings.push(`## ${h} が ${n} 個あります。最初のものだけを対象にします。`);
-    }
-  }
   return {
     text,
     eol,
     preamble: joinRaw(lines, 0, preambleEnd),
     sections,
     error: scan.unclosed ? "unclosed_fence" : null,
-    warnings
+    warnings: []
   };
 }
 function parseArchitectureForRead(text) {
   const doc = parseArchitecture(text);
   if (doc.error === null)
     return doc;
-  return { ...doc, warnings: [...doc.warnings, UNCLOSED_FENCE_WARNING] };
+  return { ...doc, warnings: [UNCLOSED_FENCE_WARNING] };
 }
 function readArchitectureFile(filePath, root) {
   const warnings = [];
@@ -305,6 +277,11 @@ import path2 from "node:path";
 var CONFIG_FILENAME = "metatron.config.json";
 var SUPPORTED_VERSION = 1;
 var ARCHITECTURE_PATH = "ARCHITECTURE.md";
+var DOCUMENT_NAMES = [
+  ARCHITECTURE_PATH,
+  "CLAUDE.md",
+  "AGENTS.md"
+];
 var LEGACY_ARCHITECTURE_PATH = "docs/ARCHITECTURE.md";
 function isPlainObject(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -405,6 +382,17 @@ function resolveConfiguredPath(docRoot, raw, label, warnings) {
   }
   return absolute;
 }
+function isDocumentName(value) {
+  return DOCUMENT_NAMES.includes(value);
+}
+function resolveDocument(raw, warnings) {
+  if (raw === undefined)
+    return ARCHITECTURE_PATH;
+  if (isDocumentName(raw))
+    return raw;
+  warnings.push(`document の値(${JSON.stringify(raw)})は ${DOCUMENT_NAMES.join("・")} のどれでもないため、${ARCHITECTURE_PATH} を使います。`);
+  return ARCHITECTURE_PATH;
+}
 function resolveFolderArchitectures(docRoot, raw, warnings) {
   if (raw === undefined)
     return [];
@@ -435,7 +423,10 @@ function renamedFolders(docRoot, raw) {
     const absolute = resolveConfiguredPath(docRoot, item, "", []);
     if (absolute === null)
       continue;
-    if (path2.basename(absolute) === ARCHITECTURE_PATH)
+    const name = path2.basename(absolute);
+    if (name === ARCHITECTURE_PATH)
+      continue;
+    if (["claude.md", "agents.md", "claude.local.md"].includes(name.toLowerCase()))
       continue;
     if (!result.includes(absolute))
       result.push(absolute);
@@ -491,19 +482,18 @@ function resolveExcludeAgentTypes(source, warnings) {
   }
   return [...new Set(raw.map((v) => v.trim()))];
 }
-function buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes = [], renamed = []) {
-  const root = path2.resolve(docRoot, ARCHITECTURE_PATH);
-  const migrationCandidates = migrationWarning(docRoot, folders, warnings, renamed);
+function buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes = [], renamed = [], document = ARCHITECTURE_PATH) {
+  const migrationCandidates = document === ARCHITECTURE_PATH ? migrationWarning(docRoot, folders, warnings, renamed) : [];
   return {
     docRoot,
     configPath,
     configExists,
-    architecturePath: root,
-    architectureRelative: ARCHITECTURE_PATH,
+    document,
+    architecturePath: path2.resolve(docRoot, document),
+    architectureRelative: document,
     folderArchitecturePaths: folders,
     migrationCandidates,
     excludeAgentTypes,
-    protectedPaths: [root, ...folders],
     warnings
   };
 }
@@ -566,9 +556,17 @@ function loadConfigInner(startDir) {
   if (pathsRaw !== undefined && paths === undefined) {
     warnings.push("paths がオブジェクトでないため、文書パスに既定値を使用します。");
   }
-  const folders = resolveFolderArchitectures(docRoot, paths?.architecture, warnings);
+  const document = resolveDocument(source?.document, warnings);
+  let foldersRaw = paths?.architecture;
+  if (document !== ARCHITECTURE_PATH) {
+    const empty = foldersRaw === undefined || foldersRaw === "" || Array.isArray(foldersRaw) && foldersRaw.length === 0;
+    if (!empty)
+      warnings.push(`document が ${document} のため、paths.architecture を無視します。`);
+    foldersRaw = undefined;
+  }
+  const folders = resolveFolderArchitectures(docRoot, foldersRaw, warnings);
   const excludeAgentTypes = resolveExcludeAgentTypes(source, warnings);
-  return buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes, renamedFolders(docRoot, paths?.architecture));
+  return buildConfig(docRoot, configPath, configExists, folders, warnings, excludeAgentTypes, renamedFolders(docRoot, foldersRaw), document);
 }
 function loadConfig(startDir) {
   try {
@@ -640,11 +638,22 @@ function toLf(text) {
 function trimEnd(text) {
   return text.replace(/\s+$/, "");
 }
-function firstSentence(text) {
-  const at = text.indexOf("。");
-  if (at >= 0)
-    return text.slice(0, at + 1);
-  return text;
+var SENTENCE_END = /。|(?<!\b(?:e\.g|i\.e|etc|vs|cf))\.\s/i;
+var MAX_SENTENCE_LINES = 5;
+function firstSentence(scan, from, first) {
+  let text = first;
+  for (let i = from + 1;; i++) {
+    const at = `${text} `.search(SENTENCE_END);
+    if (at >= 0)
+      return text.slice(0, at + 1);
+    if (i >= scan.lines.length || i > from + MAX_SENTENCE_LINES)
+      return first;
+    const next = scan.lines[i].text.trim();
+    if (scan.insideFence[i] || next === "" || /^(#{1,6}\s|[-*+]\s|\d+[.)]\s|>|\||<!--|`{3,}|~{3,})/.test(next)) {
+      return first;
+    }
+    text += /[^\x20-\x7e]$/.test(text) ? next : ` ${next}`;
+  }
 }
 function isTableDelimiter(line) {
   return line.includes("|") && /^[-\s|:]+$/.test(line);
@@ -694,7 +703,7 @@ function summarizeSection(section) {
     const prose = trimEnd(line.replace(/^([-*+]|\d+[.)])\s+/, "").replace(/^>\s?/, "")).trim();
     if (prose === "")
       continue;
-    return firstSentence(prose);
+    return firstSentence(scan, i, prose);
   }
   return null;
 }
@@ -702,16 +711,20 @@ var ARCH_MODES = ["full", "outline", "headings", "none"];
 function renderArchitecture(relative, absolutePath, doc, mode) {
   const head = `## 技術的前提(${relative})`;
   const readAll = `全文は ${absolutePath} を Read する`;
-  if (mode === "none")
-    return `${head}
-
-${readAll}。`;
+  const preamble = trimEnd(toLf(doc.preamble).replace(/^\s*#\s[^\n]*(\n|$)/, "")).trim();
+  const preambleBody = toLf(doc.preamble).replace(/^---\n[\s\S]*?\n---(\n|$)/, "").replace(/^\s*#\s[^\n]*(\n|$)/, "").trim();
+  const notice = preambleBody === "" || doc.sections.length === 0 ? [] : ["最初の ## 見出しより前にも本文がある。", ""];
+  if (mode === "none") {
+    return trimEnd([head, "", `${readAll}。`, "", ...notice].join(`
+`));
+  }
   if (mode === "headings") {
     return [
       head,
       "",
       `${readAll}(以下はセクションの一覧)。`,
       "",
+      ...notice,
       ...doc.sections.map((s) => `- ${s.heading}`)
     ].join(`
 `);
@@ -722,6 +735,7 @@ ${readAll}。`;
       "",
       `${readAll}(以下はセクションの一覧と各セクションの要約 1 行)。`,
       "",
+      ...notice,
       ...doc.sections.map((s) => {
         const summary = summarizeSection(s);
         return summary === null ? `- ${s.heading}` : `- ${s.heading}: ${summary}`;
@@ -729,7 +743,6 @@ ${readAll}。`;
     ].join(`
 `);
   }
-  const preamble = trimEnd(toLf(doc.preamble).replace(/^\s*#\s[^\n]*(\n|$)/, "")).trim();
   const parts = [
     preamble,
     ...doc.sections.map((s) => trimEnd(toLf(s.raw)))
@@ -794,14 +807,16 @@ function cliLines(cli) {
   return [
     "全文取得は次の CLI を使う:",
     "  読む:     metatron-run metatron.mjs get architecture",
-    `metatron-run が見つからないときは、node "${cli}" get architecture で呼ぶ。`,
-    "※長い入力は一時ファイルへ書き、--input <path> で渡す(CLI の呼び出し規約)。"
+    `metatron-run が見つからないときは、node "${cli}" get architecture で呼ぶ。`
   ];
 }
-function updateLines() {
+function updateLines(hasFolders) {
   return [
     "ARCHITECTURE の更新は、Skill ツールで metatron:updating-architecture を起動して行う。",
-    "計画書に stage-* の手順が書かれていても、先にスキルを起動する。"
+    ...hasFolders ? [
+      "`paths.architecture` に挙げたフォルダの文書の更新も、同じスキルで行う。"
+    ] : [],
+    "計画書に ARCHITECTURE を直す手順が書かれていても、先にスキルを起動する。"
   ];
 }
 var PLACEMENT_LINE = "今後の振る舞いを残すとき(置き場を指定されたときを除き、頼まれたときも、自分で memory などに残そうとするときも)は、書く前に Skill ツールで metatron:placing-instructions を起動し、置き場を決める。";
@@ -809,7 +824,7 @@ function migrationLines(config, hasArchitecture) {
   const lines = [];
   const rulesDir = legacyRulesDir(config);
   if (LEGACY_RULES_FILES.some((name) => fs4.existsSync(path3.join(config.docRoot, rulesDir, name)))) {
-    lines.push(`廃止した rules(${rulesDir}/)が残っている。/metatron:update で ARCHITECTURE と CLAUDE.md へ移行する。`);
+    lines.push(`廃止した rules(${rulesDir}/)が残っている。/metatron:update で ${config.document === ARCHITECTURE_PATH ? "ARCHITECTURE と CLAUDE.md" : config.document} へ移行する。`);
   }
   if (!hasArchitecture)
     return { lines, screen: lines };
@@ -839,11 +854,14 @@ function buildSessionStart(config, env) {
   const cli = metatronCliPath(env);
   const arch = readArchitecture(config);
   const hasArchitecture = arch.doc !== null;
+  const injectsBody = config.document === ARCHITECTURE_PATH;
   const lines = ["# metatron: 案内", ""];
   if (!hasArchitecture) {
-    lines.push(arch.unreadable ? `正本の ${config.architectureRelative} を読めない。権限などを確かめる。**\`/metatron:init\` で作り直さない。**` : config.migrationCandidates.length > 0 ? `正本の ${config.architectureRelative} がまだ無い。**新しく作らず、${config.migrationCandidates.join("・")} を \`/metatron:update\` で移す。**` : "このプロジェクトにはまだ ARCHITECTURE が無い。**`/metatron:init` で作成する。**", ...cliLines(cli));
+    lines.push(arch.unreadable ? `正本の ${config.architectureRelative} を読めない。権限などを確かめる。**\`/metatron:init\` で作り直さない。**` : config.migrationCandidates.length > 0 ? `正本の ${config.architectureRelative} がまだ無い。**新しく作らず、${config.migrationCandidates.join("・")} を \`/metatron:update\` で移す。**` : !injectsBody && realFileInside(path3.join(config.docRoot, ARCHITECTURE_PATH), config.docRoot) !== null ? `管理する文書の ${config.document} がまだ無い。**新しく作らず、残っている ${ARCHITECTURE_PATH} を \`/metatron:update\` で移す。**` : `このプロジェクトにはまだ ${injectsBody ? "ARCHITECTURE" : config.document} が無い。**\`/metatron:init\` で作成する。**`, ...cliLines(cli));
+  } else if (!injectsBody) {
+    lines.push(`metatron が管理する文書は ${config.document} である。この文書は、自由に直接編集してよい。`, "構成や決まりを実装と突き合わせて直すよう利用者が頼んだときは、Skill ツールで metatron:updating-architecture を起動する。", ...cliLines(cli));
   } else {
-    lines.push(`${config.architectureRelative} は metatron の管理下にあり、本文(上限を超えるときは短くしたもの)をこの案内の後に載せる。**直接編集は PreToolUse hook が拒否する。**`, ...cliLines(cli), ...updateLines(), "サブエージェントには SubagentStart hook が同じ本文を注入する。委譲の依頼文には、文書の原文も要約も書き写さない。");
+    lines.push(`${config.architectureRelative} は metatron の管理下にあり、本文(上限を超えるときは短くしたもの)をこの案内の後に載せる。`, ...cliLines(cli), ...updateLines(config.folderArchitecturePaths.length > 0), "サブエージェントには SubagentStart hook が同じ本文を注入する。委譲の依頼文には、文書の原文も要約も書き写さない。");
   }
   lines.push(PLACEMENT_LINE);
   const migration = migrationLines(config, hasArchitecture);
@@ -854,7 +872,7 @@ function buildSessionStart(config, env) {
   const guide = lines.join(`
 `);
   return {
-    content: arch.doc === null ? capToBudget(`${guide}
+    content: arch.doc === null || !injectsBody ? capToBudget(`${guide}
 `) : fitToBudget(guide, config.architectureRelative, config.architecturePath, arch.doc),
     ...migration.screen.length === 0 ? {} : { systemMessage: `metatron: ${migration.screen.join(" ")}` }
   };
@@ -897,6 +915,8 @@ function claimSession(env, sessionId) {
   }
 }
 function buildSubagentStart(config, input, env) {
+  if (config.document !== ARCHITECTURE_PATH)
+    return null;
   const agentType = input.agent_type;
   if (typeof agentType === "string" && config.excludeAgentTypes.includes(agentType))
     return null;
@@ -908,7 +928,7 @@ function buildSubagentStart(config, input, env) {
   const guide = [
     "# metatron: ARCHITECTURE",
     "",
-    "以下はプロジェクトの技術的前提である。前提として読むだけにし、直接編集しない。"
+    "以下はプロジェクトの技術的前提である。前提として読み、更新が必要なら依頼元に報告する。"
   ].join(`
 `);
   return fitToBudget(guide, config.architectureRelative, config.architecturePath, arch.doc);

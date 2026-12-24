@@ -1,6 +1,6 @@
 # 検査の定義の書式
 
-ARCHITECTURE の `## 禁止事項` に、`json metatron:checks` で始まるフェンスで検査の定義を書く。`metatron check` が定義を読み、LLM を使わずに違反を返す。文書全体で最初のブロックを採る。
+管理する文書の `## 禁止事項` に、`json metatron:checks` で始まるフェンスで検査の定義を書く。`metatron check` が定義を読み、LLM を使わずに違反を返す。文書全体で最初のブロックを採る。
 
 ## 定義の形
 
@@ -33,7 +33,7 @@ ARCHITECTURE の `## 禁止事項` に、`json metatron:checks` で始まるフ�
 | `message` | ○ | 違反の報告に添える文。禁止と代わりの手段を書く |
 
 - 種類は metatron が用意したものだけを受け付ける。文書に書いたコマンドは実行しない。
-- 未知の `kind`、欠けた項目、型の誤り、空の配列、規則に反する glob は読めない定義になる。`stage-architecture` は `invalid_checks` で拒否する。
+- 未知の `kind`、欠けた項目、型の誤り、空の配列、規則に反する glob は読めない定義になる。
 
 ## glob と `<名前>`
 
@@ -66,7 +66,7 @@ ARCHITECTURE の `## 禁止事項` に、`json metatron:checks` で始まるフ�
 | --- | --- |
 | 0 | 違反が無い |
 | 1 | 違反がある |
-| 2 | ARCHITECTURE・ブロック・読める定義のどれかが無い、`from` に一致する ECMAScript のファイルが無い、走査が 20,000 件を超えた、読めないファイルやディレクトリがある、走査の開始点が docRoot の外を指す |
+| 2 | 文書・ブロック・読める定義のどれかが無い、`from` に一致する ECMAScript のファイルが無い、走査が 20,000 件を超えた、読めないファイルやディレクトリがある、走査の開始点が docRoot の外を指す |
 | 3 | 想定外の内部エラー |
 
 - 標準出力に JSON(`violations`・`checked`・`skipped`・`warnings`)、標準エラーに `<file>:<line>: <message>(<specifier>)` を出す。

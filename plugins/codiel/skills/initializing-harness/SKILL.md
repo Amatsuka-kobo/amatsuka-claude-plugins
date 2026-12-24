@@ -5,7 +5,7 @@ description: Codiel のハーネス初期化で、セッション本体が .codi
 
 # Codiel ハーネス初期化
 
-対象プロジェクト(カレントディレクトリ)に `/codiel:run` を開始できる状態を作る。このスキルのベースディレクトリ(`<plugin-root>/skills/initializing-harness`)の2階層上を `<plugin-root>` とする。
+対象プロジェクト(カレントディレクトリ)に `/codiel:run` を開始できる状態を作る。会話は、質問と完了報告も含めてユーザーが使っている言語で書く。ユーザーの言葉がまだ無ければ、最初の発話の前に `../../references/output-language.md` の「決め方」に従って言語を決める。このスキルのベースディレクトリ(`<plugin-root>/skills/initializing-harness`)の2階層上を `<plugin-root>` とする。
 
 ## チェックリスト
 
@@ -145,7 +145,7 @@ bash <plugin-root>/scripts/install-harness.sh
 
 ## 6. コミット確認と完了報告
 
-今回実際に変更・作成したファイルと、削除したファイルのうち git が追跡していたもの(`.codiel/config.json`・`.gitignore`・`CLAUDE.md`・`.claude/rules/codiel.md`・`raguel.config.yaml`)があれば、コミットしてよいかを AskUserQuestion で聞く。承認されたら対象パスだけを指定して `git add -- <パス>` と `git commit -m "codiel(init): ハーネスを初期化する" -- <パス>` を実行し、断られたら未コミットのまま利用者に任せる。
+今回実際に変更・作成したファイルと、削除したファイルのうち git が追跡していたもの(`.codiel/config.json`・`.gitignore`・`CLAUDE.md`・`.claude/rules/codiel.md`・`raguel.config.yaml`)があれば、コミットしてよいかを AskUserQuestion で聞く。承認されたら対象パスだけを指定して `git add -- <パス>` と `git commit -m "codiel(init): ハーネスを初期化する" -- <パス>` を実行し(件名の言語は `../../references/output-language.md` に従う)、断られたら未コミットのまま利用者に任せる。
 
 最後に次を報告して終了する。
 

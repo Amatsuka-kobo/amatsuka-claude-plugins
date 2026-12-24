@@ -8,7 +8,7 @@ description: Codiel の intent フェーズで、オーケストレーター本�
 TOBE を聞き取り、関係範囲の現状と突き合わせて分岐を合意した上で intent 文書に確定し、承認後に run の作成と intent フェーズの完了までを進める。環境検出と `codiel-state` は対象プロジェクトのルートで実行する(`<plugin-root>` は `orchestrating-runs` で解決した絶対パスを使う)。
 
 - 課題の操作は `../../references/services/ticket-<ticket>.md` の見出しの名前で呼ぶ。経路の選択と承認・畳む経路は `../../references/intent-common.md`、書式は `../../references/intent-format.md`、intent の執筆は `../../references/intent-writing.md`、GitHub 投稿本文は `../../references/github-writing.md`(画像は `../../references/github-writing-images.md`)、gh-utility `issue-craft` への委譲は `../../references/handoff-contract.md` に従う。
-- 対話はユーザーの使用言語で行う。intent 文書(派生文)の言語は手順4のドラフト作成前に1回、Issue 本文の言語は Issue 起票が決まったときに1回、それぞれ別に確認する。
+- 対話はユーザーの使用言語で行う。intent 文書と Issue の言語は、ユーザーに聞かず `../../references/output-language.md` に従って決める。
 
 ## 手順
 
@@ -70,7 +70,7 @@ TOBE を聞き取り、関係範囲の現状と突き合わせて分岐を合意
 
 ## 4. ドラフトの提示と承認ゲート
 
-- ドラフト作成前に派生文の言語を1回確認する(既存文書からの推定言語、無ければユーザーの使用言語を推奨にする。原文は原語のまま保つ)。
+- 新しく作る intent のドラフトには、frontmatter の `language` に出力の言語を書く。
 - `../../references/intent-format.md` の書式(`## 実装方針` を含む全セクションと命名規則)でドラフトを作り、`../../references/intent-common.md` の「承認前のドラフト」に従ってファイルに書く。メッセージ本文には、目的・要求・受け入れ基準の要点を1行ずつと、ドラフトのパスを出す。
 - 明示的な承認と同時に下表の3項目を決める(Issue から取り込んだ記録のうち原文から除くものがあればこのゲートで選んでもらう)。差し戻されたら手順3に戻って聞き直し、ドラフトのファイルを直して要点とパスを示し直す(slug が変わったら、新しいパスへ書き、旧パスのドラフトを消す)。AskUserQuestion の「その他」などで中止が選ばれたら、このセッションが新規に作ったドラフトのファイルを消し、起票・`init`(再開では `reopen`)を行わずに、何も残していないことと再実行できることを伝えて終了する。
 
@@ -78,7 +78,7 @@ TOBE を聞き取り、関係範囲の現状と突き合わせて分岐を合意
 | --- | --- | --- |
 | 規模 | 標準 / 軽量 | `codiel-state init --scale`(再開では `reopen --scale`)に渡す |
 | 文書だけ残して終えるか | 続行 / 終える | 終えるときは `--intent-only` で `init` し、intent の `pass-gate` 後に `close` で `completed` にする(run ブランチは作らない)。止まった run の再開では、この問いを出さず、続行として扱う |
-| Issue 起票 | する / しない | 「課題を起票する」が課題を起票するサービスで入力に Issue が無いときだけ選択肢に出し、「する」が選ばれたら Issue 本文の言語を1回確認する |
+| Issue 起票 | する / しない | 「課題を起票する」が課題を起票するサービスで入力に Issue が無いときだけ選択肢に出す |
 
 規模が軽量に決まり、ドラフトの `## 実装方針` に失敗したときの振る舞い(書式の定めるもの)が欠けているときは、自分で決めて書き足し、書き足した内容を応答の本文に示して手順5へ進む。
 

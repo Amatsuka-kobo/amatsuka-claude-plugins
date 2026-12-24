@@ -5,7 +5,7 @@
 
 ## 動作要件
 
-フック(guard-bash・guard-write・stop-guard)とスキルが実行するスクリプトは、Node.js(22 以上)・Bun・Deno(2.9 以上)のどれでも動作します。どれを使うかは環境変数 `AMATSUKA_JS_RUNTIME` に `node`・`bun`・`deno` のどれかを書いて選び、未設定なら Node.js を使います。Codex CLI と Grok Build では、Windows のスキルのスクリプトは Node.js で動きます。
+フック(guard-bash・guard-write・allow-run-write・stop-guard)とスキルが実行するスクリプトは、Node.js(22 以上)・Bun・Deno(2.9 以上)のどれでも動作します。どれを使うかは環境変数 `AMATSUKA_JS_RUNTIME` に `node`・`bun`・`deno` のどれかを書いて選び、未設定なら Node.js を使います。Codex CLI と Grok Build では、Windows のスキルのスクリプトは Node.js で動きます。
 
 - 選んだ実行環境は、Claude Code を起動するプロセスの PATH に入れてください。mise で入れたときは、mise を有効にしたシェルから Claude Code を起動します。
 - `AMATSUKA_JS_RUNTIME` にそれ以外の値を書くと、guard-bash と guard-write は起動に失敗し、Bash・Edit・Write のツールの呼び出しがすべて止まります。値を直すか、変数を消してください。
@@ -55,9 +55,11 @@ Codiel は単体で完結します。技術スタック・ディレクトリ構�
 前提をプロジェクトに持たせたい場合は、ARCHITECTURE を専門に扱う metatron の併用を
 検討してください。ARCHITECTURE は metatron の資産で、読み方と更新の仕方は metatron が伝えます。
 Codiel が使うのは、ARCHITECTURE のドメインマップ(開発手順書のドメイン分割と、担当に渡す担当範囲に使う)と、review で
-ARCHITECTURE と実装の食い違いを見ることの 2 つだけです。読むのはリポジトリのルートの `ARCHITECTURE.md` だけです。
+ARCHITECTURE と実装の食い違いを見ることの 2 つだけです。読むのは、`metatron.config.json` の `document` で選んだリポジトリのルートの文書だけです。
+選べるのは `ARCHITECTURE.md`・`CLAUDE.md`・`AGENTS.md` で、設定が無ければ `ARCHITECTURE.md` を読みます。
+選んだ文書にドメインマップが無いと、ドメインごとの担当範囲を渡せません。
 metatron 0.6 までのように `docs/ARCHITECTURE.md` などに置いたままだとドメインマップを読めず、ドメインごとの担当範囲を渡せません。
-`ARCHITECTURE.md` が `metatron.config.json` のあるフォルダの外を指すシンボリックリンクのときも読まず、同じくドメインごとの担当範囲を渡せません。
+選んだ文書が `metatron.config.json` のあるフォルダの外を指すシンボリックリンクのときも読まず、同じくドメインごとの担当範囲を渡せません。
 `metatron.config.json` が外を指すシンボリックリンクのときは、読まずに既定値を使い、警告を出します。
 metatron を併用するときは 0.7.0 以上と組で使い、`/metatron:update` で文書をルートへ移してください。
 
@@ -162,6 +164,11 @@ Claude が自分の判断で `/codiel:run` を起動し、依頼が README や�
 state もブランチも作らずに抜け、run の外で文書を直します。指示書(`CLAUDE.md`・`SKILL.md` など)と intent 文書は
 文書に含めません。ユーザーが `/codiel:run` を入力したとき、Codiel や run を使うよう言葉で頼んだとき、
 Issue 番号・URL・intent パス・`--workflow` を渡したときは、文書だけの依頼でも run を進めます。
+
+run が書く文書・Issue・PR・コミットメッセージは、見出しも含めて、会話で使っている言語で書きます。言語は聞かずに決め、
+intent 文書の frontmatter の `language`(`ja`・`en` など)に記録します。別の言語にしたいときは、会話でその言語を伝えてください。
+見出しの構成はどの言語でも同じです。既にある文書には、その文書の言語のまま追記します。
+hook とスクリプトのメッセージは日本語のままです。
 
 intent の承認では、ドラフトを先にファイルへ書き、会話には目的・要求・受け入れ基準の要点を1行ずつと
 ファイルのパスだけを示します。全文はファイルを開いて読めます。承認は選択肢で答え、中止するとこのセッションで
@@ -494,6 +501,7 @@ PR・Issue・コメントの投稿を検査するのは、`gh` と GitHub の AP
   - PR のマージ(`gh pr merge`・`pulls/<番号>/merge`・GraphQL の `mergePullRequest`)。マージが運ぶのは既にリモートにある PR のコミットだけで、手元の未検査のコミットを運ばないためです。サブ PR を親ブランチへ入れる手順もこれに当たります。
   - Bash による `.codiel/config.json` の書き換えのうち、symlink を通したパスと、`truncate`・`perl -i`・`python3 -c` など、拒否の対象に挙げたコマンド以外による書き込み
 - guard-write は、プロジェクトとリポジトリの外(一時ディレクトリやプラグインのデータ置き場)への Edit・Write を判定せずに通します。run の間も、バックグラウンドで動く他のプラグイン(会話の記録など)が外の一時ファイルを書けるようにするためです。外のパスが symlink を通してプロジェクトの中を指すとき(symlink の後ろの `..` を含む)と、指す先がまだ無い symlink のときは、中への書き込みとして判定します。
+- run の記録(`.codiel/runs/<slug>/`)への Edit・Write には、Claude Code の許可の確認を出しません。run が active か awaiting_human の間、allow-run-write が自動で許可します。`.codiel/runs` を別の作業ツリーへのシンボリックリンクにしていても、報告を書くたびに確認が出ることはありません。リンク先は `.codiel/runs` という名前の場所に限ります。`state.json` とサブの `archive/*.json`、記録の外へ出るリンクを通した書き込み、plan モード、Bash での書き込みは対象外です。確認なしで書かせたくないときは、`permissions.deny` に `Edit(.codiel/runs/**)` を書くと、そちらが優先されます。ただし、run は報告を書けなくなります。`permissions.ask` の規則と、ほかのプラグインの hook が求めた確認は、自動で許可されます。
 - 書き込む内容の秘密情報は検査しません。秘密情報の混入は、review の security 観点が差分の文脈から所見にします。
 - force push と main・master への push は、迷う書き方も止めます。heredoc でシェルへ渡す本文の push を拾うため、引用符の中や引数の中でも読みます。次のようなコマンドも拒まれます。
   - `git commit -m "… git push --force …"`

@@ -53,7 +53,15 @@ try {
         typeof input.agent_type === "string" &&
         config.excludeAgentTypes.includes(input.agent_type)
       if (!excluded) {
-        const { content, warnings } = buildFolderContext(config, targets, dir)
+        const { content, warnings } = buildFolderContext(
+          config,
+          targets,
+          dir,
+          // Grok Build は、サブエージェントの中の呼び出しに subagent_type を付ける。
+          [input.agent_id, input.subagent_type].some(
+            (v) => typeof v === "string" && v !== ""
+          )
+        )
         // 警告は画面(systemMessage)へ出す。本文が無いときだけモデルにも渡す。
         // 上限に収めた本文の後ろに足すと、合計が上限を超える。
         const warning = warnings.map((w) => `metatron: ${w}`).join("\n")

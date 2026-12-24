@@ -526,7 +526,7 @@ intent にだけ残す。
 
 書式は `# <領域名>` の下に `## 目的` / `## 意図的な制約` / `## 非ゴール` / `## 由来` / `## 出典` の
 5 セクションを持つ(正本は `references/intent-format.md`)。run が失敗の記録を書いた領域ファイルだけは、
-`## 非ゴール` と `## 由来` の間に `## 失敗の記録` を持つ。キーは英語で書き、値とセクション名は日本語で書く。
+`## 非ゴール` と `## 由来` の間に `## 失敗の記録` を持つ。キーは英語で書き、値とセクション名は出力の言語で書く。
 `## 意図的な制約` の小見出しは `constraint`・`reason`・`sourceIntent` を持ち、失敗の記録の小見出しは
 `date`・`run`・`task`・`mistake`・`cause`・`countermeasure` を持つ。
 
@@ -822,7 +822,7 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
 - `preparing-design-agendas`: agenda に挙げた論点がそのままディスカッションの議題になり、合意結果(discussion.md)は design フェーズの設計を拘束する。論点を漏らすと、その分岐はユーザーに諮られないまま architect の独断で設計されることになる。
 - `orchestrating-runs`(2026-10-02 まであった `references/failures.md` の失敗の記録): 当時は、`docs/GOTCHAS.md` を全フェーズのサブエージェントが作業前に必読する共有資産とした。記録の判断・書式・採番・タグは metatron の `recording-gotchas` に委ね、codiel は記録の条件と、記録の手段が無いときの退避だけを持っていた。2026-09-27 までは codiel も同名のスキルで書式契約の写しを持っていたが、二重管理になるため削除した。K12 で条件と退避も外した(§9「ARCHITECTURE と GOTCHAS を codiel の指示層から外した理由(K12)」)。
 - `writing-design-docs`: design.md で設計を誤ったり影響 unit を漏らすと、その誤りはテスト仕様書の漏れ・実装漏れとしてそのまま後続フェーズに伝播する。
-- `capturing-intent`(言語の確認): intent 文書と issue 本文の言語が食い違うと、issue への転記に翻訳という加工が入り、原文をそのまま転記するという前提が崩れる。そのため、言語の確認を 1 回で取る。
+- `capturing-intent`(出力の言語): intent 文書と issue 本文の言語が食い違うと、issue への転記に翻訳という加工が入り、原文をそのまま転記するという前提が崩れる。そのため、どちらも intent の `language` の言語で書く。
 - `preparing-design-agendas`(合意済み事項の再提示): 同じ分岐を二度議論させると、前回と違う結論が出ることがある。そうなると、intent 文書と discussion.md の内容が食い違う。
 - `syncing-intents`: 追記された要望の反映先が誤っていても、書いた時点で派生文のセクションに残るので、確認前に書くと確認の意味が失われる。`## 変更履歴` は承認の経路を残す記録で、省くと後から変更の正当性を追えない。要約は派生文のセクションの役割で、`## ASIS` / `## TOBE` には手を入れない。矛盾の確認は `mark-ask` の後の AskUserQuestion で取り、待たずに書き換えると確認の意味が失われる。
 - `fixing-review-findings`(修正の push): push は再レビューの diff に影響しない。guard-bash は、fix-loop のフェーズで test-loop が passed なら push を許可する。
@@ -936,6 +936,7 @@ hooks が見るのは「行動」(ツールの呼び出しとコマンド)だけ
 | PreToolUse | Bash(危険コマンド) | `rm -rf`(取り消しにくい場所。コマンドの位置と前置き・`eval`・`xargs`・`find -exec` の後ろの `rm` で、再帰と強制のオプションが揃っているとき、`/`・`~`・`$HOME` で始まる引数だけを判定する。相対パスと、ほかの変数・コマンド置換で始まる引数は判定しない。変数・コマンド置換・グロブ・`{}` を含む区切りがあれば、その手前までを消す対象とし、`..` と symlink を解決して判定する。止めるのは、`/`・ホームかその祖先、ほかのユーザーのホーム、システムの最上位のディレクトリ(`/etc`・`/usr` など)・`/tmp`・ドライブのルートそのものと、cwd や `cd` の行き先の作業ツリーとその主の作業ツリーのルートかその祖先、`.git`・`.claude/worktrees`・`.codiel/worktrees` かその中か祖先(cwd の worktree の中は除く)だけで、それ以外の場所は通す。`find -exec` は始点を判定し、絞り込みが無ければ始点そのものを消すものとして扱う。#594・#651)、`curl \| sh`、`git push --force` 等を deny。見るのは実行コマンドそのものである。追補(決定 96): state.json へのシェル経由の書き込みも deny する。対象は、クォートの外のリダイレクトの行き先と、同じコマンドの区切りの中の `tee`・`sed -i` の引数が state.json のパスのとき。コミットの trailer の `>` から後ろのコマンドのパスへ誤って当たらないよう、判定を区切りの中に限る。run が active・awaiting_human の間は、`.codiel/config.json` へのシェル経由の書き込み(リダイレクト・`tee`・`sed -i`・`cp`・`mv`・`rm`・`dd`・`install`)も deny する。`testsDir` と `runsDir` を書き換えて、テストの保護を外すのを防ぐためである。run が無いときと、run が終わった後の書き込みは通す |
 | PreToolUse | Edit / Write(`.codiel/runs/**/state.json`・`.codiel/config.json`) | **deny**。state.json とサブの `archive/*.json` は、state 遷移を `codiel-state` スクリプト経由のみにするため(§3)。`.codiel/config.json` は、run が active・awaiting_human の間、`testsDir` と `runsDir` を書き換えてテストの保護を外すのを防ぐため。run が無いときと、run が終わった後の書き込みは通す。Bash からの書き込みの判定は Bash の行に書く |
 | PreToolUse | Edit / Write(フェーズ別書き込み制御) | アクティブ run の現在フェーズを参照し、テストの保護に当たる書き込みを **deny** する。ほかの書き込みは git で戻せるので通す。テストの保護は、workflow・implement・test-loop・intent-sync・pr・review・fix-loop・triage・finalize で、`<testsDir>/**` の spec.md / cases.md(期待値)と、`spec.md` の `tests` に記録されたテストコードに当てる(test-spec と test-code は通す。test-loop と fix-loop は `set-test-edit` を立てている間だけ通す。§4)。worktree(`.codiel/worktrees/<slug>/<名前>`)の中への書き込みは、そのメインの作業ツリーと worktree のルートを基準に同じ規則を当てる。ドメイン単位の制御は置かない(§18)。判定の順序は state.json の deny → `.codiel/config.json` の deny(run が active・awaiting_human の間)→ active run → サブの state(読めないか形が欠けていれば deny)→ `docs/intents/**`(通す)→ phase が null と intent〜dev-plan(通す)→ 先に通す範囲(intent-sync は `.codiel/`・`docs/`・`<testsDir>/`・`<runsDir>/`、pr・review・triage・finalize は `.codiel/`)→ テストの保護(config.json が不正なら deny)→ 通す。内部エラーも deny する。deny の理由の文には、何が起きたか・原因・次の行動を書く。分岐ごとの行き先と理由は `guard-write-policy.md` にある |
+| PermissionRequest | Edit / Write(許可の確認が出る直前) | 書き込み先の実体が、active・awaiting_human の run の `.codiel/runs/<slug>/` の中なら **allow** を返し、利用者への確認を省く。`state.json` とサブの `archive/*.json`、指す先の無いリンクを通る書き込み、plan モードは対象にしない。条件を満たさないときと内部エラーでは何も返さず、確認に任せる(§18) |
 | Stop | メインセッション | アクティブ run が `completed` / `stopped` / `awaiting_human` / `awaiting_outcome` 以外の状態で停止しようとしたら block し「run が未完了。継続するか、明示的に中止せよ」と通知(尻切れ完了宣言の防止)。委譲は常にバックグラウンドで動くので、待ちが 1 件以上記録されている間は止めずに通す。待ちが無く `in_progress` のときは、委譲の完了を待つなら `codiel-state wait-add` で待ちを記録してから停止するよう案内する(設計書 2026-10-01-codiel-run-speedup-design.md §10.2) |
 
 投稿の本文のマーカーは、スキルの規律で付け、hook で強制する。付け忘れた投稿は deny され、付けて投稿し直す。run が active なセッションの本文は、人のアカウントから投稿されても AI が生成した文として扱い、読む側は原文から除ける。intent の承認時の任意の起票は run の作成前なので hook は掛からないが、規律でマーカーを付ける。
@@ -1111,6 +1112,7 @@ plugins/codiel/
     codiel-state.mjs          # state 遷移の検証つき CLI(§3)
     guard-bash.mjs            # PreToolUse(Bash)のフックスクリプト(§8)
     guard-write.mjs           # PreToolUse(Edit / Write)のフックスクリプト(§8)
+    allow-run-write.mjs       # PermissionRequest(Edit / Write)のフックスクリプト(§8)
     stop-guard.mjs            # Stop のフックスクリプト(§8)
     lib.mjs                   # フックスクリプトと環境判定が共有する関数
     check-intent-env.mjs      # 前提確認と、連携するサービスの判定に使う環境判定スクリプト
@@ -1470,6 +1472,17 @@ run の外のファイルの扱い(pr フェーズの開始時)・持続層の�
 
 投稿は、どのサービスでも「PR にコメントする」で行う。GitLab では、解決するまでマージを止めるスレッドを codiel が作らなくなった。
 
+### 出力を利用者の言語に合わせた(#808)
+
+1.5.2 までは、見出し・項目名・列名と一部のコミットの件名を日本語で固定していた。英語の利用者が英語の題材で流した run でも、見出しは全文書で日本語になり、見送った所見・設計資料・E2E の `summary.md` は本文も日本語になった(2026-12-23、Sonnet で 1 本)。
+
+- 言語は利用者に聞かず、会話で使っている言語を intent の `language` に書く。どのフェーズも intent のパスを持つので、state には置かない。
+- 見出しの数・順序・意味は書式の定義のまま保ち、`ja` 以外では文言だけを訳す。規則は `references/output-language.md` の 1 か所に置く。
+- 言語別のひな型を同梱する案は、同梱した言語にしか対応できず、書式を変えるたびに全言語を直すことになるので採らなかった。見出しを英語に統一する案は、見出しが利用者の言語にならないので採らなかった。
+- `.codiel/` の下の記録の目印は訳さない。再開したときに目印を見落とすと、コメントの二重投稿と Issue の重複起票が起き、取り消しにくい。
+- `intent:v2` のバージョンは上げない。訳しても見出しの構成は変わらず、日本語の出力も今までと同じである。
+- 既知の限界: 引数なしの `/codiel:run` のように利用者の言葉が無いまま始まるセッションでは、`references/output-language.md` を読む前の発話が日本語になる(2026-12-23、英語の題材と Sonnet で 5 回中 5 回)。文章を書く前に読むよう `orchestrating-runs` に書いても変わらなかったので、その文は入れていない。
+
 ### /codiel:init の移行
 
 `/codiel:init` は保護パスを聞かず、`.codiel/config.json` に `raguel` キーを書かない。既存の `raguel` キーとカレントディレクトリの `raguel.config.yaml` は、差分かパスを示して承認を得てから消す。中身は移さない。断られた項目は残し、Codiel は読まず、初期化の欠落にも数えない。run が active・awaiting_human の間は、`raguel` キーを消さずに残して完了報告に書く(この間は hook が `.codiel/config.json` への書き込みを拒む)。
@@ -1489,6 +1502,26 @@ run の外のファイルの扱い(pr フェーズの開始時)・持続層の�
 guard-write が ask で止めていた、ドメインの範囲の外への書き込みと、Workflow の実行中にサブの worktree の外へ書く書き込みの確認を外した。担当が自分の範囲の外を書いても、変更は git で戻せ、後の test-loop と review(fix-loop では回帰と再レビュー)を通るので、規則で縛る場面に当たらない(AGENTS.md の「AIハーネスを作成・編集するとき」)。1.4 でゲートを廃止したときはドメインの境界を残し、#566 は Workflow の確認の範囲を直して残したが、どちらもこの基準ができる前の判断だったので見直した。
 
 判定の前提だった、`..` を含むパス・指す先の無い symlink・worktree の外を指す symlink の確認と、`codiel-state` の `set-domain`・`clear-domain`・`step-add --domain` も無くした。残したのは、dev-plan の `[domain: ...]` タグ、`init --domain-mode`、契約で渡す担当タグと担当範囲である。範囲を守るのは担当自身の規律で、外れた変更は後の review が見つける。
+
+### run の記録への書き込みの確認を省いた(#817)
+
+`.codiel/runs` を別の作業ツリーへのリンクにすると、実体が作業ディレクトリの外になる。Claude Code は、指定されたパスとリンクを解決したパスの両方を検査するので、acceptEdits と auto でも書き込みのたびに確認を出す。Workflow の中のエージェントが報告を書くたびに、run が止まっていた。
+
+PermissionRequest の hook(`allow-run-write`)を足し、run の記録への Write・Edit だけを許可する。run の記録は codiel が自分で作るファイルで、コミットしない。利用者の `deny` の規則は、この hook より優先される。`ask` の規則と、ほかの hook が求めた確認は、この hook が許可する。dontAsk モードでは許可を返しても書き込みは拒否される。
+
+指定されたパスと実体の両方が `.codiel/runs/<slug>/` という名前の場所にあるときだけ許可する。リポジトリに入れたリンクと偽の `state.json` で、`.claude/settings.json` などを run の記録に見せる書き込みを通さないためである。相対パス・`..` を含むパス・Windows 以外で `\` を含むパスは、実体を取り違えるので許可しない。
+
+次の書き込みは許可する。リンクと偽の state をコミットできる人は、同じ場所へ直接コミットでき、ハードリンクは git で運べないためである。
+
+- `.claude/commands/.codiel/runs/<slug>/` のように、名前の合う場所が別のディレクトリの中にある書き込み
+- run の記録の中のハードリンクへの書き込み
+
+次の案は採らなかった。Claude Code 2.1.357 で確かめた。
+
+- PreToolUse の hook で allow を返す案。リンクを通した書き込みの確認は消えなかった。
+- PreToolUse の `updatedInput` で書き込み先を実体のパスに変える案。確認は消えるが、エージェントが指定したパスと書いたパスが食い違う。
+- 契約の `<報告>` を実体のパスにする案。作業ディレクトリの外への書き込みとして、同じく確認が出る。
+- `additionalDirectories` への登録を案内する案。確認は消えるが、利用者がプロジェクトごとに設定することになる。
 
 ### 既知の限界
 
