@@ -491,7 +491,7 @@ PR・Issue・コメントの投稿を検査するのは、`gh` と GitHub の AP
   - 1 つのコマンドに本文付きの投稿が複数あるとき、一部の本文にマーカーが無いこと。マーカーはコマンド全体で探します。
   - スクリプトのファイルの中の push と PR の作成(`python3 deploy.py`・`./push.sh`)
   - コマンド名を変数で渡した起動(`$G push`)
-  - run と無関係な worktree から、run のブランチを名指しした push(`git push origin codiel/<slug>`)
+  - run と無関係な worktree から、run のブランチを名指しした push(`git push origin codiel/<slug>`)と、run の作業ツリーのファイルを絶対パスで指した編集
   - 操作の語や書き込み先の前にプロセス置換を書いた形(`git 2> >(tee log) push`・`cp <(cat in) .codiel/config.json`)。`git` では、フェーズの条件が当たりません。
   - 引用符が閉じていないなど、字句解析できない行で、`2>&1` や `>|` の後ろに書いた引数
   - 引用符で囲んだ `<` か `>` だけの引数(`rm -r '<' .codiel/runs`)。リダイレクトと読むので、次の語を見落とします。
@@ -503,8 +503,10 @@ PR・Issue・コメントの投稿を検査するのは、`gh` と GitHub の AP
   - Bash による `.codiel/config.json` の書き換えのうち、symlink を通したパスと、`truncate`・`perl -i`・`python3 -c` など、拒否の対象に挙げたコマンド以外による書き込み
 - guard-write は、プロジェクトとリポジトリの外(一時ディレクトリやプラグインのデータ置き場)への Edit・Write を判定せずに通します。run の間も、バックグラウンドで動く他のプラグイン(会話の記録など)が外の一時ファイルを書けるようにするためです。外のパスが symlink を通してプロジェクトの中を指すとき(symlink の後ろの `..` を含む)と、指す先がまだ無い symlink のときは、中への書き込みとして判定します。
 - `.codiel/runs` をシンボリックリンクにして複数の worktree で共有しても、hook の制限が当たるのは、run を進めている作業ツリーだけです(1.5.4 から)。run と無関係な worktree では、push・PR の作成・セッションの終了・`.codiel/config.json` の編集を止めません。`state.json` の直接の編集は、どの worktree からも拒みます。
-  - 別の worktree で run を再開すると、`codiel-state` が次に記録を書いた時点で、制限がその worktree に移ります。
-  - 1.5.3 までに記録した run と、作業ツリーが消えた run は、どの作業ツリーの run かを確かめられないので、共有するすべての worktree に制限が当たります。1.5.3 までの進行中の run は、次に記録を書くと絞られます。
+  - 別の worktree で run を再開すると、`codiel-state` がフェーズの開始・再開・引き継ぎ(`claim`)のときに記録を書き換え、制限がその worktree に移ります。`/codiel:run` で再開すると、最初に引き継ぎます。
+  - 1.5.3 までに記録した run と、作業ツリーが消えた run は、どの作業ツリーの run かを確かめられないので、共有するすべての worktree に制限が当たります。1.5.3 までの進行中の run は、再開するか次のフェーズを始めると絞られます。
+  - `.codiel` のディレクトリ全体をリンクにしたときも、共有するすべての worktree に制限が当たります。共有するときは、`.codiel/runs` だけをリンクにしてください。
+  - `.codiel` の無い worktree を run の作業ツリーの下(`.claude/worktrees/` など)に作ると、上の階層の `.codiel` を見つけるので、run と無関係でも制限が当たります。`.codiel/config.json` をコミットしておくと避けられます。
   - 同時に進められる run は、共有するすべての worktree を合わせて1つです。
 - run の記録(`.codiel/runs/<slug>/`)への Edit・Write には、Claude Code の許可の確認を出しません。run が active か awaiting_human の間、allow-run-write が自動で許可します。`.codiel/runs` を別の作業ツリーへのシンボリックリンクにしていても、報告を書くたびに確認が出ることはありません。リンク先は `.codiel/runs` という名前の場所に限ります。`state.json` とサブの `archive/*.json`、記録の外へ出るリンクを通した書き込み、plan モード、Bash での書き込みは対象外です。確認なしで書かせたくないときは、`permissions.deny` に `Edit(.codiel/runs/**)` を書くと、そちらが優先されます。ただし、run は報告を書けなくなります。`permissions.ask` の規則と、ほかのプラグインの hook が求めた確認は、自動で許可されます。
 - 書き込む内容の秘密情報は検査しません。秘密情報の混入は、review の security 観点が差分の文脈から所見にします。

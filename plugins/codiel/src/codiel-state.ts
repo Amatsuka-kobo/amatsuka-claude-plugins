@@ -97,8 +97,8 @@ export interface RunState {
   createdAt: string
   updatedAt: string
   baseBranch?: string
-  // run を進めている作業ツリー(`.codiel` を持つディレクトリ)の実体パス。writeState が書く。
-  // 1.5.3 までの state とサブの state は持たない
+  // run を進めている作業ツリー(`.codiel` を持つディレクトリ)の実体パス。ownRun が書く。
+  // 1.5.3 までに始めて再開していない state と、サブの state は持たない
   worktreeRoot?: string
   // ドメインマップの使い方(設計書 2026-09-15 §5.1)。"mapped" は dev-plan をドメインごとに分け、
   // 担当に担当範囲を渡す。"unscoped" はドメインマップを使わないことを run 開始時に明示選択した状態。
@@ -488,23 +488,17 @@ export function readState(p: string): RunState {
   }
   return st
 }
-const isUnfinished = (st: RunState): boolean =>
-  st.status === "active" || st.status === "awaiting_human"
-
 export function writeState(p: string, state: RunState): void {
   state.updatedAt = new Date().toISOString()
-  // 別の作業ツリーから再開した run に追随するよう、進行中の run を書くたびに記録する。
-  // 終端の run では変えない。別の作業ツリーから stop を呼んだだけで、持ち主が移るのを防ぐ
-  const runs = path.dirname(path.dirname(p))
-  if (
-    isUnfinished(state) &&
-    path.basename(runs) === "runs" &&
-    path.basename(path.dirname(runs)) === ".codiel"
-  )
-    state.worktreeRoot = fs.realpathSync(path.resolve(runs, "../.."))
   const tmp = `${p}.tmp`
   fs.writeFileSync(tmp, `${JSON.stringify(state, null, 2)}\n`)
   fs.renameSync(tmp, p)
+}
+
+// run を進める作業ツリーを root にする(#824)。run を始める・進める・再開するコマンドだけが呼ぶ。
+// wait-clear や stop は、別の作業ツリーから run を片付けるときにも使うので呼ばない
+function ownRun(root: string, st: RunState): void {
+  if (st.mode !== "sub") st.worktreeRoot = fs.realpathSync(root)
 }
 
 function runDir(root: string, slug: string): string {
@@ -580,9 +574,14 @@ function allRuns(root: string, broken: string[] = []): LoadedRun[] {
   return found
 }
 
+const isUnfinished = (st: RunState): boolean =>
+  st.status === "active" || st.status === "awaiting_human"
+
 // `.codiel/runs` をリンクで共有した、別の作業ツリーの run か(#824)。
 // 記録された作業ツリーが今もあり、同じ記録を持つと確かめられたときだけ true を返す。
-// 確かめられないとき(記録が無い・作業ツリーが消えたか移動した)は、制限が外れないよう false にする
+// 確かめられないとき(記録が無い・作業ツリーが消えたか移動した)は、制限が外れないよう false にする。
+// `.codiel` 全体をリンクで共有するときも false にする。config.json が同じファイルになり、
+// 単位の worktree の実体パスから、どちらの作業ツリーかを見分けられないためである
 function isForeignRun(root: string, state: RunState): boolean {
   if (typeof state.worktreeRoot !== "string") return false
   // パスの文字列では比べない。大文字と小文字を区別しないファイルシステムで、自分の run を別物と見誤るため
@@ -593,8 +592,10 @@ function isForeignRun(root: string, state: RunState): boolean {
   const runsOf = (dir: string): string => path.join(dir, ".codiel", "runs")
   try {
     return (
-      !same(state.worktreeRoot, root) &&
-      same(runsOf(state.worktreeRoot), runsOf(root))
+      !same(
+        path.join(state.worktreeRoot, ".codiel"),
+        path.join(root, ".codiel")
+      ) && same(runsOf(state.worktreeRoot), runsOf(root))
     )
   } catch {
     return false
@@ -1665,6 +1666,7 @@ const ADJUST_ALLOWED = new Set([
   "stop",
   "adjust-end",
   "wait-clear",
+  "claim",
   "set-integration",
   // clear-test-edit は、テストの保護を外したまま残さないための解除で、wait-clear と同じく状態を問わず通す
   "clear-test-edit"
@@ -2037,6 +2039,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
         ""
     )
     const p = runStatePath(root, slug)
+    ownRun(root, state)
     writeState(p, state)
     return ok({ statePath: p, state })
   }
@@ -2587,6 +2590,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       }
       st.mode = mode
     }
+    ownRun(root, st)
     writeState(latest.statePath, st)
     return ok({ statePath: latest.statePath, state: st })
   }
@@ -2605,6 +2609,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
         `待ちが残っています: ${waits.map((w) => w.id).join(", ")}。完了を待つか、委譲を止めて待ちを片付けてから呼んでください`
       )
     beginAdjust(root, st)
+    ownRun(root, st)
     writeState(latest.statePath, st)
     return ok({ statePath: latest.statePath, state: st })
   }
@@ -2803,6 +2808,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     st.phase = phase
     // 前のフェーズで消し忘れた保護の解除を持ち越さない
     delete st.testEdit
+    ownRun(root, st)
     writeState(latest.statePath, st)
     return ok({ statePath: latest.statePath, state: st })
   }
@@ -2956,6 +2962,20 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     latest.state.status = "active"
     for (const ph of Object.values(latest.state.phases))
       if (ph.status === "awaiting_human") ph.status = "in_progress"
+    ownRun(root, latest.state)
+    writeState(latest.statePath, latest.state)
+    return ok({ statePath: latest.statePath, state: latest.state })
+  }
+
+  // 進行中の run を、呼んだ作業ツリーで引き継ぐ。別の worktree で再開すると、
+  // 次の start-phase まで hook の制限が当たらないので、再開の最初に呼ぶ(#824)
+  if (cmd === "claim") {
+    const latest = load()
+    if (!isUnfinished(latest.state))
+      fail(
+        `進行中の run ではありません(${latest.state.status})。止まった run は codiel-state reopen で再開してください`
+      )
+    ownRun(root, latest.state)
     writeState(latest.statePath, latest.state)
     return ok({ statePath: latest.statePath, state: latest.state })
   }

@@ -5,6 +5,7 @@ run を再開するときに読む。`active`・`awaiting_human` の run はこ�
 1. run を特定して `codiel-run codiel-state.mjs get --slug <slug>` で state を読む。
    - intent パスだけが分かっているときは frontmatter `run`、無ければ `state.intent` が一致する run を使う(`state.intent` だけで当たった run は再開前に slug・intent パス・現在フェーズをユーザーに確認する)。
    - `phases` に `test-code` が無い古い state は続行せず、`references/stop-cleanup.md` で `waits` を消してから `stop --slug <slug> --reason migrate` で止めてユーザーに理由を示し、intent を `abandoned` にせず、新しい slug の intent として始め直す(intent のファイル名と frontmatter の `run` を新しい slug に付け直す。本文 §1)。
+   - 再開すると決まった `active`・`awaiting_human` の run は、adjust の間も含めて、次の項目へ進む前に `codiel-state claim --slug <slug>` を1回呼ぶ。別の worktree で始めた run の hook の制限が、今の作業ツリーに移る。
    - `state.adjust` があるとき(adjust の間)は、`resume` を呼ばない。手順2〜4を行い、手順5以降は行わずに、`references/adjust.md` の「途中で切れたとき」に従う。
    - `state.status` が `awaiting_outcome` なら、この手順では再開せず、下の「止まった run の再開」に従う。
    - `state.adjust` が無く、`state.status` が `awaiting_human` で `awaiting_human` のフェーズが1つも無いときは、`resume --slug <slug>` で戻して修正ループを続ける。ラウンドは test-loop・fix-loop の `record-attempt` の回数で記録済みの回数から続けて数え、手順6の出し直しはラウンドに数えない。

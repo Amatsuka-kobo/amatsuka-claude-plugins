@@ -1529,13 +1529,14 @@ PermissionRequest の hook(`allow-run-write`)を足し、run の記録への Wri
 
 `.codiel/runs` をリンクで共有すると、hook は別の作業ツリーの run を見つけ、run と無関係な worktree の push とセッションの終了を止めていた。`state.json` に、どの作業ツリーの run かの記録が無かったためである。
 
-`codiel-state` は、active・awaiting_human の親の run を書くたびに、作業ツリーの実体パスを `worktreeRoot` に記録する。別の作業ツリーで再開した run と、1.5.3 までの run にも追随させるため、`init` のときだけの記録にしなかった。終端の run では変えない。別の作業ツリーから `stop` を呼んだだけで、止めた adjust の run の持ち主が移るのを防ぐ。
+`codiel-state` は、親の run の `init`・`start-phase`・`adjust-start`・`resume`・`reopen`・`claim` で、作業ツリーの実体パスを `worktreeRoot` に記録する。`claim` は記録を移すだけのコマンドで、別の worktree で再開したときに、最初に呼ぶ。adjust の間の再開は state を書く操作を含まず、ほかのコマンドでは制限が移らないためである。
 
-hook が run を除くのは、`worktreeRoot` が今の作業ツリーと違い、両方の `.codiel/runs` の実体が同じときだけである。`worktreeRoot` が無いか、その場所が消えたか、別の記録を持つときは、run の保護が外れないように今までどおり制限を当てる。adjust の途中で止めた run による拒否にも、同じ判定を使う。
+hook が run を除くのは、`worktreeRoot` が今の作業ツリーと違い、両方の `.codiel/runs` の実体が同じときだけである。`worktreeRoot` が無いか、その場所が消えたか、別の記録を持つときは、run の保護が外れないように今までどおり制限を当てる。`.codiel` 全体をリンクにしたときも同じである。`config.json` が同じファイルになり、単位の worktree の実体パスからは、どちらの作業ツリーかを見分けられない。adjust の途中で止めた run による拒否にも、同じ判定を使う。
 
 次の案は採らなかった。
 
 - 今のブランチが run のブランチかで見分ける案。run のブランチを作る前・intent-only の run・detached HEAD で、run 自身の保護まで外れる。
+- state を書くたびに `worktreeRoot` を記録する案。別の作業ツリーから `wait-clear` と `stop` で run を片付けただけで、adjust のコミットを持つ作業ツリーの制限が外れ、無関係な方に移る。
 - `.codiel/runs` がリンクかで見分ける案。run を進めている作業ツリー自身が、リンクで共有していることがある。
 
 ### 既知の限界

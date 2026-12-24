@@ -11,6 +11,7 @@ import {
   setupRun,
   statePathFor
 } from "./helpers/guard-write-fixtures.js"
+import { cli } from "./helpers/run-setup.js"
 
 const HOOK = fileURLToPath(new URL("../allow-run-write.ts", import.meta.url))
 const REPORT = `.codiel/runs/${SLUG}/subs/a/reports/fix-report-1.md`
@@ -49,12 +50,6 @@ function tmp(): string {
   return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "arw-")))
 }
 
-// root で進めている run にする。記録を共有する別の作業ツリーの run には許可を出さない(#824)
-function ownRun(root: string): string {
-  patchState(root, () => {})
-  return root
-}
-
 // `.codiel/runs` が別の作業ツリーを指す構成(#817)
 function linkedRun(): string {
   const root = tmp()
@@ -64,7 +59,9 @@ function linkedRun(): string {
     path.join(root, ".codiel/runs"),
     "dir"
   )
-  return ownRun(root)
+  // 記録を共有する別の作業ツリーの run には許可を出さないので、root で引き継ぐ(#824)
+  cli(root, ["claim", "--slug", SLUG])
+  return root
 }
 
 test.each([
@@ -156,7 +153,6 @@ test("内部エラーでは何も出さず、利用者への確認に任せる",
 test(".codiel 自体がリンクでも許可する", () => {
   const root = tmp()
   fs.symlinkSync(path.join(run(), ".codiel"), path.join(root, ".codiel"), "dir")
-  ownRun(root)
   expect(allowed(root, path.join(root, REPORT))).toBe(true)
 })
 

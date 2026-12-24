@@ -119,12 +119,34 @@ test("別の作業ツリーの run だと確かめられないときは、制限
 test("adjust の途中で止めた run の拒否は、その run の作業ツリーだけに当てる", () => {
   const { root, other } = setup()
   patch(root, { adjustBaseHead: "abc" })
-  // 別の worktree から止めても、run の作業ツリーは変わらない
+  // 別の worktree から手順どおりに止めても、run の作業ツリーは変わらない(active-run-check.md)
+  cli(other, ["wait-clear", "--slug", SLUG])
   cli(other, ["stop", "--slug", SLUG, "--reason", "x"])
   expect(readRoot(root)).toBe(fs.realpathSync(root))
   expect(bash(root, PUSH)?.permissionDecision).toBe("deny")
   expect(bash(other, PUSH)).toBeNull()
   expect(bash(other, `cd ${root} && ${PUSH}`)?.permissionDecision).toBe("deny")
+})
+
+test("adjust の間の run も、claim で別の worktree に引き継げる", () => {
+  const { root, other } = setup()
+  cli(root, ["adjust-start", "--slug", SLUG])
+  cli(other, ["claim", "--slug", SLUG])
+  expect(bash(other, PUSH)?.permissionDecision).toBe("deny")
+  expect(bash(root, PUSH)).toBeNull()
+  cli(other, ["stop", "--slug", SLUG, "--reason", "x"])
+  const r = runStateInProcess(root, ["claim", "--slug", SLUG])
+  expect(r.code).toBe(1)
+  expect(r.stderr).toContain("進行中の run ではありません")
+})
+
+test(".codiel 全体をリンクで共有するときは、どちらの作業ツリーにも制限を当てる", () => {
+  const { root, other } = setup()
+  fs.rmSync(path.join(other, ".codiel"), { recursive: true })
+  fs.symlinkSync(path.join(root, ".codiel"), path.join(other, ".codiel"))
+  cli(other, ["claim", "--slug", SLUG])
+  expectGuarded(other)
+  expectGuarded(root)
 })
 
 test("同時に進められる run の数は、別の作業ツリーの run も数える", () => {

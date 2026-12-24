@@ -899,16 +899,16 @@ function readState(p) {
   }
   return st;
 }
-var isUnfinished = (st) => st.status === "active" || st.status === "awaiting_human";
 function writeState(p, state) {
   state.updatedAt = new Date().toISOString();
-  const runs = path3.dirname(path3.dirname(p));
-  if (isUnfinished(state) && path3.basename(runs) === "runs" && path3.basename(path3.dirname(runs)) === ".codiel")
-    state.worktreeRoot = fs3.realpathSync(path3.resolve(runs, "../.."));
   const tmp = `${p}.tmp`;
   fs3.writeFileSync(tmp, `${JSON.stringify(state, null, 2)}
 `);
   fs3.renameSync(tmp, p);
+}
+function ownRun(root, st) {
+  if (st.mode !== "sub")
+    st.worktreeRoot = fs3.realpathSync(root);
 }
 function runDir(root, slug) {
   return path3.join(root, ".codiel", "runs", slug);
@@ -969,6 +969,7 @@ function allRuns(root, broken = []) {
   }
   return found;
 }
+var isUnfinished = (st) => st.status === "active" || st.status === "awaiting_human";
 function isForeignRun(root, state) {
   if (typeof state.worktreeRoot !== "string")
     return false;
@@ -978,7 +979,7 @@ function isForeignRun(root, state) {
   };
   const runsOf = (dir) => path3.join(dir, ".codiel", "runs");
   try {
-    return !same(state.worktreeRoot, root) && same(runsOf(state.worktreeRoot), runsOf(root));
+    return !same(path3.join(state.worktreeRoot, ".codiel"), path3.join(root, ".codiel")) && same(runsOf(state.worktreeRoot), runsOf(root));
   } catch {
     return false;
   }
@@ -1654,6 +1655,7 @@ var ADJUST_ALLOWED = new Set([
   "stop",
   "adjust-end",
   "wait-clear",
+  "claim",
   "set-integration",
   "clear-test-edit"
 ]);
@@ -1896,6 +1898,7 @@ function main(argv, root = process.cwd()) {
       state.domainMode = domainMode;
     state.adjustEnabled = ["1", "true", "on"].includes(process.env.AMATSUKA_CODIEL_ENABLE_ADJUST_PHASE?.trim().toLowerCase() ?? "");
     const p = runStatePath(root, slug);
+    ownRun(root, state);
     writeState(p, state);
     return ok({ statePath: p, state });
   }
@@ -2298,6 +2301,7 @@ function main(argv, root = process.cwd()) {
       }
       st.mode = mode;
     }
+    ownRun(root, st);
     writeState(latest.statePath, st);
     return ok({ statePath: latest.statePath, state: st });
   }
@@ -2312,6 +2316,7 @@ function main(argv, root = process.cwd()) {
     if (waits.length > 0)
       fail(`待ちが残っています: ${waits.map((w) => w.id).join(", ")}。完了を待つか、委譲を止めて待ちを片付けてから呼んでください`);
     beginAdjust(root, st);
+    ownRun(root, st);
     writeState(latest.statePath, st);
     return ok({ statePath: latest.statePath, state: st });
   }
@@ -2458,6 +2463,7 @@ function main(argv, root = process.cwd()) {
     st.phases[phase].status = "in_progress";
     st.phase = phase;
     delete st.testEdit;
+    ownRun(root, st);
     writeState(latest.statePath, st);
     return ok({ statePath: latest.statePath, state: st });
   }
@@ -2576,6 +2582,15 @@ function main(argv, root = process.cwd()) {
     for (const ph of Object.values(latest.state.phases))
       if (ph.status === "awaiting_human")
         ph.status = "in_progress";
+    ownRun(root, latest.state);
+    writeState(latest.statePath, latest.state);
+    return ok({ statePath: latest.statePath, state: latest.state });
+  }
+  if (cmd === "claim") {
+    const latest = load();
+    if (!isUnfinished(latest.state))
+      fail(`進行中の run ではありません(${latest.state.status})。止まった run は codiel-state reopen で再開してください`);
+    ownRun(root, latest.state);
     writeState(latest.statePath, latest.state);
     return ok({ statePath: latest.statePath, state: latest.state });
   }

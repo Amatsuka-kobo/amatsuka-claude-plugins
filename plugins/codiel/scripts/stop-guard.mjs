@@ -161,7 +161,6 @@ function readState(p) {
   }
   return st;
 }
-var isUnfinished = (st) => st.status === "active" || st.status === "awaiting_human";
 function runDir(root, slug) {
   return path2.join(root, ".codiel", "runs", slug);
 }
@@ -215,6 +214,7 @@ function allRuns(root, broken = []) {
   }
   return found;
 }
+var isUnfinished = (st) => st.status === "active" || st.status === "awaiting_human";
 function isForeignRun(root, state) {
   if (typeof state.worktreeRoot !== "string")
     return false;
@@ -224,7 +224,7 @@ function isForeignRun(root, state) {
   };
   const runsOf = (dir) => path2.join(dir, ".codiel", "runs");
   try {
-    return !same(state.worktreeRoot, root) && same(runsOf(state.worktreeRoot), runsOf(root));
+    return !same(path2.join(state.worktreeRoot, ".codiel"), path2.join(root, ".codiel")) && same(runsOf(state.worktreeRoot), runsOf(root));
   } catch {
     return false;
   }
@@ -255,6 +255,7 @@ var ADJUST_ALLOWED = new Set([
   "stop",
   "adjust-end",
   "wait-clear",
+  "claim",
   "set-integration",
   "clear-test-edit"
 ]);
