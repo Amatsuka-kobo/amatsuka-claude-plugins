@@ -221,3 +221,53 @@ test("内部エラーで判定できない書き込みは deny", () => {
   expect(out?.permissionDecision).toBe("deny")
   expect(out?.permissionDecisionReason).toMatch(/内部エラー/)
 })
+
+// Windows では、どれも state.json か archive/1.json の中身を書き換える(#820)
+test.each([
+  ".codiel/runs/demo/state.json::$DATA",
+  ".codiel/runs/demo/STATE.JSON::$data",
+  ".codiel/runs/demo/state.json.",
+  ".codiel/runs/demo/state.json ",
+  ".codiel/runs/demo/state.json. .",
+  ".codiel/runs/demo/STATE~1.JSO",
+  ".codiel/runs/demo/STATE~1.JSO::$DATA",
+  ".codiel/runs/demo::$INDEX_ALLOCATION/state.json",
+  ".codiel/runs/demo:$I30:$INDEX_ALLOCATION/state.json",
+  ".codiel/runs::$INDEX_ALLOCATION/demo/state.json",
+  ".codiel::$INDEX_ALLOCATION/runs/demo/state.json",
+  ".codiel./runs /demo/state.json",
+  "CODIEL~1/runs/demo/state.json",
+  ".codiel/runs/demo/subs/a/archive/1.json::$DATA",
+  ".codiel/runs/demo/subs/a/archive/1.json.",
+  ".codiel/runs/demo/subs/a/archive/1~1.JSO",
+  ".codiel/runs/demo/subs/a/archive::$INDEX_ALLOCATION/1.json",
+  ".codiel/runs/demo/subs/a/archive./1.json"
+])("Windows で state.json か archive を指す %j への書き込みは deny", (rel) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "gw-"))
+  for (const file of [`${root}/${rel}`, rel])
+    expect(hook(root, "Write", file)?.permissionDecision, file).toBe("deny")
+})
+
+test("リンクの名前に ::$INDEX_ALLOCATION を付けた state.json への書き込みも deny", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "gw-"))
+  fs.mkdirSync(path.join(root, ".codiel/runs/demo"), { recursive: true })
+  fs.symlinkSync(path.join(root, ".codiel/runs/demo"), path.join(root, "link"))
+  const file = `${root}/link::$INDEX_ALLOCATION/state.json`
+  expect(hook(root, "Write", file)?.permissionDecision).toBe("deny")
+})
+
+test.each([
+  ".codiel/runs/demo/reports/a.md",
+  ".codiel/runs/demo/reports/a~1.md",
+  ".codiel/runs/demo/state.json.md",
+  ".codiel/runs/demo/my-state.json",
+  ".codiel/runs/demo/results.json",
+  ".codiel/runs/demo/archive.json",
+  "src/state.json",
+  "src/archive/1.json",
+  "src/a:b.ts",
+  ".github/...md"
+])("state.json と archive のどちらも指さない %j は通す", (rel) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "gw-"))
+  expect(hook(root, "Write", `${root}/${rel}`)).toBe(null)
+})

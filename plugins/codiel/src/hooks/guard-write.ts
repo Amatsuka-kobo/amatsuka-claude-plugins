@@ -17,7 +17,8 @@ import {
   readStdin,
   resolvePhysicalPath,
   STATE_JSON_PATH_RE,
-  subForPath
+  subForPath,
+  windowsCanonicalPath
 } from "./lib.js"
 
 // この間は書き込みを止めない。intent-sync は test-loop の後なので含めない
@@ -155,16 +156,22 @@ try {
     path.join(mainRoot, ".codiel", "runs"),
     resolvePhysicalPath(mainRoot, path.join(".codiel", "runs"))
   ]
+  // Windows の別の書き方(`state.json::$DATA` など)は、リンクをたどる前に元の名前へ直して同じ判定を当てる
+  const raw = path.isAbsolute(filePath)
+    ? filePath
+    : `${cwd}${path.sep}${filePath}`
   if (
-    [
-      abs,
-      resolvePhysicalPath(cwd, filePath),
-      resolvePhysicalPath(cwd, abs)
-    ].some(
-      (p) =>
-        STATE_JSON_PATH_RE.test(p) ||
-        (isStateFile(p) && runsDirs.some((d) => p !== d && isUnder(p, d)))
-    )
+    [raw, windowsCanonicalPath(raw)]
+      .flatMap((p) => [
+        path.resolve(cwd, p),
+        resolvePhysicalPath(cwd, p),
+        resolvePhysicalPath(cwd, path.resolve(cwd, p))
+      ])
+      .some(
+        (p) =>
+          STATE_JSON_PATH_RE.test(p) ||
+          (isStateFile(p) && runsDirs.some((d) => p !== d && isUnder(p, d)))
+      )
   )
     emit(
       "deny",

@@ -483,7 +483,7 @@ deny されます。intent 承認時の任意の Issue 起票は run の作成�
 codiel の hook(guard-bash・guard-write)は、AI の誤操作を止める安全網です。意図的な回避は防ぎません。
 PR・Issue・コメントの投稿を検査するのは、`gh` と GitHub の API だけです。`glab` と `bee` での投稿は検査しません。`git push` は、どのサービスでも検査します。
 
-- 止めるもの: AI が Write・Edit・Bash を通常の書き方で使ったときの、保護対象(`state.json`・run 中の `.codiel/config.json` など)への変更と、フェーズに合わない GitHub への投稿や push です。`state.json` と `.codiel/config.json` への書き込みと、implement から後のフェーズ(Workflow モードの workflow フェーズを含む)での記録したテストとテスト仕様の書き換えは拒否します。test-loop と fix-loop で `set-test-edit` を呼んでいる間と、intent-sync での仕様の置き場への書き込みは通します。担当のドメインの範囲の外への書き込みは確認せず、範囲は担当への契約が守ります。`rm`、`cd` の後の相対パス、引用符で囲んだ引数も対象です。symlink を通したパスは、`state.json` と、Edit・Write による `.codiel/config.json` の書き換えだけが対象です。
+- 止めるもの: AI が Write・Edit・Bash を通常の書き方で使ったときの、保護対象(`state.json`・run 中の `.codiel/config.json` など)への変更と、フェーズに合わない GitHub への投稿や push です。`state.json` への書き込みは、Windows で同じファイルを指す別の書き方(`state.json::$DATA`・`STATE~1.JSO` など)でも、Edit・Write なら拒否します。`state.json` と `.codiel/config.json` への書き込みと、implement から後のフェーズ(Workflow モードの workflow フェーズを含む)での記録したテストとテスト仕様の書き換えは拒否します。test-loop と fix-loop で `set-test-edit` を呼んでいる間と、intent-sync での仕様の置き場への書き込みは通します。担当のドメインの範囲の外への書き込みは確認せず、範囲は担当への契約が守ります。`rm`、`cd` の後の相対パス、引用符で囲んだ引数も対象です。symlink を通したパスは、`state.json` と、Edit・Write による `.codiel/config.json` の書き換えだけが対象です。
 - `.codiel/config.json` は `testsDir` と `runsDir` を持ちます。書き換えるとテストの保護が外れるので、run が active・awaiting_human の間は、Edit・Write と、Bash のリダイレクト・`tee`・`sed -i`・`cp`・`mv`・`rm`・`dd`・`install` による書き込みを拒みます。run を止めた後と終えた後は通します。
 - push と PR の作成は、`git push`・`gh pr create` のほかの書き方も同じフェーズの条件で止めます。push とみなすのは、コミットを運ぶ書き込みだけです。止めるのは次の書き方です。
   - `gh api` と `curl` で GitHub の API に送る PR の作成(`repos/<owner>/<repo>/pulls` への POST、GraphQL の `createPullRequest`)

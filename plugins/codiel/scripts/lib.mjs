@@ -58,6 +58,16 @@ function hasDanglingLink(abs) {
   }
 }
 var STATE_JSON_PATH_RE = /[/\\]\.codiel[/\\]runs[/\\].+[/\\](state\.json|archive[/\\][^/\\]+\.json)$/iu;
+function windowsCanonicalPath(abs) {
+  const p = abs.replace(/^[/\\]{2}[?.][/\\](?=[a-z]:)/i, "");
+  const { root } = path.parse(p);
+  const rest = p.slice(root.length).replace(/[^/\\]+/g, (seg) => {
+    if (seg === "." || seg === "..")
+      return seg;
+    return seg.replace(/:.*$/s, "").replace(/[. ]+$/, "").replace(/^state~\d+\.jso$/i, "state.json").replace(/^codiel~\d+$/i, ".codiel").replace(/~\d+\.jso$/i, ".json");
+  });
+  return root + rest;
+}
 function isUnder(p, dir) {
   const rel = path.relative(dir, p);
   return rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
@@ -248,5 +258,6 @@ export {
   readStdin,
   resolveDocPaths,
   resolvePhysicalPath,
-  subForPath
+  subForPath,
+  windowsCanonicalPath
 };
