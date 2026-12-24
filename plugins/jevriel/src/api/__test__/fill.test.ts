@@ -1627,6 +1627,98 @@ describe("specSource", () => {
       })
     })
 
+    it.each([
+      ["query", queryOp, "DUMMY-TOKEN", "q"],
+      ["path", pathOp("userId"), "DUMMY-TOKEN", "userId"],
+      [
+        "header",
+        {
+          parameters: [
+            param({
+              name: "X-Id",
+              in: "header",
+              style: "simple",
+              explode: false
+            })
+          ]
+        },
+        "DUMMY-TOKEN",
+        "X-Id"
+      ],
+      ["body", { body: jsonBody }, '{"token":"DUMMY"}', "body"]
+    ] as Array<
+      [string, Partial<Operation>, string, string]
+    >)("never fills the %s from an input that a credential header refers to", async (_label, op, value, note) => {
+      for (const headers of [
+        { Authorization: "Bearer {{inputs.accessToken}}" },
+        { cookie: "a=1; session={{inputs.accessToken}}" },
+        { "X-Custom": "{{inputs.accessToken}}" }
+      ] as Array<Record<string, string>>) {
+        const { result, jev } = await build(
+          op,
+          { accessToken: value },
+          undefined,
+          headers
+        )
+        expect(result).toEqual({ ok: false, stuck: "missing_input", note })
+        expect(jev).not.toHaveBeenCalled()
+      }
+    })
+
+    it("fills from another input and still sends the credential header", async () => {
+      const { result, jev } = await build(
+        pathOp("userId"),
+        { user: "alice", accessToken: "DUMMY-TOKEN", userId: "42" },
+        undefined,
+        { Authorization: "Basic {{inputs.user}}:{{inputs.accessToken}}" }
+      )
+      expect(result).toMatchObject({
+        ok: true,
+        request: {
+          url: "https://api.example.test/api/users/42",
+          headers: { Authorization: "Basic alice:DUMMY-TOKEN" }
+        }
+      })
+      expect(jev).not.toHaveBeenCalled()
+    })
+
+    it("lets the headers argument supply a required header parameter", async () => {
+      const { result, jev } = await build(
+        {
+          parameters: [
+            param({
+              name: "X-Api-Key",
+              in: "header",
+              style: "simple",
+              explode: false
+            })
+          ]
+        },
+        { accessToken: "DUMMY-TOKEN" },
+        undefined,
+        { "x-api-key": "{{inputs.accessToken}}" }
+      )
+      expect(result).toMatchObject({
+        ok: true,
+        request: { headers: { "x-api-key": "DUMMY-TOKEN" } },
+        values: []
+      })
+      expect(jev).not.toHaveBeenCalled()
+    })
+
+    it("still fills from an input that an unrelated header refers to", async () => {
+      const { result } = await build(
+        pathOp("userId"),
+        { requestId: "42" },
+        undefined,
+        { "X-Request-Id": "{{inputs.requestId}}" }
+      )
+      expect(result).toMatchObject({
+        ok: true,
+        request: { url: "https://api.example.test/api/users/42" }
+      })
+    })
+
     it("keeps header credentials in responses out of the Jev options", async () => {
       const { jev } = await build(
         queryOp,

@@ -10,7 +10,11 @@ import type {
   OperationParam,
   SecurityScheme
 } from "./openapi.js"
-import { hasUnsafeDotSegment, resolvePlaceholders } from "./template.js"
+import {
+  hasUnsafeDotSegment,
+  referencedInputKeys,
+  resolvePlaceholders
+} from "./template.js"
 
 export const CANDIDATE_LIMIT = 255
 export const LEAF_MAX_DEPTH = 6
@@ -766,11 +770,6 @@ export function specSource(args: {
   const operations = Object.fromEntries(
     args.operations.map((op) => [op.name, op])
   )
-  // security は securitySchemes に無い名前も参照しうるので、両方を認証のキーとみなす
-  const authKeys = new Set([
-    ...Object.keys(args.spec.schemes),
-    ...args.operations.flatMap((op) => op.security?.flat() ?? [])
-  ])
   const authHeaderNames = new Set(
     Object.values(args.spec.schemes).flatMap((scheme) =>
       scheme.type === "apiKey" && scheme.in === "header"
@@ -782,6 +781,13 @@ export function specSource(args: {
     ([name]) =>
       isSensitiveHeader(name) || authHeaderNames.has(name.toLowerCase())
   )
+  // security は securitySchemes に無い名前も参照しうるので、両方を認証のキーとみなす。
+  // 認証のヘッダーが参照するキーも同じ
+  const authKeys = new Set([
+    ...Object.keys(args.spec.schemes),
+    ...args.operations.flatMap((op) => op.security?.flat() ?? []),
+    ...credentialHeaders.flatMap(([, value]) => referencedInputKeys(value))
+  ])
   return {
     stateKey: "operations",
     list: Object.fromEntries(
@@ -808,17 +814,19 @@ export function specSource(args: {
         schemes,
         ctx.inputs
       )
-      const authHeaders = new Set(
-        Object.keys(auth.headers).map((key) => key.toLowerCase())
+      const givenHeaders = new Set(
+        [...Object.keys(auth.headers), ...Object.keys(args.headers)].map(
+          (key) => key.toLowerCase()
+        )
       )
       const targets = buildTargets(
         {
           ...op,
-          // 認証が同じ場所に付けるパラメータは、値を選ばせない
+          // 認証か headers 引数が同じ場所に付けるパラメータは、値を選ばせない
           parameters: op.parameters.filter(
             (param) =>
               !(param.in === "header"
-                ? authHeaders.has(param.name.toLowerCase())
+                ? givenHeaders.has(param.name.toLowerCase())
                 : param.in === "query" && Object.hasOwn(auth.query, param.name))
           )
         },
