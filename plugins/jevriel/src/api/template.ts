@@ -48,6 +48,13 @@ function lookup(token: string, ctx: PlaceholderContext): unknown {
   return value
 }
 
+export function referencedInputKeys(text: string): string[] {
+  return [...text.matchAll(PLACEHOLDER)].flatMap(([, token]) => {
+    const parts = token.split(".")
+    return parts[0] === "inputs" && parts.length === 2 ? [parts[1]] : []
+  })
+}
+
 export function resolvePlaceholders(
   text: string,
   ctx: PlaceholderContext

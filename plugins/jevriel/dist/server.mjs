@@ -28992,6 +28992,12 @@ function lookup(token, ctx) {
   }
   return value;
 }
+function referencedInputKeys(text) {
+  return [...text.matchAll(PLACEHOLDER)].flatMap(([, token]) => {
+    const parts = token.split(".");
+    return parts[0] === "inputs" && parts.length === 2 ? [parts[1]] : [];
+  });
+}
 function resolvePlaceholders(text, ctx) {
   let unresolved;
   let usedInputs = false;
@@ -29595,12 +29601,13 @@ function isDocumented(responses, status) {
 }
 function specSource(args) {
   const operations = Object.fromEntries(args.operations.map((op) => [op.name, op]));
-  const authKeys = new Set([
-    ...Object.keys(args.spec.schemes),
-    ...args.operations.flatMap((op) => op.security?.flat() ?? [])
-  ]);
   const authHeaderNames = new Set(Object.values(args.spec.schemes).flatMap((scheme) => scheme.type === "apiKey" && scheme.in === "header" ? [scheme.paramName.toLowerCase()] : []));
   const credentialHeaders = Object.entries(args.headers).filter(([name]) => isSensitiveHeader(name) || authHeaderNames.has(name.toLowerCase()));
+  const authKeys = new Set([
+    ...Object.keys(args.spec.schemes),
+    ...args.operations.flatMap((op) => op.security?.flat() ?? []),
+    ...credentialHeaders.flatMap(([, value]) => referencedInputKeys(value))
+  ]);
   return {
     stateKey: "operations",
     list: Object.fromEntries(args.operations.map((op) => [
