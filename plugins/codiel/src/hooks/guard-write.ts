@@ -149,19 +149,19 @@ try {
   // サブの archive/*.json(作り直す前と外したサブの state)も守る。
   // 番号つきの archive は、sub-reset が数と最後のファイルの内容で次の番号を決めるので守る。dropped.json は、外したサブの記録として同じ規則で守る
   const isStateFile = (p: string): boolean =>
-    path.basename(p) === "state.json" ||
-    (path.basename(path.dirname(p)) === "archive" && p.endsWith(".json"))
+    /[/\\](state\.json|archive[/\\][^/\\]+\.json)$/iu.test(p)
   const mainRoot = findMainRoot(cwd)
   const runsDirs = [
     path.join(mainRoot, ".codiel", "runs"),
     resolvePhysicalPath(mainRoot, path.join(".codiel", "runs"))
   ]
   // Windows の別の書き方(`state.json::$DATA` など)は、リンクをたどる前に元の名前へ直して同じ判定を当てる
+  // `C:.codiel\…` は cwd とつなぐと別の場所になるので、abs も候補に残す
   const raw = path.isAbsolute(filePath)
     ? filePath
     : `${cwd}${path.sep}${filePath}`
   if (
-    [raw, windowsCanonicalPath(raw)]
+    [raw, abs, windowsCanonicalPath(raw), windowsCanonicalPath(abs)]
       .flatMap((p) => [
         path.resolve(cwd, p),
         resolvePhysicalPath(cwd, p),

@@ -70,11 +70,11 @@ function hasDanglingLink(abs) {
 var STATE_JSON_PATH_RE = /[/\\]\.codiel[/\\]runs[/\\].+[/\\](state\.json|archive[/\\][^/\\]+\.json)$/iu;
 function windowsCanonicalPath(abs) {
   const p = abs.replace(/^[/\\]{2}[?.][/\\](?=[a-z]:)/i, "");
-  const { root } = path.parse(p);
+  const { root } = path.win32.parse(p);
   const rest = p.slice(root.length).replace(/[^/\\]+/g, (seg) => {
     if (seg === "." || seg === "..")
       return seg;
-    return seg.replace(/:.*$/s, "").replace(/[. ]+$/, "").replace(/^state~\d+\.jso$/i, "state.json").replace(/^codiel~\d+$/i, ".codiel").replace(/~\d+\.jso$/i, ".json");
+    return seg.replace(/:.*$/s, "").replace(/[. ]+$/, "").replace(/^.*~\d+\.jso$/i, "state.json").replace(/^codiel~\d+$/i, ".codiel");
   });
   return root + rest;
 }
@@ -559,14 +559,14 @@ try {
   if (!filePath)
     pass();
   const abs = path3.resolve(cwd, filePath);
-  const isStateFile = (p) => path3.basename(p) === "state.json" || path3.basename(path3.dirname(p)) === "archive" && p.endsWith(".json");
+  const isStateFile = (p) => /[/\\](state\.json|archive[/\\][^/\\]+\.json)$/iu.test(p);
   const mainRoot = findMainRoot(cwd);
   const runsDirs = [
     path3.join(mainRoot, ".codiel", "runs"),
     resolvePhysicalPath(mainRoot, path3.join(".codiel", "runs"))
   ];
   const raw = path3.isAbsolute(filePath) ? filePath : `${cwd}${path3.sep}${filePath}`;
-  if ([raw, windowsCanonicalPath(raw)].flatMap((p) => [
+  if ([raw, abs, windowsCanonicalPath(raw), windowsCanonicalPath(abs)].flatMap((p) => [
     path3.resolve(cwd, p),
     resolvePhysicalPath(cwd, p),
     resolvePhysicalPath(cwd, path3.resolve(cwd, p))
