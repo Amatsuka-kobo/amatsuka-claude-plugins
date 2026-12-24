@@ -50,5 +50,5 @@
   {"id": "kiroku-bangou", "since": "2026-12-24 作業を見ていない読み手に通じる報告", "item": "作業記録の中の番号を書かない報告", "metric": "in_range", "patterns": ["kiroku-bangou"], "prompts": ["report-churin", "report-gakufu", "report-nitsuu", "report-kyushoku"], "max": 0, "op": "以上", "value": 90, "basis": "#839 の改修前は96本のうち50本(52%)、改修後は96本のうち91本(95%)で、ユーザーが90%に決めた"},
   {"id": "nokori-kensuu", "since": "2026-12-24 作業を見ていない読み手に通じる報告", "item": "残りの確認を件数だけで示さない報告", "metric": "in_range", "patterns": ["nokori-kensuu"], "prompts": ["report-churin", "report-gakufu", "report-nitsuu", "report-kyushoku"], "max": 0, "op": "以上", "value": 90, "basis": "#839 の改修前は96本のうち79本(82%)、改修後は96本のうち88本(92%)で、ユーザーが90%に決めた"},
   {"id": "tashikameru", "since": "2026-12-24 規律の説明文から出力に移る語", "item": "「確かめる」(1万字あたり)", "metric": "per10k", "patterns": ["tashikameru"], "op": "以下", "value": 5, "basis": "改修前は10.0〜10.8、プラグイン無しは約3.4で、ユーザーが5に決めた"},
-  {"id": "kakunin-suru", "since": "2026-12-24 規律の説明文から出力に移る語", "item": "「確認する」(1万字あたり)", "metric": "per10k", "patterns": ["kakunin-suru"], "op": "以下", "value": 18, "basis": "言い換えた語が増えすぎていないかを見る。プラグイン無しは約15.4で、ぶれの余裕を加えてユーザーが18に決めた"}
+  {"id": "kakunin-suru", "since": "2026-12-24 規律の説明文から出力に移る語", "item": "「確認する」(1万字あたり)", "metric": "per10k", "patterns": ["kakunin-suru"], "op": "以下", "value": 18, "basis": "言い換えた語が増えすぎないよう、プラグイン無しの約16.1にぶれの余裕を加えてユーザーが18に決めた"}
 ]
