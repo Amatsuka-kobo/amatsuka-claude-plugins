@@ -122,17 +122,17 @@ OpusとSonnetで3回ずつ流す。置き場が2題材×4条件×2モデル×3�
 | `.agents/skills/codiel-ab/evals/codiel-ab.json` | 発火しない例を「prompt-smith の skill-creator を直したので、直す前後で SKILL.md の出力がどう変わるか比べたい」に替える |
 | `.agents/skills/session-handover/evals/session-handover.json` | 「codiel-metatron連携」を「codiel-gh-utility連携」に替える |
 
-- [ ] 1. `git rm -r` で3つを削除する。自動の確認に止められたら、利用者に実行を頼む。
-- [ ] 2. 残りのファイルを変え、`bun install` を流す。
-- [ ] 3. `claude plugin validate .` がエラーなしで通ることを確かめる。
-- [ ] 4. `renames` を実機で確かめる。
+- [x] 1. `git rm -r` で3つを削除する。自動の確認に止められたら、利用者に実行を頼む。
+- [x] 2. 残りのファイルを変え、`bun install` を流す。
+- [x] 3. `claude plugin validate .` がエラーなしで通ることを確かめる。
+- [x] 4. `renames` を実機で確かめる。
   - `/var/tmp` の一時フォルダに、`CLAUDE_CONFIG_DIR` と、mainの内容を取り出したマーケットプレイスを作る。
   - metatronとpitcrewを、利用者と2つのプロジェクトに導入する。
   - マーケットプレイスの中身をこのブランチの内容に替え、`claude plugin marketplace update` を流す。
   - それぞれのプロジェクトで `claude plugin list` を実行した後、`enabledPlugins` からmetatronだけが消えることを確かめる。
-  - 同じことを、手元のgitリポジトリを `file://` のURLで追加したマーケットプレイスでも試す。追加できなければ、フォルダを指定した場合だけを確かめたことをPRに書く。
-- [ ] 5. `bun install --frozen-lockfile`、`bun run lint`、`bun run typecheck`、`bun run test`、`bun run build` を流し、すべて成功してビルドで差分が出ないことを確かめる。
-- [ ] 6. タスク3の文書とREADMEと併せて、1つのコミットにする。
+  - 同じことを、手元のgitリポジトリを `file://` のURLで追加したマーケットプレイスでも試す。追加できなければ、フォルダを指定した場合だけを確かめたことをPRに書く。2026-12-25に試し、`file://` のURLは受け付けられなかった。
+- [x] 5. `bun install --frozen-lockfile`、`bun run lint`、`bun run typecheck`、`bun run test`、`bun run build` を流し、すべて成功してビルドで差分が出ないことを確かめる。
+- [x] 6. タスク3の文書とREADMEと併せて、1つのコミットにする。
 
 ## タスク3: 文書
 
@@ -150,11 +150,11 @@ OpusとSonnetで3回ずつ流す。置き場が2題材×4条件×2モデル×3�
 - 新規: 作っているもののアーキテクチャだけをARCHITECTURE.mdに書いて。作業の決まりはCLAUDE.mdかAGENTS.mdに書いて。
 - 分け直し: ARCHITECTURE.mdを、作っているもののアーキテクチャだけを書いた文書にして。作業の決まりはCLAUDE.mdかAGENTS.mdへ移して。
 
-- [ ] 1. 文書を書く。`metatron:checks` の置き換えには、Biomeの `noRestrictedImports` の例を1つ載せる。例はこのリポジトリの `biome.json` から取る。
-- [ ] 2. 移行の手順7に書くコマンドは、タスク2の4の環境で実行して確かめる。Codex CLIは `codex plugin remove`、Grok Buildは `grok plugin uninstall` で外すと書く。
-- [ ] 3. ルートのREADMEから、対応するハーネスの表の行と注記の名前、配布プラグインの表の行、「Metatron 📜」と「Codiel / Metatron の関係」のセクションを消す。
-- [ ] 4. 配布プラグインの表の後に、「Metatronは廃止しました。ARCHITECTURE.mdの始め方と、metatronを使っていたプロジェクトの移行の仕方は、[ARCHITECTURE.mdの始め方と移行](./docs/architecture-md-guide.md)にあります。」を加える。
-- [ ] 5. 次の検索に出るのが、`marketplace.json` の `renames`、READMEの廃止の案内、codielのREADME・スキル2本・テスト2本だけになることを確かめる。
+- [x] 1. 文書を書く。`metatron:checks` の置き換えには、Biomeの `noRestrictedImports` の例を1つ載せる。例はこのリポジトリの `biome.json` から取る。
+- [x] 2. 移行の手順7に書くコマンドは、タスク2の4の環境で実行して確かめる。Codex CLIは `codex plugin remove`、Grok Buildは `grok plugin uninstall` で外すと書く。
+- [x] 3. ルートのREADMEから、対応するハーネスの表の行と注記の名前、配布プラグインの表の行、「Metatron 📜」と「Codiel / Metatron の関係」のセクションを消す。
+- [x] 4. 配布プラグインの表の後に、「Metatronは廃止しました。ARCHITECTURE.mdの始め方と、metatronを使っていたプロジェクトの移行の仕方は、[ARCHITECTURE.mdの始め方と移行](./docs/architecture-md-guide.md)にあります。」を加える。
+- [x] 5. 次の検索に出るのが、`marketplace.json` の `renames`、READMEの廃止の案内、codielのREADME・スキル2本・テスト2本だけになることを確かめる。
 
 ```bash
 git grep -lIi metatron -- ':!harness-docs' ':!docs' ':!plugins/*/docs/*' ':!.claude/context-maps'
