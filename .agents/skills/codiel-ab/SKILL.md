@@ -40,7 +40,7 @@ setsid nohup python3 tools/codiel_ab.py run \
 
 ## 人への質問に代理で答える規則
 
-run の中の質問は、`assets/answers.json` の規則と上から順に照らし、最初に当たった規則で答える。
+run の中の質問は、`assets/answers.json` の規則と上から順に照らし合わせ、最初に当たった規則で答える。
 
 - 規則の `when` は選択肢のラベルと照合する正規表現であり、`pick` は選ぶラベルと照合する正規表現である。
 - 選択肢のラベルが run ごとに変わる質問には、質問文と照合する正規表現を `question` に書く。`question` を書いた規則は `when` を省ける。`question` と `when` の両方を書いた規則は、両方に当たる質問にだけ使われる。

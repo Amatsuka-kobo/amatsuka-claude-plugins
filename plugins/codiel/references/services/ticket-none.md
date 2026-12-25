@@ -4,7 +4,7 @@
 
 ## 使えないとき
 
-設定が `auto` で、GitHub を使えずに `none` に決まった run では、`ticket-github.md` の同じ見出しの表と照らし、当たった案内を1行添える。設定で `none` を選んだ run では、案内しない。
+設定が `auto` で、GitHub を使えずに `none` に決まった run では、`ticket-github.md` の同じ見出しの表と照らし合わせ、当たった案内を1行添える。設定で `none` を選んだ run では、案内しない。
 
 ## 課題の番号の書き方
 
