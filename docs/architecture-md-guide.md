@@ -4,16 +4,15 @@ ARCHITECTURE.mdには作っているものの構造を書き、CLAUDE.mdかAGENT
 
 ## 書き分けの指示
 
-新しく始めるときも移行するときも、次の指示をCLAUDE.mdかAGENTS.mdに書きます。
+新しく始めるときも移行するときも、次の指示をCLAUDE.mdに書きます。
 
 ```
-ARCHITECTURE.mdには作っているものの構造だけを書き、禁止・手順・テストの置き方などの作業の決まりはCLAUDE.mdかAGENTS.mdに書く。
-CLAUDE.mdとAGENTS.mdからARCHITECTURE.mdを@で取り込まない。
+ARCHITECTURE.mdには構造だけを書き、作業の決まりはCLAUDE.mdに書く。
 ```
 
 Claude Codeは、CLAUDE.mdを毎回のセッションで読み込み、ARCHITECTURE.mdは必要なときだけ開きます。この指示が無いと、「今後はこうして」と頼んだ決まりが、毎回は読み込まれない文書に書かれることがあります。
 
-AGENTS.mdに書くときは、CLAUDE.mdに `@AGENTS.md` の行も書いてください。CLAUDE.mdがあるプロジェクトでは、この行が無いとAGENTS.mdは読み込まれません。
+決まりをAGENTS.mdに書いているプロジェクトでは、この文書の指示と依頼文の「CLAUDE.md」を「AGENTS.md」に置き換えます。CLAUDE.mdもあるときは、CLAUDE.mdに `@AGENTS.md` の行を書いてください。この行が無いと、AGENTS.mdは読み込まれません。
 
 自分のすべてのプロジェクトで使うときは、`~/.claude/CLAUDE.md` に書きます。
 
@@ -36,7 +35,7 @@ AGENTS.mdに書くときは、CLAUDE.mdに `@AGENTS.md` の行も書いてくだ
 3. 次のように頼み、ARCHITECTURE.mdを書いてもらいます。コードがまだ無ければ、最初の設計が決まってから頼みます。
 
    ```
-   作っているもののアーキテクチャだけをARCHITECTURE.mdに書いて。作業の決まりはCLAUDE.mdかAGENTS.mdに書いて。
+   ARCHITECTURE.mdを書いて。
    ```
 
 4. codielを使うなら、`/codiel:init` を実行します。
@@ -90,7 +89,7 @@ Biomeでは [noRestrictedImports](https://biomejs.dev/linter/rules/no-restricted
 metatronは、ARCHITECTURE.mdを毎回のセッションに読み込ませていました。廃止後は読み込まれないので、残っている作業の決まりを次のように頼んで移します。
 
 ```
-ARCHITECTURE.mdを、作っているもののアーキテクチャだけを書いた文書にして。作業の決まりはCLAUDE.mdかAGENTS.mdへ移して。
+ARCHITECTURE.mdにある作業の決まりをCLAUDE.mdへ移して。
 ```
 
 終わったら、元の決まりがどちらかの文書に残っているかを差分で確かめます。
