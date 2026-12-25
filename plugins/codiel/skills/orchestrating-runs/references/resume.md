@@ -15,9 +15,9 @@ run を再開するときに読む。`active`・`awaiting_human` の run はこ�
    - ブランチが合ったら、adjust の間も含めて `codiel-state claim --slug <slug>` を1回呼ぶ。別の worktree で進めていた run の hook の制限が、今の作業ツリーに移る。
    - run ブランチが別の worktree で使われていて `git switch` が失敗したときは、`claim` を呼ばずに再開を止める。その worktree のパスを示し、そこで再開するよう人に案内する。
 4. 本文 §0 の判定をやり直す。`ticket`・`vcs` が `state.ticket`・`state.vcs` と変わっていれば人に確認し、変更するなら `codiel-state set-integration --slug <slug> --ticket <値> --vcs <値> --image-upload <値>` を呼ぶ。実行モードは §0 分岐表の行2・行3(記録が無ければ行4〜6)に従う。
-5. `mode` が `workflow` の run で `state.phase` が `workflow` のときは、`references/phase-workflow.md` を読み、次の順で進みの表を合わせる。手順6の出し直しは、`workflow-` で始まる待ちには当てない。
+5. `mode` が `workflow` の run で `state.phase` が `workflow` のときは、`references/phase-workflow.md` を読み、次の順で進みの表を合わせる。手順6の出し直しは、`workflow-` で始まる待ちには適用しない。
    - `waits` に残る `workflow-` の待ちは、`waits/<id>.md` があれば `wait-done` で消す。無ければ、戻り値が無い旨を `waits/<id>.md` に書いてから `wait-done` で消す。同じ `args` で Workflow を出し直さない。
-   - `waits/workflow-*.md` のうち、戻り値を持つ報告を、サイクルと回の番号を数値として比べて選ぶ。最も新しい報告の戻り値の配列にあるサブのうち、進みの表の `appliedWait` がその待ちの id でないサブにだけ、`phase-workflow.md` の「戻り値の扱い」を当てる。
+   - `waits/workflow-*.md` のうち、戻り値を持つ報告を、サイクルと回の番号を数値として比べて選ぶ。最も新しい報告の戻り値の配列にあるサブのうち、進みの表の `appliedWait` がその待ちの id でないサブにだけ、`phase-workflow.md` の「戻り値の扱い」を適用する。
    - `phase-workflow.md` の「始め方」の手順3・4が済んでいなければ、先に行う。
    - 新しいサイクルは、手順8で始める。
 6. `state.phase` を進める前に、前のセッションの委譲を処理する(自分で作業していた単位は worktree を消さずコミットと未コミット変更から続きを判断する。委譲か自分の作業かは要約・報告・下の `cleared`・`waits/*.md` の有無で判別する。不明なとき、worktree が `.codiel/worktrees/` の下にあれば、確認せずに消し、行った操作と理由を本文 §2.5 の形で `reports/decisions.md` に1行書く。`.codiel/worktrees/` の外にあれば、消す前に `mark-ask <phase> --slug <slug>` で人に確認する)。
@@ -54,7 +54,7 @@ run を再開するときに読む。`active`・`awaiting_human` の run はこ�
 1. 戻り先のフェーズを決める。
    - `branch` が `null` の `completed` の run は、戻り先を聞かず、`intent` にして手順2へ進む(`--to intent` しか受け付けないため)。
    - `awaiting_outcome` の run は、戻り先を聞かず、`adjust` にして手順3へ進む。その前に、再開してよい PR の状態かを確かめる。`vcs-<state.vcs>.md` の「結末を判定する」が `未確定` であることを確かめる。外れたときは、再開せずに終える。当たったときは、AskUserQuestion で「adjust に戻して直す」「戻さない(取り込み済みか却下のときもこちら)」を聞く。「戻さない」なら、取り込み済みか却下と伝えれば `references/outcome-sync.md` の手順3・4で結末を記録すると伝え、何も変えずに終える。
-   - `adjustBaseHead` を持つ run は、`git diff --name-only <adjustBaseHead>..HEAD` を `references/adjust.md` の「戻り先の表」に当てる。表の戻り先(`continue` の行は無視する)と、最初の passed でないフェーズ(`finalize` は `adjust` と読む)のうち、早い方を推奨にして、次の箇条の問いで聞く。変更が無いときは、最初の passed でないフェーズを推奨にする。
+   - `adjustBaseHead` を持つ run は、`git diff --name-only <adjustBaseHead>..HEAD` を `references/adjust.md` の「戻り先の表」と照らす。表の戻り先(`continue` の行は無視する)と、最初の passed でないフェーズ(`finalize` は `adjust` と読む)のうち、早い方を推奨にして、次の箇条の問いで聞く。変更が無いときは、最初の passed でないフェーズを推奨にする。
    - `awaiting_outcome` の run と、`branch` が `null` の `completed` の run 以外は、戻り先のフェーズを AskUserQuestion で人に聞く。選べるのは、最初の passed でないフェーズと、それより前のフェーズだけである。`mode` に合わず SKIPPED になっているフェーズ(`mode` が `workflow` の run の design・test-spec・dev-plan・test-code・implement)は選択肢に出さない。`finalize` は選べず、triage まで済んだ run は、state の `adjustEnabled` が false でも `adjust` に戻る。1問の選択肢は2〜4件なので、選べる戻り先が1件なら聞かずにそれに決め、5件以上なら推奨を含む4件を出し、残りの選べる戻り先を質問文に書いて「その他」で答えてもらう。
    - 推奨が決まらなければ、最初の passed でないフェーズを推奨にする。
 2. 戻り先が `intent` のときの規模は、`capturing-intent` の承認ゲートで選ぶ。標準の run を Workflow モードに変えたいときは、この手順では変えず、`/codiel:run --workflow <intent のパス>` で始め直すよう案内する。

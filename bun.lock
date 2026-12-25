@@ -16,7 +16,7 @@
     },
     "plugins/agent-policy": {
       "name": "agent-policy-scripts",
-      "version": "0.22.0-dev",
+      "version": "0.22.1-dev",
     },
     "plugins/basic-design": {
       "name": "basic-design-generator",
@@ -27,7 +27,7 @@
     },
     "plugins/better-agentics": {
       "name": "better-agentics-scripts",
-      "version": "0.1.1-dev",
+      "version": "0.1.2-dev",
       "dependencies": {
         "@typesafe-ai/sdk": "0.6.0",
       },
@@ -86,7 +86,7 @@
     },
     "plugins/prompt-smith": {
       "name": "prompt-smith-scripts",
-      "version": "0.6.1-dev",
+      "version": "0.6.2-dev",
     },
     "plugins/raphael": {
       "name": "raphael-scripts",
@@ -98,7 +98,7 @@
     },
     "plugins/webcraft": {
       "name": "webcraft-scripts",
-      "version": "0.2.1-dev",
+      "version": "0.2.2-dev",
     },
   },
   "trustedDependencies": [

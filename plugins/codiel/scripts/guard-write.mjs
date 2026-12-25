@@ -585,10 +585,10 @@ try {
     try {
       st = readSubState({ statePath: run.statePath, state: run.state }, sub.slug);
     } catch (e) {
-      emit("deny", `サブ intent ${sub.slug} の state を読めないため、書き込みを拒否しました(${e.message})。テストの保護を当てるフェーズが分かりません。state を直さずに、人に state の不具合として知らせてください`);
+      emit("deny", `サブ intent ${sub.slug} の state を読めないため、書き込みを拒否しました(${e.message})。テストの保護を適用するフェーズが分かりません。state を直さずに、人に state の不具合として知らせてください`);
     }
     if (typeof st !== "object" || st === null || typeof st.phases !== "object" || st.phases === null || st.phase !== null && typeof st.phases[st.phase] !== "object")
-      emit("deny", `サブ intent ${sub.slug} の state の形が欠けているため、書き込みを拒否しました。テストの保護を当てるフェーズが分かりません。state を直さずに、人に state の不具合として知らせてください`);
+      emit("deny", `サブ intent ${sub.slug} の state の形が欠けているため、書き込みを拒否しました。テストの保護を適用するフェーズが分かりません。state を直さずに、人に state の不具合として知らせてください`);
   }
   const phase = st.phase;
   const repoRoot = findRepoRoot(mainRoot);

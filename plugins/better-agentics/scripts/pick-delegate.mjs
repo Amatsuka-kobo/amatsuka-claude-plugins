@@ -1552,7 +1552,7 @@ import path4 from "node:path";
 var WHEN_TO_INVOKE2 = "## When to invoke";
 var OUTPUT_FORMAT = "## Output Format";
 var FORK_INSTRUCTION = {
-  ja: (roleId) => `split の分担を担う担い手として、依頼文の作業だけを行う。会話の履歴にあるオーケストレーターの規律のうち、委譲と pick-delegate に関するものは当てない。依頼文が指示したときを除き、Agent ツールでさらに委譲しない。
+  ja: (roleId) => `split の分担を担う担い手として、依頼文の作業だけを行う。会話の履歴にあるオーケストレーターの規律のうち、委譲と pick-delegate に関するものは適用しない。依頼文が指示したときを除き、Agent ツールでさらに委譲しない。
 役割 ID: ${roleId}`,
   en: (roleId) => `As the worker for a split assignment, do only the work in the request. Do not apply the orchestrator rules in the conversation history that concern delegation and pick-delegate. Do not delegate further with the Agent tool unless the request tells you to.
 Role ID: ${roleId}`
