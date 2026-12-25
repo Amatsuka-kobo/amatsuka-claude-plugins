@@ -221,7 +221,7 @@ node <プラグインルート>/scripts/measure.mjs --transcripts ~/.claude/proj
 
 ## 由来
 
-`references/discipline.md` の規律は、[coji/natural-japanese](https://github.com/coji/natural-japanese) v1.5.0(MIT License)の文体憲法・禁止語のカタログ・翻訳調のパターン集・読みやすさの原則から、書く瞬間に当てられる項目を抜き出し、常に適用する規律として組み直したものです。0.2.7-dev で、4 社 7 モデルの出力の実測と外部の資料に照らして項目と語を入れ替えました。
+`references/discipline.md` の規律は、[coji/natural-japanese](https://github.com/coji/natural-japanese) v1.5.0(MIT License)の文体憲法・禁止語のカタログ・翻訳調のパターン集・読みやすさの原則から、書きながら守れる項目を抜き出し、常に適用する規律として組み直したものです。0.2.7-dev で、4 社 7 モデルの出力の実測と外部の資料に照らして項目と語を入れ替えました。
 
 natural-japanese は、文書を作るときに呼び出して設計・執筆・検査・収束の工程を回すスキルです。本プラグインは文書を仕上げる工程を持たず、規律を常に届け、書き込んだ箇所を検査して差し戻します。両者は併用できます。併用すると本プラグインの規律が下地になり、文書を仕上げる工程は natural-japanese が担います。
 
