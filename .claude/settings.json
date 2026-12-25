@@ -28,8 +28,6 @@
       "PowerShell(guidepost-run *)",
       "Bash(jevriel-run *)",
       "PowerShell(jevriel-run *)",
-      "Bash(metatron-run *)",
-      "PowerShell(metatron-run *)",
       "Bash(native-japanese-run *)",
       "PowerShell(native-japanese-run *)",
       "Bash(pitcrew-run *)",
@@ -115,7 +113,6 @@
     "codiel@amatsuka-claude-plugins": true,
     "cogni-code@amatsuka-claude-plugins": true,
     "gh-utility@amatsuka-claude-plugins": true,
-    "metatron@amatsuka-claude-plugins": true,
     "native-japanese@amatsuka-claude-plugins": true,
     "jevriel@amatsuka-claude-plugins": true,
     "ponytail@ponytail": true

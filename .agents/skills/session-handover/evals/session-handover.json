@@ -5,7 +5,7 @@
   {"query": "明日別の人がこの続きやるから、資料まとめといて", "should_trigger": true},
   {"query": "agent-policyのモデル割当設計、実装フェーズに移すから引継ぎ用意して", "should_trigger": true},
   {"query": "このセッション終わりにするけど、次動かす用のgoalプロンプトだけ先に作って", "should_trigger": true},
-  {"query": "codiel-metatron連携の続き、別チームに渡す形にしてほしい", "should_trigger": true},
+  {"query": "codiel-gh-utility連携の続き、別チームに渡す形にしてほしい", "should_trigger": true},
   {"query": "残りの作業を次のセッションに委ねたい。手順書とプロンプト頼む", "should_trigger": true},
   {"query": "harness-docs/handover にまとめる形で今回の作業を残しておいて", "should_trigger": true},
   {"query": "実装計画のここまでの分、後で goal コマンド一発で再開できるようにして", "should_trigger": true},

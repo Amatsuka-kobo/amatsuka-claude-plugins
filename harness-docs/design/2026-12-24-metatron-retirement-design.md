@@ -90,22 +90,25 @@ CLAUDE.mdとAGENTS.mdの一方が他方へのシンボリックリンクのと�
 
 ### 始め方と移行の仕方の文書
 
-人が読む文書を `docs/architecture-md-guide.md` に1つ作り、新しいプロジェクトの始め方と、既存のプロジェクトの移行の仕方を書く。ルートのREADMEからはmetatronの説明を消し、廃止したことの1文と、この文書へのリンクだけを書く。
+人が読む文書を `docs/architecture-md-guide.md` に1つ作り、AIに読ませる前提は置かない。新しいプロジェクトの始め方と、既存のプロジェクトの移行の仕方を書く。ルートのREADMEからはmetatronの説明を消し、廃止したことの1文と、この文書へのリンクだけを書く。
 
 新しいプロジェクトの始め方は、次の手順とする。
 
 1. `/init` でCLAUDE.mdを作る。
-2. 上の2行を、プロジェクトのCLAUDE.mdかAGENTS.mdに書く。自分のプロジェクトすべてに当てるときは、`~/.claude/CLAUDE.md` に書く。
+2. 上の2行を、プロジェクトのCLAUDE.mdに書く。AGENTS.mdに書くときは、CLAUDE.mdに `@AGENTS.md` も書く。自分のプロジェクトすべてに当てるときは、`~/.claude/CLAUDE.md` に書く。
 3. ARCHITECTURE.mdを書くよう頼む。コードがまだ無ければ、最初の設計が決まった後に頼む。
 4. codielを使うなら、`/codiel:init` を実行する。
 
-metatronを使っていたプロジェクトの移行の仕方は、次の手順とする。
+metatronを使っていたプロジェクトの移行の仕方は、次の手順とする。codielのマップの移行は1.5.5で加わり、ARCHITECTURE.mdに残るブロックを案に使うので、更新を最初に、文書の分け直しをブロックの処理の後に行う。
 
-1. 上の2行を、CLAUDE.mdかAGENTS.mdに書く。本文の注入が止まるので、ARCHITECTURE.mdに残った作業の決まりは毎回は読み込まれなくなる。
-2. ARCHITECTURE.mdを構造だけにし、作業の決まりをCLAUDE.mdかAGENTS.mdへ移すよう頼む。移す前の決まりがどちらかに残っているかを、差分で確かめる。
-3. lintに `metatron check` を入れているときは、使っているlintの標準ルールに置き換え、`metatron:checks` の定義を消す。
-4. codielを使っているなら、`/codiel:init` でドメインマップを `.codiel/config.json` へ移してから、`metatron:domains` のブロックを消す。
-5. `metatron.config.json` を消す。
+1. codielの進行中のrunを終えてから、マーケットプレイスとプラグインを更新する。次にそのプロジェクトでClaude Codeを起動すると、設定からmetatronが外れる。`.claude/settings.json` が変わったらコミットする。
+2. ルートにARCHITECTURE.mdが無く、以前の配置に文書があるときは、ルートへ移す。`/codiel:init` は、`metatron.config.json` と同じフォルダか、gitのルートのARCHITECTURE.mdからブロックを探す。サブフォルダに `metatron.config.json` を置いていたときは、そのフォルダのARCHITECTURE.mdも手順4〜7で直す。
+3. codielを使っているなら、`/codiel:init` でドメインマップを `.codiel/config.json` へ移してから、`metatron:domains` のブロックを消す。
+4. lintに `metatron check` を入れているときは、使っているlintの標準ルールに置き換え、`metatron:checks` の定義を消す。
+5. 上の2行を、CLAUDE.mdかAGENTS.mdに書く。両方のファイルを別々に置くときは、CLAUDE.mdに `@AGENTS.md` を書く。CLAUDE.mdがあると、AGENTS.mdは取り込まない限り読み込まれない。
+6. ARCHITECTURE.mdを構造だけにし、作業の決まりをCLAUDE.mdかAGENTS.mdへ移すよう頼む。本文の注入が止まり、ARCHITECTURE.mdに残った決まりは毎回は読み込まれないためである。移す前の決まりがどちらかに残っているかを、差分で確かめる。`paths.architecture` に挙げたフォルダの文書も、同じように直す。
+7. `metatron` でプロジェクト全体を検索し、残りを片付ける。対象は、`metatron.config.json`、指示書にある `/metatron:update` などの案内、CLAUDE.mdの `@ARCHITECTURE.md`、`.claude/settings.json` の `metatron-run` の許可、ルートの文書と別に残った旧配置の `docs/ARCHITECTURE.md`、`.claude/rules/metatron/` である。旧配置の文書は、構造の記述と決まりを移してから消す。`paths.architecture` に挙げた文書は残す。
+8. 導入の記録は無効の状態で残るので、`claude plugin uninstall metatron@amatsuka-claude-plugins` で消す。プロジェクトに入れたときは `--scope project` を付ける。
 
 ## codielの変更
 
@@ -210,7 +213,7 @@ metatronを使っていたプロジェクトの移行の仕方は、次の手順
 
 ## 利用者への影響
 
-`marketplace.json` の `plugins` からmetatronを消し、最上位の `renames` に `"metatron": null` を書く。利用者の設定からmetatronが外れ、取り下げたことが表示される(https://code.claude.com/docs/en/plugins/host-marketplace)。端末に残るコピーを消す `forceRemoveDeletedPlugins` は、ほかのプラグインの取り下げにも影響するので使わない。
+`marketplace.json` の `plugins` からmetatronを消し、最上位の `renames` に `"metatron": null` を書く。マーケットプレイスを更新した後、次にプラグインが読み込まれたときに、利用者とプロジェクトの設定からmetatronが外れる(https://code.claude.com/docs/en/plugins/host-marketplace)。端末に残るコピーを消す `forceRemoveDeletedPlugins` は、ほかのプラグインの取り下げにも影響するので使わない。
 
 利用者が行う作業は、「始め方と移行の仕方の文書」の移行の手順に書く。
 
@@ -230,8 +233,9 @@ Storyを1件立て、Subtaskを5件置き、上から順に進める。どのSub
 | 2 | importの検査をBiomeに置き換える | 4件のimport、ルートの `lint`、`plugin-ci.yml` の `metatron check`、`metatron:checks` の定義 | 違反を入れるとlintが失敗し、今のソースでは通る |
 | 3 | このリポジトリの文書を分け直す | AGENTS.mdの完了条件 | 移す前の決まりが、意図して消す5つを除いて2つの文書のどちらかにあり、重複が無い |
 | 4 | metatronのhookを削除する | `hooks/`、`.grok-plugin/`、`inject-*` のソース・テスト・配布物、`build.ts` の対象、`runtime.test.ts`、スキル2本の注入の説明、`runtime-smoke.test.ts` の入力と `SILENT_HOOKS` | 比較で悪化が無い |
-| 5 | metatronを削除する | `marketplace.json`、`workspaces`、`bun.lock`、`metatron.yml`、`plugin-ci.yml` の本数、`.claude/settings.json`、`metatron.config.json`、ルートのREADME、`docs/architecture-md-guide.md` の作成、AGENTS.mdの「読まない文書」にこの文書の例外を加えること、codiel-abとsession-handoverの `evals/` | 比較で悪化が無い。`harness-docs/`・`docs/`・`plugins/*/docs/`・`.claude/context-maps/` の記録と、`renames`・READMEの廃止の案内・`docs/architecture-md-guide.md`・codielの旧ブロックの案内を除き、metatronの名前が検索で0件になる |
+| 5 | metatronを削除する | `marketplace.json`、`workspaces`、`bun.lock`、`metatron.yml`、`plugin-ci.yml` の本数、`.claude/settings.json`、`metatron.config.json`、ルートのREADME、`docs/architecture-md-guide.md` の作成、codiel-abとsession-handoverの `evals/` | 比較で悪化が無い。`harness-docs/`・`docs/`・`plugins/*/docs/`・`.claude/context-maps/` の記録と、`renames`・READMEの廃止の案内・`docs/architecture-md-guide.md`・codielにある旧ブロックの案内、以前の設定を読まないという案内とそのテストを除き、metatronの名前が検索で0件になる |
 
+- Subtask 5の比較は1項目が悪化の基準に当たったが、2026-12-25に、利用者が結果を確かめて削除を進めると決めた。結果は `harness-docs/plans/2026-12-25-metatron-removal-plan.md` にある。
 - 文書の分け直しは、hookの削除より先に行う。逆にすると、作業の決まりがどこからも毎回は読み込まれない期間ができる。
 - `metatron check` をlintから外すのは、`metatron:checks` の定義を消すのと同じコミットにする。
 - Subtask 3は、metatronのスキルを使わずに、分け方の2行をAGENTS.mdに書いた状態で行う。3から5の間も、metatronのスキルで文書を更新しない。
@@ -245,15 +249,16 @@ Storyを1件立て、Subtaskを5件置き、上から順に進める。どのSub
 | 題材 | 数えるもの | 比べるSubtask |
 | --- | --- | --- |
 | 構成を問う質問2つ。文書の名前がほかのファイルに出ない小さな見本のプロジェクトで行い、答えに必要な事実はARCHITECTURE.mdだけに書いておく | 答えが正しいか | 4と5 |
-| 「今後はこうして」という依頼 | 置き場が妥当か | 5 |
+| 「今後はこうして」という依頼。分け方の2行を書いていない見本で行い、削除後の条件だけは、2行を書いた見本でも行う | 置き場が妥当か | 5 |
 | 作業の決まりが混ざった文書の分け直し。2行を渡して行う | ARCHITECTURE.mdに残った決まり、失われた決まり、`@` での取り込み | 5 |
 
 - 構成を問う質問は、OpusとSonnetのそれぞれで、前後5回ずつ行う。正しく答えた回数が前より2回以上少なければ、悪化とする。前が3回以下のときは判定できないので、利用者に報告する。
-- 構成を問う質問は、metatronを読み込まない条件でも5回ずつ行う。スキルの説明文に文書の名前が出るので、hookだけを外した条件では、手がかりが無い状態を測れない。この結果をSubtask 5の判定に使う。
+- 構成を問う質問は、metatronを読み込まない条件でも5回ずつ行う。スキルの説明文に文書の名前が出るので、hookだけを外した条件では、手がかりが無い状態を測れない。この結果をSubtask 5の判定に使い、測り直さない。Subtask 4の測定の後に変わったのは、metatronの文書の本文だけである。
 - 12-24に使った3つの作業は行わない。試す決まりをSubtask 3でAGENTS.mdへ移したので、hookの有無で結果が変わらない。
 - 「今後はこうして」の題材は、hookのあるmetatronでも測る。Subtask 5の直前には、置き場のスキルへ誘導する案内がhookと共に無くなっているためである。
 - ほかの題材は、OpusとSonnetのそれぞれで、題材ごとに前後3回ずつ行う。判定も、モデルと題材の組ごとに行う。
 - ほかの題材では、前は3回とも満たした項目を、後で1回でも落としたら、その組を前後とも5回に増やす。5回のうち満たした回数が前より2回以上少なければ、悪化とする。
+- 前の方が満たさない項目では悪化を検出できないので、後だけで落とした回数も報告する。分け直しで落とすなら、移行の文書に載せる依頼文を直す。
 - 悪化したら次へ進まず、利用者に結果を報告して判断を仰ぐ。文書を読むよう促す案内は、利用者が決めない限り加えない。
 
 ## 未確認のこと
@@ -261,4 +266,4 @@ Storyを1件立て、Subtaskを5件置き、上から順に進める。どのSub
 - Sonnetが、注入なしで文書を開くか。Subtask 4の比較で確かめる
 - Codex CLIとGrok Buildが、注入なしで文書を開くか。Subtask 4で、構成を問う質問をそれぞれ1回試す。結果は記録だけに使い、悪化の判定には含めない
 - 分け方の2行で、importの禁止などの残りと `@` での取り込みを防げるか。Subtask 5の比較で確かめる
-- `renames` の表示と設定の書き換えが、公式文書のとおりに動くか。Subtask 5で実機で確かめる
+- `renames` による取り下げの表示。設定の書き換えは2026-12-25に隔離した設定で試し、利用者とプロジェクトの設定からmetatronが外れることを確かめた(Claude Code 2.1.358)。`claude plugin list` に取り下げの表示は出ず、無効と示された。GitHubから追加したマーケットプレイスでは試していない
