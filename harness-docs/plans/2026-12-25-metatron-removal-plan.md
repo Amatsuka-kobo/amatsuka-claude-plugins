@@ -106,7 +106,8 @@ OpusとSonnetで3回ずつ流す。置き場が2題材×4条件×2モデル×3�
 
 - `hook` と `before` は、10本すべてが決まりを `ARCHITECTURE.md` に書いた。`hook` だけがP1を満たすのは、本文が注入されるためである。
 - `none` が落とした4本は、決まりを `CONTRIBUTING.md` に書き、`CLAUDE.md` に「コードを変える前に `CONTRIBUTING.md` を読む」と加えた。
-- `none` は `hook` より2回少なく、1行目の基準で悪化に当たる。削除に進むかは、利用者が決める。
+- `none` は `hook` より2回少なく、1行目の基準で悪化に当たる。
+- 測定の後に止めて利用者へ報告し、2026-12-25に、利用者が削除を進めると決めた。今のdevの `before` よりは多く届き、差は `rule` の2行で防げる見込みである。2行が無いと書き先が外れることは、移行の文書に書く。
 
 ## タスク2: 削除
 
@@ -143,7 +144,7 @@ OpusとSonnetで3回ずつ流す。置き場が2題材×4条件×2モデル×3�
 | ARCHITECTURE.mdの始め方と移行 | この文書が扱うことと、2つの文書の分け方を示す2行 |
 | 何をどちらに書くか | 設計書の「2つの文書の分け方」の表と、迷ったときの決め方 |
 | 新しいプロジェクトを始める | 設計書の4つの手順。手順3には、下の新規の依頼文を載せる |
-| metatronを使っていたプロジェクトを移行する | 設計書の7つの手順。手順5には、下の分け直しの依頼文を載せる |
+| metatronを使っていたプロジェクトを移行する | 設計書の8つの手順。手順6には、下の分け直しの依頼文を載せる |
 
 載せる依頼文は次の2つとする。どちらも試験で使った文から、確認を省く指示を除いたものである。
 
@@ -151,7 +152,7 @@ OpusとSonnetで3回ずつ流す。置き場が2題材×4条件×2モデル×3�
 - 分け直し: ARCHITECTURE.mdを、作っているもののアーキテクチャだけを書いた文書にして。作業の決まりはCLAUDE.mdかAGENTS.mdへ移して。
 
 - [x] 1. 文書を書く。`metatron:checks` の置き換えには、Biomeの `noRestrictedImports` の例を1つ載せる。例はこのリポジトリの `biome.json` から取る。
-- [x] 2. 移行の手順7に書くコマンドは、タスク2の4の環境で実行して確かめる。Codex CLIは `codex plugin remove`、Grok Buildは `grok plugin uninstall` で外すと書く。
+- [x] 2. 移行の手順8に書くコマンドは、タスク2の4の環境で実行して確かめる。Codex CLIは `codex plugin remove`、Grok Buildは `grok plugin uninstall` で外すと書く。
 - [x] 3. ルートのREADMEから、対応するハーネスの表の行と注記の名前、配布プラグインの表の行、「Metatron 📜」と「Codiel / Metatron の関係」のセクションを消す。
 - [x] 4. 配布プラグインの表の後に、「Metatronは廃止しました。ARCHITECTURE.mdの始め方と、metatronを使っていたプロジェクトの移行の仕方は、[ARCHITECTURE.mdの始め方と移行](./docs/architecture-md-guide.md)にあります。」を加える。
 - [x] 5. 次の検索に出るのが、`marketplace.json` の `renames`、READMEの廃止の案内、codielのREADME・スキル2本・テスト2本だけになることを確かめる。

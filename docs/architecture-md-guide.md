@@ -30,7 +30,7 @@ Claude Codeは、CLAUDE.mdを毎回のセッションで読み込みます。ARC
 ## 新しいプロジェクトを始める
 
 1. `/init` でCLAUDE.mdを作ります。
-2. 冒頭の2行を、CLAUDE.mdかAGENTS.mdに書きます。自分のすべてのプロジェクトに当てたいときは、`~/.claude/CLAUDE.md` に書きます。
+2. 冒頭の2行を、CLAUDE.mdに書きます。AGENTS.mdに書くときは、CLAUDE.mdに `@AGENTS.md` の行も書きます。自分のすべてのプロジェクトに当てたいときは、`~/.claude/CLAUDE.md` に書きます。
 3. 次のように頼み、ARCHITECTURE.mdを書いてもらいます。コードがまだ無ければ、最初の設計が決まった後に頼みます。
 
    ```
@@ -41,28 +41,41 @@ Claude Codeは、CLAUDE.mdを毎回のセッションで読み込みます。ARC
 
 ## metatronを使っていたプロジェクトを移行する
 
-上から順に進めてください。ARCHITECTURE.mdに残っている `metatron:domains` は手順2で使うので、先に消さないでください。
+上から順に進めてください。ARCHITECTURE.mdに残っている `metatron:domains` は手順3で使うので、先に消さないでください。
 
 ### 1. プラグインを更新する
 
-codielの進行中のrunがあれば、終えてから更新します。
+codielの進行中のrunがあれば、終えてから更新します。Claude Codeでは、次のコマンドでマーケットプレイスを更新します。
 
 ```
 claude plugin marketplace update amatsuka-claude-plugins
+```
+
+codielを使っているときは、続けてcodielも更新します。
+
+```
 claude plugin update codiel@amatsuka-claude-plugins
 ```
 
 更新の後にそのプロジェクトでClaude Codeを起動すると、有効なプラグインの設定からmetatronが外れます。`.claude/settings.json` が変わったら、コミットしてください。
 
-### 2. codielのドメインマップを移す
+### 2. ARCHITECTURE.mdをルートに置く
+
+ルートに `ARCHITECTURE.md` が無く、以前の配置の `docs/ARCHITECTURE.md` などに文書があるときだけ行います。その文書をルートへ移し、文書の中の相対リンクを直します。
+
+```
+git mv docs/ARCHITECTURE.md ARCHITECTURE.md
+```
+
+### 3. codielのドメインマップを移す
 
 codielを使っているときだけ行います。`/codiel:init` を実行し、ドメインマップを `.codiel/config.json` へ移します。移した後に、ARCHITECTURE.mdの `metatron:domains` のブロックを消します。
 
-### 3. lintの検査を置き換える
+### 4. lintの検査を置き換える
 
 lintに `metatron check` を入れているときだけ行います。使っているlintの標準ルールに置き換え、`metatron:checks` のブロックを消します。
 
-Biomeでは `noRestrictedImports` を使います。次の例は、`src/domain/` から `src/api/` と `src/db/` のimportを禁じます。
+Biomeでは `noRestrictedImports` を使います。次の例は、`src/domain/` から `src/api/` と `src/db/` のimportを禁じます。`metatron check` が調べていた `require()` は、この例では検出されません。
 
 ```json
 {
@@ -77,7 +90,7 @@ Biomeでは `noRestrictedImports` を使います。次の例は、`src/domain/`
               "options": {
                 "patterns": [
                   {
-                    "group": ["../**/api/**", "../**/db/**"],
+                    "group": ["../**/api", "../**/api/**", "../**/db", "../**/db/**"],
                     "message": "src/domain/ から src/api/ と src/db/ を import しない"
                   }
                 ]
@@ -91,13 +104,13 @@ Biomeでは `noRestrictedImports` を使います。次の例は、`src/domain/`
 }
 ```
 
-### 4. 分け方の2行を書く
+### 5. 分け方の2行を書く
 
 冒頭の2行を、CLAUDE.mdかAGENTS.mdに書きます。
 
 CLAUDE.mdとAGENTS.mdを別々に置くときは、CLAUDE.mdに `@AGENTS.md` の行も書いてください。CLAUDE.mdがあると、AGENTS.mdは取り込まない限り読み込まれません。
 
-### 5. ARCHITECTURE.mdを分け直す
+### 6. ARCHITECTURE.mdを分け直す
 
 metatronは、ARCHITECTURE.mdの本文を毎回のセッションに読み込ませていました。今は読み込まれないので、残っている作業の決まりを次のように頼んで移します。
 
@@ -107,18 +120,19 @@ ARCHITECTURE.mdを、作っているもののアーキテクチャだけを書�
 
 終わったら、元の決まりがどちらかの文書に残っているかを差分で確かめます。`metatron.config.json` の `paths.architecture` にフォルダの文書を挙げていたら、それらも同じように直します。
 
-### 6. 残った設定と案内を消す
+### 7. 残った設定と案内を消す
 
 プロジェクト全体を `metatron` で検索し、次のものを片付けます。
 
 - `metatron.config.json`
 - CLAUDE.mdなどにある `/metatron:update` などの案内
 - `.claude/settings.json` の `metatron-run` の許可
-- 以前の配置の `docs/ARCHITECTURE.md` と `.claude/rules/metatron/`
+- ルートの `ARCHITECTURE.md` と別に残った、以前の配置の `docs/ARCHITECTURE.md`
+- 以前の配置の `.claude/rules/metatron/`
 
-以前の配置の文書に決まりが残っていれば、手順5と同じように移してから消します。CLAUDE.mdに `@ARCHITECTURE.md` の行があれば、それも消します。
+以前の配置の文書は、構造の記述をルートの `ARCHITECTURE.md` に、決まりをCLAUDE.mdかAGENTS.mdに移してから消します。`paths.architecture` に挙げていたフォルダの文書は、消さずに残します。CLAUDE.mdに `@ARCHITECTURE.md` の行があれば、それも消します。
 
-### 7. 導入の記録を消す
+### 8. 導入の記録を消す
 
 metatronの導入の記録は、無効の状態で残ります。次のコマンドで消せます。
 

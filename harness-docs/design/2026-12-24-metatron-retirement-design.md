@@ -95,19 +95,20 @@ CLAUDE.mdとAGENTS.mdの一方が他方へのシンボリックリンクのと�
 新しいプロジェクトの始め方は、次の手順とする。
 
 1. `/init` でCLAUDE.mdを作る。
-2. 上の2行を、プロジェクトのCLAUDE.mdかAGENTS.mdに書く。自分のプロジェクトすべてに当てるときは、`~/.claude/CLAUDE.md` に書く。
+2. 上の2行を、プロジェクトのCLAUDE.mdに書く。AGENTS.mdに書くときは、CLAUDE.mdに `@AGENTS.md` も書く。自分のプロジェクトすべてに当てるときは、`~/.claude/CLAUDE.md` に書く。
 3. ARCHITECTURE.mdを書くよう頼む。コードがまだ無ければ、最初の設計が決まった後に頼む。
 4. codielを使うなら、`/codiel:init` を実行する。
 
 metatronを使っていたプロジェクトの移行の仕方は、次の手順とする。codielのマップの移行は1.5.5で加わり、ARCHITECTURE.mdに残るブロックを案に使うので、更新を最初に、文書の分け直しをブロックの処理の後に行う。
 
 1. codielの進行中のrunを終えてから、マーケットプレイスとプラグインを更新する。次にそのプロジェクトでClaude Codeを起動すると、設定からmetatronが外れる。`.claude/settings.json` が変わったらコミットする。
-2. codielを使っているなら、`/codiel:init` でドメインマップを `.codiel/config.json` へ移してから、`metatron:domains` のブロックを消す。
-3. lintに `metatron check` を入れているときは、使っているlintの標準ルールに置き換え、`metatron:checks` の定義を消す。
-4. 上の2行を、CLAUDE.mdかAGENTS.mdに書く。両方のファイルを別々に置くときは、CLAUDE.mdに `@AGENTS.md` を書く。CLAUDE.mdがあると、AGENTS.mdは取り込まない限り読み込まれない。
-5. ARCHITECTURE.mdを構造だけにし、作業の決まりをCLAUDE.mdかAGENTS.mdへ移すよう頼む。本文の注入が止まり、ARCHITECTURE.mdに残った決まりは毎回は読み込まれないためである。移す前の決まりがどちらかに残っているかを、差分で確かめる。`paths.architecture` に挙げたフォルダの文書も、同じように直す。
-6. `metatron` でプロジェクト全体を検索し、残りを片付ける。対象は、`metatron.config.json`、指示書にある `/metatron:update` などの案内、CLAUDE.mdの `@ARCHITECTURE.md`、`.claude/settings.json` の `metatron-run` の許可、旧配置の `docs/ARCHITECTURE.md` と `.claude/rules/metatron/` である。
-7. 導入の記録は無効の状態で残るので、`claude plugin uninstall metatron@amatsuka-claude-plugins` で消す。プロジェクトに入れたときは `--scope project` を付ける。
+2. ルートにARCHITECTURE.mdが無く、以前の配置に文書があるときは、ルートへ移す。`/codiel:init` はルートのARCHITECTURE.mdだけからブロックを探す。
+3. codielを使っているなら、`/codiel:init` でドメインマップを `.codiel/config.json` へ移してから、`metatron:domains` のブロックを消す。
+4. lintに `metatron check` を入れているときは、使っているlintの標準ルールに置き換え、`metatron:checks` の定義を消す。
+5. 上の2行を、CLAUDE.mdかAGENTS.mdに書く。両方のファイルを別々に置くときは、CLAUDE.mdに `@AGENTS.md` を書く。CLAUDE.mdがあると、AGENTS.mdは取り込まない限り読み込まれない。
+6. ARCHITECTURE.mdを構造だけにし、作業の決まりをCLAUDE.mdかAGENTS.mdへ移すよう頼む。本文の注入が止まり、ARCHITECTURE.mdに残った決まりは毎回は読み込まれないためである。移す前の決まりがどちらかに残っているかを、差分で確かめる。`paths.architecture` に挙げたフォルダの文書も、同じように直す。
+7. `metatron` でプロジェクト全体を検索し、残りを片付ける。対象は、`metatron.config.json`、指示書にある `/metatron:update` などの案内、CLAUDE.mdの `@ARCHITECTURE.md`、`.claude/settings.json` の `metatron-run` の許可、ルートの文書と別に残った旧配置の `docs/ARCHITECTURE.md`、`.claude/rules/metatron/` である。旧配置の文書は、構造の記述と決まりを移してから消す。`paths.architecture` に挙げた文書は残す。
+8. 導入の記録は無効の状態で残るので、`claude plugin uninstall metatron@amatsuka-claude-plugins` で消す。プロジェクトに入れたときは `--scope project` を付ける。
 
 ## codielの変更
 
