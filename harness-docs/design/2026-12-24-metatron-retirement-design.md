@@ -102,7 +102,7 @@ CLAUDE.mdとAGENTS.mdの一方が他方へのシンボリックリンクのと�
 metatronを使っていたプロジェクトの移行の仕方は、次の手順とする。codielのマップの移行は1.5.5で加わり、ARCHITECTURE.mdに残るブロックを案に使うので、更新を最初に、文書の分け直しをブロックの処理の後に行う。
 
 1. codielの進行中のrunを終えてから、マーケットプレイスとプラグインを更新する。次にそのプロジェクトでClaude Codeを起動すると、設定からmetatronが外れる。`.claude/settings.json` が変わったらコミットする。
-2. ルートにARCHITECTURE.mdが無く、以前の配置に文書があるときは、ルートへ移す。`/codiel:init` はルートのARCHITECTURE.mdだけからブロックを探す。
+2. ルートにARCHITECTURE.mdが無く、以前の配置に文書があるときは、ルートへ移す。`/codiel:init` は、`metatron.config.json` と同じフォルダか、gitのルートのARCHITECTURE.mdからブロックを探す。サブフォルダを独立させていたときは、そのフォルダをルートに読み替える。
 3. codielを使っているなら、`/codiel:init` でドメインマップを `.codiel/config.json` へ移してから、`metatron:domains` のブロックを消す。
 4. lintに `metatron check` を入れているときは、使っているlintの標準ルールに置き換え、`metatron:checks` の定義を消す。
 5. 上の2行を、CLAUDE.mdかAGENTS.mdに書く。両方のファイルを別々に置くときは、CLAUDE.mdに `@AGENTS.md` を書く。CLAUDE.mdがあると、AGENTS.mdは取り込まない限り読み込まれない。
@@ -235,6 +235,7 @@ Storyを1件立て、Subtaskを5件置き、上から順に進める。どのSub
 | 4 | metatronのhookを削除する | `hooks/`、`.grok-plugin/`、`inject-*` のソース・テスト・配布物、`build.ts` の対象、`runtime.test.ts`、スキル2本の注入の説明、`runtime-smoke.test.ts` の入力と `SILENT_HOOKS` | 比較で悪化が無い |
 | 5 | metatronを削除する | `marketplace.json`、`workspaces`、`bun.lock`、`metatron.yml`、`plugin-ci.yml` の本数、`.claude/settings.json`、`metatron.config.json`、ルートのREADME、`docs/architecture-md-guide.md` の作成、codiel-abとsession-handoverの `evals/` | 比較で悪化が無い。`harness-docs/`・`docs/`・`plugins/*/docs/`・`.claude/context-maps/` の記録と、`renames`・READMEの廃止の案内・`docs/architecture-md-guide.md`・codielにある旧ブロックの案内、以前の設定を読まないという案内とそのテストを除き、metatronの名前が検索で0件になる |
 
+- Subtask 5の比較は1項目が悪化の基準に当たったが、2026-12-25に、利用者が結果を確かめて削除を進めると決めた。結果は `harness-docs/plans/2026-12-25-metatron-removal-plan.md` にある。
 - 文書の分け直しは、hookの削除より先に行う。逆にすると、作業の決まりがどこからも毎回は読み込まれない期間ができる。
 - `metatron check` をlintから外すのは、`metatron:checks` の定義を消すのと同じコミットにする。
 - Subtask 3は、metatronのスキルを使わずに、分け方の2行をAGENTS.mdに書いた状態で行う。3から5の間も、metatronのスキルで文書を更新しない。
