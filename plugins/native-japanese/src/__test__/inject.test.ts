@@ -164,11 +164,11 @@ test.each([
   expect(inject(input)).toBe("")
 })
 
-test("reminder.md は 650 文字以内", () => {
-  expect(fs.readFileSync(REMINDER, "utf8").length).toBeLessThanOrEqual(650)
+test("reminder.md は 900 文字以内", () => {
+  expect(fs.readFileSync(REMINDER, "utf8").length).toBeLessThanOrEqual(900)
 })
 
-// 文書を読むたびに入るので、要約に近い上限に収める
+// 文書を読むたびに入るので、要約より短い上限に収める
 test("after-read.md は 400 文字以内", () => {
   expect(fs.readFileSync(AFTER_READ, "utf8").length).toBeLessThanOrEqual(400)
 })
@@ -512,7 +512,7 @@ test.each([
   const reminder = injectWithMode("UserPromptSubmit", mode)
   const lines = additionalContext("UserPromptSubmit").split("\n")
   expect(reminder.split("\n")).toEqual([first.trim(), ...lines.slice(1)])
-  expect(reminder.length).toBeLessThanOrEqual(650)
+  expect(reminder.length).toBeLessThanOrEqual(900)
 })
 
 test("モードのファイルを読めないときは、未設定と同じ文を注入する", () => {

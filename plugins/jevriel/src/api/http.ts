@@ -21,6 +21,18 @@ const SENSITIVE_HEADERS = new Set([
   "x-api-key"
 ])
 
+export function isSensitiveHeader(name: string): boolean {
+  const normalized = name.toLowerCase()
+  return (
+    SENSITIVE_HEADERS.has(normalized) ||
+    // WWW-Authenticate と Access-Control-Allow-Credentials は秘密を含まず、
+    // 応答の確認に使うので当てない
+    /token|secret|password|session|authorization|(?:^|-)auth(?:-|$)|(?:api|access|subscription)-?key/.test(
+      normalized
+    )
+  )
+}
+
 export function redact(
   headers: Record<string, string>,
   forceMask: ReadonlySet<string> = new Set()
@@ -28,11 +40,8 @@ export function redact(
   const forced = new Set([...forceMask].map((name) => name.toLowerCase()))
   return Object.fromEntries(
     Object.entries(headers).map(([name, value]) => {
-      const normalized = name.toLowerCase()
       const sensitive =
-        SENSITIVE_HEADERS.has(normalized) ||
-        /token|secret|password/.test(normalized) ||
-        forced.has(normalized)
+        isSensitiveHeader(name) || forced.has(name.toLowerCase())
       return [name, sensitive ? "[redacted]" : value]
     })
   )

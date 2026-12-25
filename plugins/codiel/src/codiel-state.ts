@@ -19,6 +19,7 @@ import {
 import {
   findMainRoot,
   gitToplevel,
+  readConfigObject,
   readDomainsResult,
   resolveDocPaths
 } from "./hooks/lib.js"
@@ -84,8 +85,6 @@ export interface RunState {
   mode?: RunMode
   // 画像を GitHub に載せる手段が使えるか。ticket と vcs のどちらも github でなければ両方 false
   imageUpload: { ghAttach: boolean; browser: boolean }
-  // プロジェクトが metatron.config.json を持ち、metatron が構造の文書を管理しているか
-  knowledgeTarget: "metatron" | "intents"
   status: RunStatus
   phase: string | null
   phases: Record<string, PhaseState>
@@ -711,21 +710,6 @@ export function readCodielDirs(
   return { testsDir, runsDir }
 }
 
-// config.json を JSON のオブジェクトとして読む。ファイルが無ければ空のオブジェクトを返す
-function readConfigObject(codielRoot: string): Record<string, unknown> {
-  const file = path.join(codielRoot, ".codiel", "config.json")
-  if (!fs.existsSync(file)) return {}
-  let cfg: unknown
-  try {
-    cfg = JSON.parse(fs.readFileSync(file, "utf8"))
-  } catch {
-    throw new Error(`${file} を JSON として読めません`)
-  }
-  if (typeof cfg !== "object" || cfg === null || Array.isArray(cfg))
-    throw new Error(`${file} は JSON のオブジェクトにしてください`)
-  return cfg as Record<string, unknown>
-}
-
 // config.json の ticket・vcs を、書ける値の一覧と照らして返す。
 // 書かれた値は、認証情報の貼り間違いでありうるので文面に出さない
 function configService<T extends string>(
@@ -1173,14 +1157,7 @@ function newState(
   slug: string,
   fields: Pick<
     RunState,
-    | "issue"
-    | "intent"
-    | "branch"
-    | "ticket"
-    | "vcs"
-    | "scale"
-    | "imageUpload"
-    | "knowledgeTarget"
+    "issue" | "intent" | "branch" | "ticket" | "vcs" | "scale" | "imageUpload"
   >,
   mode: RunMode
 ): RunState {
@@ -1368,8 +1345,7 @@ function newSubState(parent: LoadedRun, entry: SubEntry): RunState {
       ticket: pst.ticket,
       vcs: pst.vcs,
       scale: entry.scale,
-      imageUpload: pst.imageUpload,
-      knowledgeTarget: pst.knowledgeTarget
+      imageUpload: pst.imageUpload
     },
     "sub"
   )
@@ -1398,7 +1374,6 @@ export function readSubState(parent: LoadedRun, sub: string): RunState {
   st.ticketProject = parent.state.ticketProject
   st.ticketHost = parent.state.ticketHost
   st.imageUpload = parent.state.imageUpload
-  st.knowledgeTarget = parent.state.knowledgeTarget
   if (parent.state.domainMode) st.domainMode = parent.state.domainMode
   else delete st.domainMode
   return st
@@ -1971,10 +1946,6 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     const services = servicesOf(flags)
     const issue = issueOf(flags, services.ticket)
     const scale = oneOf(flags, "scale", ["standard", "light"] as const)
-    const knowledgeTarget = oneOf(flags, "knowledge-target", [
-      "metatron",
-      "intents"
-    ] as const)
     const upload = imageUpload(flags, services)
     const domainMode =
       "domain-mode" in flags
@@ -2027,8 +1998,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
         branch: bools.has("intent-only") ? null : `codiel/${slug}`,
         ...services,
         scale,
-        imageUpload: upload,
-        knowledgeTarget
+        imageUpload: upload
       },
       mode
     )
@@ -3352,7 +3322,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     const p = resolveDocPaths(dir)
     const d = readDomainsResult(dir)
     process.stdout.write(
-      `${JSON.stringify({ architecture: p.architecture, domains: d.domains, unreadable: d.unreadable, warnings: [...p.warnings, ...d.warnings] })}\n`
+      `${JSON.stringify({ architecture: p.architecture, domains: d.domains, unreadable: d.unreadable, warnings: p.warnings })}\n`
     )
     return undefined
   }

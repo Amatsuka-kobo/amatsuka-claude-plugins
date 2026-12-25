@@ -1,6 +1,6 @@
 {
   "name": "webcraft-scripts",
-  "version": "0.2.1-dev",
+  "version": "0.2.2-dev",
   "private": true,
   "type": "module",
   "scripts": { "build": "bun run build.ts" }

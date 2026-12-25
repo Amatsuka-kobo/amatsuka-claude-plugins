@@ -22,7 +22,7 @@ const OUTPUT_FORMAT = "## Output Format"
 
 const FORK_INSTRUCTION = {
   ja: (roleId: RoleId) =>
-    `split の分担を担う担い手として、依頼文の作業だけを行う。会話の履歴にあるオーケストレーターの規律のうち、委譲と pick-delegate に関するものは当てない。依頼文が指示したときを除き、Agent ツールでさらに委譲しない。\n役割 ID: ${roleId}`,
+    `split の分担を担う担い手として、依頼文の作業だけを行う。会話の履歴にあるオーケストレーターの規律のうち、委譲と pick-delegate に関するものは適用しない。依頼文が指示したときを除き、Agent ツールでさらに委譲しない。\n役割 ID: ${roleId}`,
   en: (roleId: RoleId) =>
     `As the worker for a split assignment, do only the work in the request. Do not apply the orchestrator rules in the conversation history that concern delegation and pick-delegate. Do not delegate further with the Agent tool unless the request tells you to.\nRole ID: ${roleId}`
 }

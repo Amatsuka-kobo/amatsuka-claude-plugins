@@ -102,7 +102,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 | 値 | 解き方 |
 | --- | --- |
 | `testsDir`・`runsDir` | `cd "<wt>" && codiel-run codiel-state.mjs config` の出力。`--sub` は付けない |
-| ARCHITECTURE のパスとドメインマップ | `codiel-run codiel-state.mjs doc-paths --dir '<main>'` の出力の `architecture` と `domains`。ARCHITECTURE を読むときは、返ったパスの `<main>` を `<wt>` に置き換える |
+| ARCHITECTURE のパスとドメインマップ | `codiel-run codiel-state.mjs doc-paths --dir '<main>'` の出力の `architecture` と `domains`。`architecture` が null なら、ARCHITECTURE のパスは「なし」とする。ARCHITECTURE を読むときは、返ったパスの `<main>` を `<wt>` に置き換える |
 | 出力の言語 | サブ intent の文書の frontmatter の `language`。無ければ `<plugin-root>/references/output-language.md` の「決め方」に従う。書くものと読むものの言語は、同じファイルに従う |
 | 実行モード | `<state>` の `domainMode`。無ければ、上の `domains` が null でないとき `mapped`、null のとき `unscoped` |
 | 課題とコードを置くサービス・画像の載せ方 | 依頼文の `ticket`・`vcs` と、`<state>` の `imageUpload`。手順ファイルがサービスの操作を呼ぶ見出しの名前は、下の「サービスの手順ファイル」のファイルを読んで解く |
@@ -128,7 +128,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 
 ### Bash の書き方
 
-- どの Bash の呼び出しも `cd "<wt>" && ` で始める。テスト・型検査・`node`・git・サービスの CLI のどれにも当てる。例外は、「前提の値」のドメインマップを読むコマンドだけである。
+- どの Bash の呼び出しも `cd "<wt>" && ` で始める。テスト・型検査・`node`・git・サービスの CLI のどれにも適用する。例外は、「前提の値」のドメインマップを読むコマンドだけである。
 - push と PR の操作は、それだけの Bash の呼び出しで実行する。`git add`・`git commit` などとつながない。形は、`vcs-<vcs>.md` の「push する」「PR を作る」の「サブの担当」の項に従う。
 - コマンドの引数(PR の題、コミットメッセージ、要約、検索する語)には、`git` の後ろに `push` が続く並びを書かない。検索する語などには、`gh` の後ろに `pr`・`issue` と `create`・`edit`・`new` が続く並びも書かない。
 - push と PR の操作の行の後ろに付けてよいのは、`2>&1`・`>/dev/null` と、`| tail`・`| head`・`| grep`・`| cat`・`| wc`・`| jq` だけである。`;`・`||`・変数・コマンド置換・サブシェル・ヒアドキュメント・バックスラッシュは使わない。

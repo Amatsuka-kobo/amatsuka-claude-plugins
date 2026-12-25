@@ -7,7 +7,12 @@ const DISCIPLINE = fs.readFileSync(
   "utf8"
 )
 
-const TRANSLATION_IDS = ["koto-dekiru", "dash-insert", "gawa-choice"]
+const TRANSLATION_IDS = [
+  "koto-dekiru",
+  "dash-insert",
+  "gawa-choice",
+  "ateru-apply"
+]
 
 // テスト側で表を読み直し、実装の読み取りと突き合わせる
 function avoidTable(): { category: string; words: string[] }[] {
@@ -38,6 +43,72 @@ function hitIds(rules: Rule[], text: string): string[] {
 const rules = buildRules(DISCIPLINE)
 const avoidRules = rules.filter((r) => r.id.startsWith("avoid:"))
 const literalRules = rules.filter((r) => r.id.startsWith("literal:"))
+
+describe("適用の意味の「当てる」", () => {
+  test.each([
+    "この規則を全プロジェクトに当てる",
+    "移行を検証環境に当てた",
+    "割引を金額に当てて計算する",
+    "設定を当てます",
+    "例外には当てない",
+    "先に当てれば済む",
+    "すべての行に当てられる",
+    "開発環境に当て、結果を見る",
+    "適用日を基準に当てる",
+    "手順のとおり当てる",
+    "書き手に規律を当てる",
+    "12月25日に本番DBへ当てた",
+    "その日に移行を当てる",
+    "こんな風に規則を当てる",
+    "パッチを配った後に設定を当てた",
+    "この行にのみ当てる",
+    "保存のとき当てる",
+    "手順の通り当てる",
+    "新しい当て方",
+    "設定の当て忘れ",
+    "後から当てにくい",
+    "結果を当て直す",
+    "規則の当て方",
+    "評価をもう一度当てる",
+    "規律を当て続ける",
+    "`rules.ts` の規則を本文に当てる"
+  ])("%s", (text) => {
+    expect(hitIds(rules, text)).toContain("ateru-apply")
+  })
+
+  test.each([
+    "担当を割り当てる",
+    "番号を割当てる",
+    "条件に当てはまる",
+    "枠に当てはめる",
+    "手当てをする",
+    "通知を当てにする",
+    "当てが外れる",
+    "当てもなく探す",
+    "原因を探し当てる",
+    "名前を言い当てた",
+    "預金を引き当てる",
+    "修正パッチを当てる",
+    "パッチを本番に当てる",
+    "植物に光を当てる",
+    "鉢を日に当てる",
+    "胸に手を当てて考える",
+    "答えを当てる",
+    "目当ての本",
+    "光の当て方を工夫する",
+    "当てたパッチを戻す",
+    "右手を当てる",
+    "冷たい手を当てる",
+    "強い風に当てないでください",
+    "朝日に当てる",
+    "素肌に当てる",
+    "漢字を当てる",
+    "当てずっぽうで答える",
+    "目も当てられない"
+  ])("拾わない: %s", (text) => {
+    expect(hitIds(rules, text)).not.toContain("ateru-apply")
+  })
+})
 
 describe("直訳語", () => {
   test("実物の規律の表から漢字・カタカナの語だけを規則にする", () => {
@@ -239,7 +310,7 @@ describe("避ける語", () => {
       expect(r.advice).toBe("語を消して具体的な事実・数値・条件を書く")
   })
 
-  test("避ける語の表が無い本文では、このファイルに定義した 3 型だけを返す", () => {
+  test("避ける語の表が無い本文では、rules.ts に定義した型だけを返す", () => {
     const only = buildRules("# 見出し\n\n本文だけ。\n")
     expect(only.map((r) => r.id).sort()).toEqual([...TRANSLATION_IDS].sort())
   })

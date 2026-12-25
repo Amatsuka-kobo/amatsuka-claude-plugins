@@ -98,7 +98,6 @@ function resolvePhysicalPath(base, p) {
   }
   return cur;
 }
-var LINK_SEPARATOR = process.platform === "win32" ? /[\\/]+/ : /\/+/;
 function pathKey() {
   return Object.keys(process.env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
 }
@@ -383,7 +382,6 @@ function readSubState(parent, sub) {
   st.ticketProject = parent.state.ticketProject;
   st.ticketHost = parent.state.ticketHost;
   st.imageUpload = parent.state.imageUpload;
-  st.knowledgeTarget = parent.state.knowledgeTarget;
   if (parent.state.domainMode)
     st.domainMode = parent.state.domainMode;
   else

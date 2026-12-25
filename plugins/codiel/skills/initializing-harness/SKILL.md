@@ -1,6 +1,6 @@
 ---
 name: initializing-harness
-description: Codiel のハーネス初期化で、セッション本体が .codiel/・config.json(連携するサービスの設定を含む)・.gitignore を生成・補完し、以前のバージョンが残した CLAUDE.md の Codiel セクション・旧ルール・旧 Raguel の設定を取り除くときに使う。/codiel:init が名指しで起動する。
+description: Codiel のハーネス初期化で、セッション本体が .codiel/・config.json(連携するサービスの設定とドメインマップを含む)・.gitignore を生成・補完し、以前のバージョンが残した CLAUDE.md の Codiel セクション・旧ルール・旧 Raguel の設定を取り除くときに使う。/codiel:init が名指しで起動する。
 ---
 
 # Codiel ハーネス初期化
@@ -9,9 +9,9 @@ description: Codiel のハーネス初期化で、セッション本体が .codi
 
 ## チェックリスト
 
-- [ ] 0. 現状調査(5点すべて揃っていれば「初期化済み。作業なし」と報告して終了する)
+- [ ] 0. 現状調査(6点すべて揃っていれば「初期化済み。作業なし」と報告して終了する)
 - [ ] 1. `.codiel/` の配置
-- [ ] 2. `.codiel/config.json` の整備(旧 Raguel の設定の撤去、連携するサービスの設定)
+- [ ] 2. `.codiel/config.json` の整備(旧 Raguel の設定の撤去、連携するサービスの設定、ドメインマップ)
 - [ ] 3. `.gitignore` の整備
 - [ ] 4. `CLAUDE.md` の旧セクション・旧 `.claude/rules/codiel.md` の削除、`codiel`・`story`・`subtask` ラベルの作成
 - [ ] 5. 検証
@@ -20,11 +20,11 @@ description: Codiel のハーネス初期化で、セッション本体が .codi
 ## 承認と既存記述の規律
 
 - ファイルの書き込み・新規作成・置換・削除とラベルの作成は、承認を聞く前に必ず対象を応答の本文に出してから承認を得る(既存への書き込みは差分、新規作成は全文、削除はパス、置換は変更前後、ラベルは作成コマンドを出す。AskUserQuestion の質問文や思考内の整理は提示に数えず、質問文には本文に出したどれを承認するかだけを書く)。
-- 既存ファイルの記述は、承認を得た不足分の追記、手順2(a) の `raguel` キーと `raguel.config.yaml` の削除、手順4の `CLAUDE.md` の旧セクションと旧 `.claude/rules/codiel.md` の削除、および `.codiel/config.json` が構文不正で読めないときに問題箇所と修正案を示して承認を得た該当キーのみの修復、手順2(b) の不正な値の修正を除き、削除・改変しない。
+- 既存ファイルの記述は、承認を得た不足分の追記、手順2(a) の `raguel` キーと `raguel.config.yaml` の削除、手順4の `CLAUDE.md` の旧セクションと旧 `.claude/rules/codiel.md` の削除、および `.codiel/config.json` が構文不正で読めないときに問題箇所と修正案を示して承認を得た該当キーのみの修復、手順2(b) の不正な値の修正、手順2(c) の形が誤った `domains` の修正を除き、削除・改変しない。
 
 ## 0. 現状調査
 
-下表の5点を確認し、欠けている項目に対応する手順だけを実施する(5点すべて揃っていれば何も書き込まず終了する)。
+下表の6点を確認し、欠けている項目に対応する手順だけを実施する(6点すべて揃っていれば何も書き込まず終了する)。
 
 | # | 確認対象 | 揃っている条件 |
 |---|---|---|
@@ -32,6 +32,7 @@ description: Codiel のハーネス初期化で、セッション本体が .codi
 | C | `.codiel/config.json`・`raguel.config.yaml` | `config.json` が JSON オブジェクトとして読め、`raguel` キーが無く、`raguel.config.yaml` が無い |
 | D | `.codiel/runs`・`.codiel/reports`・`.gitignore` | 2ディレクトリが存在し、`codiel-run codiel-state.mjs gitignore` の `missing` が空(`config.json` 不正で失敗したときは理由を控えて未充足とする) |
 | S | `.codiel/config.json` の `ticket`・`vcs` | `config.json` に `ticket` と `vcs` のキーがどちらもあり、`codiel-run codiel-state.mjs config` が成功し、手順2(b) の2の表で必要な値が揃っている |
+| M | `.codiel/config.json` の `domains` | `codiel-run codiel-state.mjs doc-paths` の `unreadable` が null である |
 | L | 連携するサービスの `codiel`・`story`・`subtask` ラベル | 下の L の対象ごとに、「リポジトリを確かめる」が確かめられないと返すか、「ラベルを確かめる」の結果に要るラベルそれぞれと一致する名前がある。対象が無ければ揃っている |
 
 - L の対象は、`config.json` の `ticket`・`vcs` で決まる。キーが無いときは `auto` とみなす。「リポジトリを確かめる」「ラベルを確かめる」「ラベルを作る」は、課題の対象では `../../references/services/ticket-<ticket>.md` の、PR の対象では `../../references/services/vcs-<vcs>.md` の見出しである(`auto` は `github` として読む)。対象が `ticketProject` のリポジトリのときは、その見出しに `ticketProject` を渡す。
@@ -43,15 +44,16 @@ description: Codiel のハーネス初期化で、セッション本体が .codi
   | `vcs` が `none` でない | カレントディレクトリ | `codiel` |
 
   見出しが「行わない」と書く対象は、揃っているとみなす。`auto` でない対象で「リポジトリを確かめる」が確かめられないと返したときは、揃っているとみなしたうえで、リポジトリを確かめられなかったことと理由を完了報告に書く。
-- `config` が失敗したままか、手順2(b) の2の表で必要な値が足りないまま終えたときは、初期化の欠落として報告する。
+- `config` が失敗したままか、手順2(b) の2の表で必要な値が足りないままか、形が誤った `domains` を直さないまま終えたときは、初期化の欠落として報告する。
 - 手順2(b) で値を書いたときは、L が揃っていても手順4(b) を行う。
 - 次は初期化の欠落に数えない。他が揃えば「初期化済み」とし、完了報告に経緯を添える。`vcs` の `codiel` ラベルには、pr フェーズか workflow フェーズで無ければ確認せずに作ることも添える。
   - 手順2(a) の `raguel` キー・`raguel.config.yaml` の削除拒否
   - 手順2(b) の `ticket`・`vcs` を書き加えることを断られた場合
-  - run が active・awaiting_human のため、`raguel` キーを残した場合と、無い `ticket`・`vcs` のキーをそのままにした場合
+  - 手順2(c) で、無い `domains` を書き加えることを断られた場合と、コードがまだ無い場合
+  - run が active・awaiting_human のため、`raguel` キーを残した場合と、無い `ticket`・`vcs`・`domains` のキーをそのままにした場合
   - 手順4(a) の削除拒否
   - 手順4(b) のラベル作成拒否・失敗
-- ARCHITECTURE は確認対象に含めず、作成と更新は metatron が行う。git 管理外でも警告を1行添えて実行する。
+- ARCHITECTURE.md は確認対象に含めず、作成と更新を行わない。git 管理外でも警告を1行添えて実行する。
 
 ## 1. `.codiel/` の配置
 
@@ -63,7 +65,7 @@ bash <plugin-root>/scripts/install-harness.sh
 
 ## 2. `.codiel/config.json` の整備
 
-`.codiel/config.json` の書き込みは run が active・awaiting_human でないときに行う。該当する run があるときは、(a) の `raguel` キーを残し、(b) を聞かずに飛ばして、どちらも完了報告に書く。
+`.codiel/config.json` の書き込みは run が active・awaiting_human でないときに行う。該当する run があるときは、(a) の `raguel` キーを残し、(b) を聞かずに飛ばし、(c) は案を作るだけで書かない。どれも完了報告に書く。
 
 ### (a) 旧 Raguel の設定の撤去
 
@@ -102,7 +104,7 @@ bash <plugin-root>/scripts/install-harness.sh
 3. 決めた値の差分をまとめて示し、承認を得て書く。差分と応答の本文では、URL の認証情報を `[伏せた値]` に置き換える。
 4. `codiel-state config` を実行する。失敗したら、理由に挙がった値を2と同じく聞き、差分の承認を得て直す。直すことを断られたら、(b) で書いた分を書く前の内容に戻す。
 
-次のどちらかのときは、書かずに (b) を終え、「## 3」の手順(`.gitignore` の整備)へ進む。`config` が失敗したままのときは `/codiel:run` を始められないこと、必要な値が足りないときはそのサービスを使えないことを、完了報告に書く。
+次のどちらかのときは、書かずに (b) を終え、(c) へ進む。`config` が失敗したままのときは `/codiel:run` を始められないこと、必要な値が足りないときはそのサービスを使えないことを、完了報告に書く。
 
 - 利用者が差分の承認か回答を断った
 - 利用者の構成に対応しておらず、ほかのサービスや自動判定を選ばない。対応していないのは、パスの下に置いた GitLab、`*.ghe.com` 以外の GitHub Enterprise Server、ホストの違う2つの GitLab か2つの Backlog のスペースに、チケットとコードを分けて置く構成、表に無いサービスである
@@ -117,6 +119,28 @@ bash <plugin-root>/scripts/install-harness.sh
   "hosts": {
     "gitlab": "https://gitlab.example.com",
     "backlog": "https://example.backlog.com"
+  }
+}
+```
+
+### (c) ドメインマップ
+
+ドメインマップは、担当範囲の名前をキー、その範囲のファイルの glob の配列を値にしたもので、`config.json` の `domains` に書く。`/codiel:run` は、これに沿って作業をドメインごとに分ける。手順0の M が揃っていれば (c) を飛ばす。`config.json` を JSON として読めないときは、修復を終えてから行い、修復を断られたら飛ばす。
+
+1. 次の順で、最初に当たったものから案を作る。
+   - `domains` の形が誤っている: 今の値の意図を保って形を直した案
+   - 旧ブロック(`metatron:domains` のコードブロック)がある: ブロックの中身をそのまま写した案。ブロックは消さない。旧ブロックは、今のディレクトリから git のルートまで上へ探して最初に見つかる `metatron.config.json` と同じフォルダの `ARCHITECTURE.md` にある。`metatron.config.json` が無ければ、git のルートの `ARCHITECTURE.md` を見る
+   - コードがまだ無い: 案を作らずに (c) を終える
+   - それ以外: 担当を分けたい単位(層や機能)ごとに、今あるディレクトリをまとめた案。分ける単位が無ければ `{ "generic": ["**"] }` とする
+2. 案の差分を示し、承認を得て書く。`domains` のほかのキーは変えない。断られたら書かずに終える。
+
+次は例示であり、値は実際のディレクトリに置き換える。
+
+```json
+{
+  "domains": {
+    "impl": ["src/**"],
+    "docs": ["docs/**", "README.md"]
   }
 }
 ```
@@ -140,6 +164,7 @@ bash <plugin-root>/scripts/install-harness.sh
 
 - 手順2(a): `raguel` キーを消したときは、`.codiel/config.json` を Read し、`raguel` キーが無く既存のほかのキーが不変で、JSON のオブジェクトとして読めること。`raguel.config.yaml` を消したときは、ファイルが無いこと。
 - 手順2(b): 値を書いたときは、`codiel-state config` が成功し、出力が書いた値と一致すること。
+- 手順2(c): 値を書いたときは、`codiel-state doc-paths` の `domains` が書いた値と一致すること。
 - 手順3: `codiel-state gitignore` の `missing` が空であること。
 - 手順4: (a) 削除時は、消したセクションの見出しの行とファイルが無く、`CLAUDE.md` のほかの箇所が不変であること、(b) 作成成功時は、作った先のリポジトリの「ラベルを確かめる」で、作ったラベルの名前を確認できること。
 
@@ -152,7 +177,9 @@ bash <plugin-root>/scripts/install-harness.sh
 - 配置・生成・追記・削除したファイルと skip した項目、未記入で残した項目
 - 承認されず残した `raguel` キー・`raguel.config.yaml`(Codiel は読まない旨)
 - 連携するサービスの設定(書いた値、断られて書かなかったこと、直さずに残した不正な値)
-- run が active・awaiting_human のため残した `raguel` キーと、書かなかったサービスの設定
+- ドメインマップの結果(書いた値、断られたか、コードが無くて書かなかったこと、直さずに残した誤った値)
+- `ARCHITECTURE.md` に残る `metatron:domains` のブロックは、Codiel が読まないので消してよいこと(マップを写したときだけ)
+- run が active・awaiting_human のため残した `raguel` キーと、書かなかったサービスの設定・ドメインマップ。ドメインマップは、書く JSON と、run の間も利用者が自分で書けること、書いた変更は run が終わるまでコミットせずに残すこと、adjust の間は `adjust-end` の後に書くことを添える
 - 承認されず残した `CLAUDE.md` の旧セクションと `.claude/rules/codiel.md`(残っていても run を始められる旨)
 - `codiel`・`story`・`subtask` ラベルの結果(未作成や失敗エラーと、作成する時点)
 - 変更ファイル(run 外のファイル)をコミットしたか利用者に任せたか

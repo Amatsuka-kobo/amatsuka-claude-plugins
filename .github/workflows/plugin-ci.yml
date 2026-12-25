@@ -1,7 +1,7 @@
 # 1つのプラグインの lint・型検査・テストを流し、ビルドしても配布物(scripts/・dist/)に差分が出ないことを確かめる。
 # プラグインごとのワークフロー(.github/workflows/<plugin>.yml)が、トリガーのパスとプラグイン名を渡して呼ぶ。
 # これらのワークフローはマージの必須の検査にしない。パスの指定で飛ばされた検査は Pending のままになり、必須にすると関係ない PR を止める。
-# ルートに lint・型検査・テスト・ビルドの設定ファイルを増やしたときは、17本のプラグインのワークフローの paths も直す。
+# ルートに lint・型検査・テスト・ビルドの設定ファイルを増やしたときは、16本のプラグインのワークフローの paths も直す。
 # bun.lock は paths に入れない。プラグインのバージョンを上げるだけで書き換わり、全プラグインの検査が動く。
 # そのため bun.lock だけを変える PR は検査されない。依存を更新したら手元で bun run build とテストを流し、配布物の差分もコミットする。
 name: plugin-ci
@@ -72,10 +72,6 @@ jobs:
       - name: lint
         if: runner.os == 'Linux'
         run: bun x biome check "plugins/$PLUGIN"
-      # ルートの lint スクリプトの後半と同じ。ARCHITECTURE の検査はプラグインごとに分けられないので、全プラグインのジョブで流す
-      - name: metatron check
-        if: runner.os == 'Linux'
-        run: node plugins/metatron/scripts/metatron.mjs check
       # ルートの tsconfig は全プラグインを含むので、include をこのプラグインに絞った設定を作って流す
       - name: typecheck
         if: runner.os == 'Linux'

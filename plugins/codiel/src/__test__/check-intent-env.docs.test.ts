@@ -2,21 +2,20 @@ import { expect, test } from "bun:test"
 import fs from "node:fs"
 import path from "node:path"
 import {
-  DOMAINS_ARCHITECTURE,
+  DOMAINS_CONFIG,
   gitRepo,
   INTENT_DOC,
-  mkdir,
   runScript,
   write
 } from "./helpers/check-intent-env-fixtures.js"
 
 // ---------------------------------------------------------------------------
-// ケース 11〜16e: projectDocs と文書パスの解決
+// ケース 11: projectDocs と文書パスの解決
 // ---------------------------------------------------------------------------
 
 test("T14 回帰 7: ドメインマップの読み取り事実は従来どおり返る", () => {
   const readable = gitRepo()
-  write(readable, "ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
+  write(readable, ".codiel/config.json", DOMAINS_CONFIG)
   const readableOut = runScript(readable)
   expect(readableOut.projectDocs.domainsReadable).toBe(true)
   expect(readableOut.projectDocs.domainCount).toBe(2)
@@ -31,101 +30,43 @@ test("ケース 11: ARCHITECTURE が無ければ projectDocs のパスは null",
   const dir = gitRepo()
   const out = runScript(dir)
   expect(out.projectDocs.architecture).toBe(null)
+  expect(out.configWarnings).toEqual([])
   expect(out.projectDocs.domainCount).toBe(0)
 })
 
-test("ケース 12: ドメイン定義ブロックが壊れた JSON でも exit 0", () => {
-  const dir = gitRepo()
-  write(
-    dir,
-    "ARCHITECTURE.md",
-    ["```json metatron:domains", '{ "frontend": [', "```", ""].join("\n")
-  )
-  const out = runScript(dir)
-  expect(out.projectDocs.domainsReadable).toBe(false)
-  expect(out.projectDocs.domainCount).toBe(0)
+test("ARCHITECTURE.md が使えないファイルなら null と警告を返す", () => {
+  const outside = write(gitRepo(), "x.md", "外\n")
+  const cases: [string, (link: string, dir: string) => void][] = [
+    ["外の既存ファイル", (link) => fs.symlinkSync(outside, link)],
+    ["外のまだ無いパス", (link) => fs.symlinkSync(`${outside}.none`, link)],
+    ["循環するリンク", (link) => fs.symlinkSync("ARCHITECTURE.md", link)],
+    ["中のまだ無いパス", (link) => fs.symlinkSync("none.md", link)],
+    ["フォルダ", (link) => fs.mkdirSync(link)]
+  ]
+  for (const [label, make] of cases) {
+    const dir = gitRepo()
+    make(path.join(dir, "ARCHITECTURE.md"), dir)
+    const out = runScript(dir)
+    expect(out.projectDocs.architecture, label).toBe(null)
+    expect(out.configWarnings, label).toHaveLength(1)
+  }
 })
 
-test("ケース 16a: 旧マーカー codiel:domains は読まない", () => {
+test("中を指すリンクの ARCHITECTURE.md は、ルートのパスを返す", () => {
   const dir = gitRepo()
-  write(
-    dir,
-    "ARCHITECTURE.md",
-    [
-      "```json codiel:domains",
-      '{ "frontend": ["src/app/**"] }',
-      "```",
-      ""
-    ].join("\n")
-  )
+  write(dir, "docs/arch.md", "# ARCHITECTURE\n")
+  fs.symlinkSync("docs/arch.md", path.join(dir, "ARCHITECTURE.md"))
   const out = runScript(dir)
-  expect(out.projectDocs.domainsReadable).toBe(false)
-  expect(out.projectDocs.domainCount).toBe(0)
-})
-
-test("ケース 16b: paths.architecture に挙げたフォルダの文書は正本を変えない", () => {
-  const dir = gitRepo()
-  write(
-    dir,
-    "metatron.config.json",
-    JSON.stringify({
-      version: 1,
-      paths: { architecture: "arch/ARCHITECTURE.md" }
-    })
-  )
-  write(dir, "arch/ARCHITECTURE.md", "フォルダの文書\n")
-  write(dir, "ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
-
-  const out = runScript(dir)
-  expect(out.docRoot).toBe(dir)
   expect(out.projectDocs.architecture).toBe(path.join(dir, "ARCHITECTURE.md"))
-  expect(out.projectDocs.domainsReadable).toBe(true)
   expect(out.configWarnings).toEqual([])
 })
 
-test("ケース 16c: metatron.config.json が無ければ既定値で解決する", () => {
-  const dir = gitRepo()
-  write(dir, "ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
-  const out = runScript(dir)
-  expect(out.projectDocs.architecture).toBe(path.join(dir, "ARCHITECTURE.md"))
-  // 設定ファイルが無いことはエラーではなく、報告もしない(契約 §2)
-  expect(out.configWarnings).toEqual([])
-})
-
-test("ケース 16d: サブディレクトリの metatron.config.json は docRoot を repoRoot と分ける", () => {
-  const dir = gitRepo()
-  const sub = mkdir(dir, "packages/app")
-  write(
-    dir,
-    "packages/app/metatron.config.json",
-    JSON.stringify({ version: 1 })
-  )
-  write(dir, "packages/app/ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
-  write(dir, "ARCHITECTURE.md", "ルート側は docRoot ではない\n")
-
-  const out = runScript(sub)
-  expect(out.docRoot).toBe(sub)
-  expect(out.repoRoot).toBe(dir)
-  expect(out.projectDocs.architecture).toBe(path.join(sub, "ARCHITECTURE.md"))
-  expect(out.projectDocs.domainsReadable).toBe(true)
-})
-
-test("ケース 16e: paths が絶対パス / ルート脱出なら既定値に落ち理由を返す", () => {
-  const dir = gitRepo()
-  write(
-    dir,
-    "metatron.config.json",
-    JSON.stringify({
-      version: 1,
-      paths: { architecture: "/etc/ARCHITECTURE.md" }
-    })
-  )
-  write(dir, "ARCHITECTURE.md", DOMAINS_ARCHITECTURE)
-
-  const out = runScript(dir)
-  expect(out.projectDocs.architecture).toBe(path.join(dir, "ARCHITECTURE.md"))
-  expect(out.configWarnings.length).toBe(1)
-  expect(out.configWarnings[0]).toContain("architecture")
+test("projectDocs の項目", () => {
+  expect(Object.keys(runScript(gitRepo()).projectDocs).sort()).toEqual([
+    "architecture",
+    "domainCount",
+    "domainsReadable"
+  ])
 })
 
 // ---------------------------------------------------------------------------

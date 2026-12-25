@@ -20,8 +20,6 @@ const INIT_FLAGS = [
   "github",
   "--scale",
   "standard",
-  "--knowledge-target",
-  "metatron",
   "--image-upload",
   "gh-attach,browser"
 ]
@@ -35,8 +33,6 @@ const INIT_FLAGS_LIGHT = [
   "github",
   "--scale",
   "light",
-  "--knowledge-target",
-  "metatron",
   "--image-upload",
   "gh-attach,browser"
 ]

@@ -9,8 +9,8 @@ import {
   patchState,
   RECORDED,
   setupRun,
-  writeArchitecture,
-  writeConfig
+  writeConfig,
+  writeDomains
 } from "./helpers/guard-write-fixtures.js"
 
 // ---------------------------------------------------------------------------
@@ -27,7 +27,7 @@ const RUN_DOC = (name: string) => `docs/codiel/runs/demo/${name}`
 function setupMappedRun(phase: string): string {
   const root = setupRun()
   advanceRunTo(root, phase)
-  writeArchitecture(root, { x: ["src/x/**"] })
+  writeDomains(root, { x: ["src/x/**"] })
   patchState(root, (s) => {
     s.domainMode = "mapped"
     s.domain = "x"

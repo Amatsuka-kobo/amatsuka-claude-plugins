@@ -63,7 +63,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 
    手順1・2のコマンドのどれかが非ゼロで終わったとき、または出力が JSON として解析できないときは、標準エラー出力を示してプラグインの再インストールか再ビルドを案内し、run を作らず止める。ただし、`config` と `gitignore` が `.codiel/config.json` の不正で終了コード1になったときは、標準エラー出力の理由を控えて C・D の欠落として扱い、手順6の行1で `.codiel/config.json` の修正か `/codiel:init` の再実行を案内して止める。
 
-3. 手順2の出力から次の値を決めて固定する。新規 run では `capturing-intent` が `codiel-state init` の `--ticket`・`--vcs`・`--image-upload`・`--knowledge-target`・`--domain-mode` に渡す(再開時の再判定は `references/resume.md` に従う)。
+3. 手順2の出力から次の値を決めて固定する。新規 run では `capturing-intent` が `codiel-state init` の `--ticket`・`--vcs`・`--image-upload`・`--domain-mode` に渡す(再開時の再判定は `references/resume.md` に従う)。
 
    | 項目 | 判断 |
    | --- | --- |
@@ -71,7 +71,6 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
    | コードを置くサービス `vcs` | `config` の `vcs` を、`ticket` と同じに決める |
    | `imageUpload.ghAttach` | `ticket` か `vcs` が `github` かつ `ghAttachSupported` が `true` なら `true`、それ以外は `false` |
    | `imageUpload.browser` | `ticket` か `vcs` が `github` かつセッションでブラウザを操作できるツールが使えるなら `true`、それ以外は `false` |
-   | `knowledgeTarget` | `projectDocs.architecture` が非 null かつ `projectDocs.metatronConfig` が `true` なら `metatron`、それ以外は `intents` |
 
    `config` の `ticket`・`vcs` に `auto`・`none` 以外の値が書かれているときは、そのサービスを使えることを確かめる。使えなければ `none` に替えずに止め、足りないものと直し方を示す。新規 run は作らず、既存 run は `stop` せず状態を保って終了する。
 
@@ -97,11 +96,20 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
    | # | 条件 | 判断 |
    | --- | --- | --- |
    | 1 | C・D のいずれかが欠けている | 欠けた項目(C は読めない `.codiel/config.json`、D は不足している `.gitignore` の行)を名指しし、`/codiel:init` を案内して止める |
-   | 2 | `state.domainMode` が `mapped` なのに再開時に `unreadable !== null` | 止めてユーザーに確認する(暗黙にモードを変えない) |
+   | 2 | `state.domainMode` が `mapped` なのに再開時に `unreadable !== null` | 止めて「旧ブロックの案内」を行い、ユーザーに確認する(暗黙にモードを変えない) |
    | 3 | `state.domainMode` の記録がある(行2以外) | 記録された値で開始・続行する(`unscoped` ならマップが読めても維持する) |
    | 4 | `unreadable === null` | `mapped` で開始する |
-   | 5 | `unreadable` が `architecture_missing` または `block_missing` | 「ドメインごとの担当範囲を持たせずに実行してよいか」を確認し、許可されたら恒久ファイルを作らず state にだけ記録して `unscoped` で開始・続行する。不許可なら理由(`architecture_missing` か `block_missing`)を示してドメインマップの用意を案内し、新規 run は作らず、既存 run は `stop` せず状態を保って終了する |
-   | 6 | `unreadable` が `invalid_json`・`invalid_shape`・`read_error`・`outside_root` | 読めない理由と `warnings` 全文を示し、(a) マップを修復して再実行する、(b) この run に限り `unscoped` へ切り替える、をユーザーに選ばせる |
+   | 5 | `unreadable` が `domains_missing` | 「旧ブロックの案内」を行う。当たらなければ、`/codiel:init` でマップを作れることを伝える。続けて「ドメインごとの担当範囲を持たせずに実行してよいか」を確認し、許可されたら恒久ファイルを作らず state にだけ記録して `unscoped` で開始・続行する。不許可なら、新規 run は作らず、既存 run は `stop` せず状態を保って終了する |
+   | 6 | `unreadable` が `invalid_shape`・`read_error` | 読めない理由を示し、(a) マップを修復して再実行する、(b) この run に限り `unscoped` へ切り替える、をユーザーに選ばせる。(a) は「マップの直し方」に従う |
+
+   旧ブロックの案内は、旧ブロック(`metatron:domains` のコードブロック)があるときに行う。旧ブロックは、今のディレクトリから git のルートまで上へ探して最初に見つかる `metatron.config.json` と同じフォルダの `ARCHITECTURE.md` にある。`metatron.config.json` が無ければ、git のルートの `ARCHITECTURE.md` を見る。マップの置き場が `.codiel/config.json` の `domains` に変わったことを伝え、ブロックの中身を値にした `domains` のJSONを示して、「マップの直し方」を案内する。
+
+   マップの直し方は、`status` が `active` か `awaiting_human` の run の有無で分ける。
+
+   - 無いときは、`/codiel:init` で書けることを伝える。
+   - あるときは、`config.json` に書く内容を示し、ユーザーが自分で書いて `/codiel:run` を実行するよう伝える。旧ブロックが無ければ、今あるディレクトリから作った案を示す。run の間は、AIによる `config.json` への書き込みをhookが止める。
+   - 書いた `config.json` は、run が終わるまでコミットせずに残す。途中でコミットすると、後のフェーズの `start-phase` が連続性の検査で失敗する。例外として、フェーズを戻す `adjust-end --to <フェーズ>` と `reopen` の前には、退避せずにコミットする。run が終わった後に、ユーザーがベースブランチでコミットするか、run ブランチでコミットして push するよう、案内と結果レポートに書く。
+   - `state.adjust` がある run では、行2・行5・行6で止めずに adjust を続け、`adjust-end` の後に案内する。adjust の間に `config.json` が変わると、`adjust-end --to continue` が失敗する。
 
 7. 手順1の `warnings` や手順2の `configWarnings` が空でなければ、全文をユーザーに示してから進む(警告だけでは止めない)。
 8. `codiel-run codiel-state.mjs get --active` の出力のうち、`legacyRuns`(古い置き場 `.codiel/runs/<slug>/try-<n>/` の run)を確かめる。
@@ -272,7 +280,7 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
 各フェーズの作業は単位に分けて契約を作る。委譲するかと委譲先はセッションの運用方針に従う(依頼文の前後に運用方針の項目を足してよい)。
 
 - オーケストレーターは、委譲先だけが使うスキルの本文と観点ファイルを読まず、契約にパスだけを書く(`Glob` か `ls` でファイル名を確かめる)。例外は、自分でその単位を作業するときと、軽量の経路(`scale: light`)の仕様のディレクトリの同定で `writing-test-specs` の ID と作る仕様の規則のセクション(`## 仕様のディレクトリの ID と置き場`・`## 画面名の決め方と作る仕様の規則`)だけを読むときと、design で新しい画面の名前を決めるために `## 画面名の決め方と作る仕様の規則` だけを読むときである。
-- 自分で作業するときも契約の書いてよい範囲と報告を守る(書いてよい範囲は単位の作業だけに当て、前後の `codiel-state`・マージ・自分のテスト実行には当てない)。
+- 自分で作業するときも契約の書いてよい範囲と報告を守る(書いてよい範囲は単位の作業だけに適用し、前後の `codiel-state`・マージ・自分のテスト実行には適用しない)。
 - プロジェクトの test コマンドと `units/` の仕様のディレクトリのテストはオーケストレーターが自分で実行し、`e2e/` の実行は仕様のディレクトリごとの単位にする。
 
 ### 作業の契約

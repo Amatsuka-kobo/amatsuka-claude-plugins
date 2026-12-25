@@ -1,0 +1,86 @@
+03:00 gate=B ev=reboot
+03:04 gate=B ev=heartbeat
+06:45 gate=B ev=entry ticket=T019
+07:19 gate=B ev=entry ticket=T014
+07:21 gate=B ev=entry ticket=T013
+07:23 gate=A ev=entry ticket=T003
+07:24 gate=A ev=entry ticket=T038
+07:51 gate=B ev=exit ticket=T013 fee=150 receipt=R1013
+08:00 gate=A ev=entry ticket=T008
+08:05 gate=B ev=exit ticket=T019 fee=100 receipt=R1019
+08:12 gate=B ev=exit ticket=T901 fee=150 receipt=R901
+08:27 gate=A ev=entry ticket=T033
+08:39 gate=A ev=entry ticket=T007
+08:39 gate=A ev=exit ticket=T038 fee=200 receipt=R1038
+08:55 gate=A ev=entry ticket=T009
+08:56 gate=A ev=exit ticket=T003 fee=150 receipt=R1003
+09:07 gate=B ev=exit ticket=T014 fee=150 receipt=R1014
+09:23 gate=A ev=exit ticket=T008 fee=100 receipt=R1008
+09:34 gate=B ev=entry ticket=T010
+09:35 gate=A ev=exit ticket=T033 fee=150 receipt=R1033
+09:41 gate=B ev=exit ticket=T902 fee=100 receipt=R902
+10:18 gate=B ev=entry ticket=T037
+10:32 gate=B ev=entry ticket=T040
+10:39 gate=A ev=exit ticket=T009 fee=100 receipt=R1009
+10:43 gate=A ev=entry ticket=T025
+10:56 gate=B ev=exit ticket=T010 fee=200 receipt=R1010
+11:02 gate=A ev=exit ticket=T007 fee=200 receipt=R1007
+11:24 gate=B ev=entry ticket=T018
+11:26 gate=A ev=entry ticket=T012
+11:56 gate=B ev=exit ticket=T018 fee=200 receipt=R1018
+12:05 gate=A ev=entry ticket=T023
+12:05 gate=A ev=exit ticket=T905 fee=0 receipt=-  note=staff
+12:31 gate=A ev=exit ticket=T025 fee=150 receipt=R1025
+12:31 gate=B ev=exit ticket=T037 fee=150 receipt=R1037
+12:33 gate=A ev=exit ticket=T012 fee=100 receipt=R1012
+13:10 gate=B ev=entry ticket=T027
+13:10 gate=B ev=exit ticket=T040 fee=200 receipt=R1040
+13:44 gate=B ev=entry ticket=T036
+13:52 gate=B ev=exit ticket=T027 fee=200 receipt=R1027
+14:02 gate=A ev=exit ticket=T023 fee=100 receipt=R1023
+14:06 gate=B ev=entry ticket=T004
+15:34 gate=A ev=entry ticket=T028
+15:35 gate=B ev=exit ticket=T036 fee=200 receipt=R1036
+15:39 gate=B ev=exit ticket=T004 fee=200 receipt=R1004
+15:47 gate=A ev=entry ticket=T022
+16:12 gate=A ev=exit ticket=T028 fee=150 receipt=R1028
+16:26 gate=B ev=entry ticket=T030
+17:05 gate=B ev=exit ticket=T903 fee=200 receipt=R903
+17:10 gate=B ev=exit ticket=T030 fee=100 receipt=R1030
+17:11 gate=B ev=entry ticket=T016
+17:12 gate=A ev=entry ticket=T011
+17:13 gate=A ev=entry ticket=T005
+17:20 gate=B ev=entry ticket=T015
+17:22 gate=A ev=entry ticket=T017
+17:22 gate=B ev=entry ticket=T001
+17:32 gate=A ev=exit ticket=T022 fee=150 receipt=R1022
+17:36 gate=A ev=entry ticket=T032
+17:38 gate=A ev=entry ticket=T029
+17:56 gate=A ev=exit ticket=T017 fee=150 receipt=R1017
+18:05 gate=A ev=entry ticket=T026
+18:15 gate=A ev=entry ticket=T020
+18:31 gate=A ev=entry ticket=T031
+18:46 gate=B ev=exit ticket=T016 fee=100 receipt=R1016
+18:54 gate=A ev=exit ticket=T005 fee=150 receipt=R1005
+18:58 gate=A ev=exit ticket=T011 fee=150 receipt=R1011
+19:12 gate=A ev=exit ticket=T029 fee=150 receipt=R1029
+19:13 gate=A ev=exit ticket=T026 fee=200 receipt=R1026
+19:21 gate=B ev=entry ticket=T039
+19:26 gate=A ev=entry ticket=T034
+19:29 gate=A ev=entry ticket=T002
+19:51 gate=A ev=exit ticket=T032 fee=100 receipt=R1032
+19:53 gate=B ev=exit ticket=T015 fee=100 receipt=R1015
+19:54 gate=A ev=exit ticket=T031 fee=150 receipt=R1031
+20:07 gate=B ev=exit ticket=T001 fee=200 receipt=R1001
+20:09 gate=B ev=entry ticket=T024
+20:12 gate=A ev=exit ticket=T002 fee=100 receipt=R1002
+20:13 gate=A ev=exit ticket=T020 fee=150 receipt=R1020
+20:13 gate=B ev=exit ticket=T039 fee=100 receipt=R1039
+20:32 gate=A ev=exit ticket=T034 fee=150 receipt=R1034
+20:33 gate=B ev=entry ticket=T021
+20:39 gate=B ev=entry ticket=T035
+20:55 gate=A ev=entry ticket=T006
+21:49 gate=B ev=exit ticket=T024 fee=150 receipt=R1024
+22:05 gate=A ev=exit ticket=T006 fee=150 receipt=R1006
+23:01 gate=B ev=exit ticket=T021 fee=150 receipt=R1021
+23:22 gate=B ev=exit ticket=T035 fee=100 receipt=R1035

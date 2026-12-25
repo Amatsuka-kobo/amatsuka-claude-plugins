@@ -68,6 +68,16 @@ function hasDanglingLink(abs) {
   }
 }
 var STATE_JSON_PATH_RE = /[/\\]\.codiel[/\\]runs[/\\].+[/\\](state\.json|archive[/\\][^/\\]+\.json)$/iu;
+function windowsCanonicalPath(abs) {
+  const p = abs.replace(/^[/\\]{2}[?.][/\\](?=[a-z]:)/i, "");
+  const { root } = path.win32.parse(p);
+  const rest = p.slice(root.length).replace(/[^/\\]+/g, (seg) => {
+    if (seg === "." || seg === "..")
+      return seg;
+    return seg.replace(/:.*$/s, "").replace(/[. ]+$/, "").replace(/^.*~\d+\.jso$/i, "state.json").replace(/^codiel~\d+$/i, ".codiel");
+  });
+  return root + rest;
+}
 function isUnder(p, dir) {
   const rel = path.relative(dir, p);
   return rel === "" || rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
@@ -102,6 +112,9 @@ function resolvePhysicalPath(base, p) {
   }
   return cur;
 }
+function isPlainObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
 function realpathOrSelf(dir) {
   try {
     return fs.realpathSync(dir);
@@ -109,7 +122,6 @@ function realpathOrSelf(dir) {
     return dir;
   }
 }
-var LINK_SEPARATOR = process.platform === "win32" ? /[\\/]+/ : /\/+/;
 function pathKey() {
   return Object.keys(process.env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
 }
@@ -144,6 +156,20 @@ function gitRevParse(cwd, args) {
 function findRepoRoot(startDir) {
   const start = realpathOrSelf(path.resolve(startDir));
   return gitToplevel(start) ?? start;
+}
+function readConfigObject(codielRoot) {
+  const file = path.join(codielRoot, ".codiel", "config.json");
+  if (!fs.existsSync(file))
+    return {};
+  let cfg;
+  try {
+    cfg = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    throw new Error(`${file} を JSON として読めません`);
+  }
+  if (!isPlainObject(cfg))
+    throw new Error(`${file} は JSON のオブジェクトにしてください`);
+  return cfg;
 }
 function findProjectRoot(startDir) {
   let dir = startDir;
@@ -384,20 +410,6 @@ function readCodielDirs(codielRoot) {
   const { testsDir, runsDir } = readConfigDirs(codielRoot, false);
   return { testsDir, runsDir };
 }
-function readConfigObject(codielRoot) {
-  const file = path2.join(codielRoot, ".codiel", "config.json");
-  if (!fs2.existsSync(file))
-    return {};
-  let cfg;
-  try {
-    cfg = JSON.parse(fs2.readFileSync(file, "utf8"));
-  } catch {
-    throw new Error(`${file} を JSON として読めません`);
-  }
-  if (typeof cfg !== "object" || cfg === null || Array.isArray(cfg))
-    throw new Error(`${file} は JSON のオブジェクトにしてください`);
-  return cfg;
-}
 function readConfigDirs(codielRoot, withBasic) {
   const obj = readConfigObject(codielRoot);
   return {
@@ -433,7 +445,6 @@ function readSubState(parent, sub) {
   st.ticketProject = parent.state.ticketProject;
   st.ticketHost = parent.state.ticketHost;
   st.imageUpload = parent.state.imageUpload;
-  st.knowledgeTarget = parent.state.knowledgeTarget;
   if (parent.state.domainMode)
     st.domainMode = parent.state.domainMode;
   else
@@ -548,17 +559,18 @@ try {
   if (!filePath)
     pass();
   const abs = path3.resolve(cwd, filePath);
-  const isStateFile = (p) => path3.basename(p) === "state.json" || path3.basename(path3.dirname(p)) === "archive" && p.endsWith(".json");
+  const isStateFile = (p) => /[/\\](state\.json|archive[/\\][^/\\]+\.json)$/iu.test(p);
   const mainRoot = findMainRoot(cwd);
   const runsDirs = [
     path3.join(mainRoot, ".codiel", "runs"),
     resolvePhysicalPath(mainRoot, path3.join(".codiel", "runs"))
   ];
-  if ([
-    abs,
-    resolvePhysicalPath(cwd, filePath),
-    resolvePhysicalPath(cwd, abs)
-  ].some((p) => STATE_JSON_PATH_RE.test(p) || isStateFile(p) && runsDirs.some((d) => p !== d && isUnder(p, d))))
+  const raw = path3.isAbsolute(filePath) ? filePath : `${cwd}${path3.sep}${filePath}`;
+  if ([raw, abs, windowsCanonicalPath(raw), windowsCanonicalPath(abs)].flatMap((p) => [
+    path3.resolve(cwd, p),
+    resolvePhysicalPath(cwd, p),
+    resolvePhysicalPath(cwd, path3.resolve(cwd, p))
+  ]).some((p) => STATE_JSON_PATH_RE.test(p) || isStateFile(p) && runsDirs.some((d) => p !== d && isUnder(p, d))))
     emit("deny", "state.json とサブの archive/*.json は codiel-state スクリプト経由でのみ変更できます(フェーズ飛ばし・ゲート偽装の防止)");
   const run = findActiveRun(mainRoot);
   if (run && (CODIEL_CONFIG_RE.test(abs) || CODIEL_CONFIG_RE.test(realpathOrAncestor(abs))))
@@ -573,10 +585,10 @@ try {
     try {
       st = readSubState({ statePath: run.statePath, state: run.state }, sub.slug);
     } catch (e) {
-      emit("deny", `サブ intent ${sub.slug} の state を読めないため、書き込みを拒否しました(${e.message})。テストの保護を当てるフェーズが分かりません。state を直さずに、人に state の不具合として知らせてください`);
+      emit("deny", `サブ intent ${sub.slug} の state を読めないため、書き込みを拒否しました(${e.message})。テストの保護を適用するフェーズが分かりません。state を直さずに、人に state の不具合として知らせてください`);
     }
     if (typeof st !== "object" || st === null || typeof st.phases !== "object" || st.phases === null || st.phase !== null && typeof st.phases[st.phase] !== "object")
-      emit("deny", `サブ intent ${sub.slug} の state の形が欠けているため、書き込みを拒否しました。テストの保護を当てるフェーズが分かりません。state を直さずに、人に state の不具合として知らせてください`);
+      emit("deny", `サブ intent ${sub.slug} の state の形が欠けているため、書き込みを拒否しました。テストの保護を適用するフェーズが分かりません。state を直さずに、人に state の不具合として知らせてください`);
   }
   const phase = st.phase;
   const repoRoot = findRepoRoot(mainRoot);

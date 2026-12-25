@@ -206,18 +206,6 @@ type Fixture = {
  * 最小の入力では何も出さずに終わるプラグインに、出力を返す入力を1行ずつ与える。
  * 出力が無いと、hook が本来の処理まで進んだかを確かめられない。キーは「プラグイン イベント matcher」
  */
-const architecture = "# ARCHITECTURE\n\n## システム概要\n\nスモーク用。\n"
-// metatron は paths.architecture に挙げたフォルダのファイルを扱うときに本文を載せる
-const metatronFolder: Fixture = {
-  input: { tool_input: { file_path: "pkg/a.ts" } },
-  files: {
-    "metatron.config.json": JSON.stringify({
-      paths: { architecture: ["pkg/ARCHITECTURE.md"] }
-    }),
-    "pkg/ARCHITECTURE.md": architecture,
-    "pkg/a.ts": ""
-  }
-}
 // native-japanese は書き込んだ日本語の違反を差し戻す
 const nativeJapaneseCheck: Fixture = {
   input: {
@@ -268,10 +256,6 @@ const fixtures: Record<string, Fixture> = {
   },
   "guidepost Stop": { files: guidepostQuestion },
   "guidepost PreToolUse *": { files: guidepostQuestion },
-  "metatron SubagentStart": { files: { "ARCHITECTURE.md": architecture } },
-  "metatron PreToolUse Read|Write|Edit|NotebookEdit|Bash": metatronFolder,
-  "metatron grok PreToolUse ^(read_file|write|search_replace|run_terminal_command|Read|Write|Edit|NotebookEdit|Bash)$":
-    metatronFolder,
   "native-japanese PostToolUse ^(Write|Edit|MultiEdit|NotebookEdit|mcp__.+__(replace_content|replace_symbol_body|insert_after_symbol|insert_before_symbol|replace_in_files|create_text_file|replace_lines|insert_at_line))$":
     nativeJapaneseCheck,
   "native-japanese grok PostToolUse ^(write|search_replace|Write|Edit|MultiEdit)$":
@@ -308,12 +292,6 @@ const SILENT_HOOKS = [
   "codiel-PreToolUse-1-0",
   "codiel-PermissionRequest-0-0",
   "codiel-Stop-0-0",
-  // 注入済みの記録を消すだけ
-  "metatron-SessionStart-1-0",
-  "metatron-PostCompact-0-0",
-  "metatron-grok-SessionStart-0-0",
-  "metatron-grok-PostCompact-0-0",
-  "metatron-grok-PostCompact-0-1",
   // レビューの材料をファイルに書くだけ
   "pitcrew-SubagentStop-0-0",
   "pitcrew-PostToolUse-0-0",

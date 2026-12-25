@@ -39,29 +39,40 @@ Claude Code 本体は実行環境を同梱しないため、未導入の場合�
 ### `/codiel:init`
 
 対象プロジェクトに Codiel ハーネスを初期化します。
-`.codiel/config.json`(testsDir・runsDir・連携するサービス)と `.gitignore` の Codiel 用の行、
+`.codiel/config.json`(testsDir・runsDir・連携するサービス・ドメインマップ)と `.gitignore` の Codiel 用の行、
 `.codiel/` 配下のディレクトリを用意します。`.gitignore` に足す行は差分を示して承認を得てから書きます。
-既存ファイルへの変更は不足分の追記を基本とし、次の 5 つだけを承認を得てから行うため、再実行は安全です。
+既存ファイルへの変更は不足分の追記を基本とし、次の 6 つだけを承認を得てから行うため、再実行は安全です。
 
 - 以前のバージョンが `CLAUDE.md` に書いた `## Codiel` と `## Codiel ハーネス運用ルール` の削除
 - 以前のバージョンが置いた `.claude/rules/codiel.md` の削除
 - 以前のバージョンが書いた設定の撤去(「以前の版からの移行」の 1.4 の項目を参照)
 - `.codiel/config.json` が構文不正で読めないときの、問題箇所と修正案を示した該当キーだけの修復
 - `.codiel/config.json` の `ticket`・`vcs`・`ticketProject`・`hosts` に使えない値があるときの修正
+- `.codiel/config.json` の `domains` の形が誤っているときの修正
 
 内部では `initializing-harness` スキルの手順に従います。
 
-Codiel は単体で完結します。技術スタック・ディレクトリ構成・禁止事項・変更時の追随といった、より豊かな
-前提をプロジェクトに持たせたい場合は、ARCHITECTURE を専門に扱う metatron の併用を
-検討してください。ARCHITECTURE は metatron の資産で、読み方と更新の仕方は metatron が伝えます。
-Codiel が使うのは、ARCHITECTURE のドメインマップ(開発手順書のドメイン分割と、担当に渡す担当範囲に使う)と、review で
-ARCHITECTURE と実装の食い違いを見ることの 2 つだけです。読むのは、`metatron.config.json` の `document` で選んだリポジトリのルートの文書だけです。
-選べるのは `ARCHITECTURE.md`・`CLAUDE.md`・`AGENTS.md` で、設定が無ければ `ARCHITECTURE.md` を読みます。
-選んだ文書にドメインマップが無いと、ドメインごとの担当範囲を渡せません。
-metatron 0.6 までのように `docs/ARCHITECTURE.md` などに置いたままだとドメインマップを読めず、ドメインごとの担当範囲を渡せません。
-選んだ文書が `metatron.config.json` のあるフォルダの外を指すシンボリックリンクのときも読まず、同じくドメインごとの担当範囲を渡せません。
-`metatron.config.json` が外を指すシンボリックリンクのときは、読まずに既定値を使い、警告を出します。
-metatron を併用するときは 0.7.0 以上と組で使い、`/metatron:update` で文書をルートへ移してください。
+Codiel は、作業をドメイン(フロントエンド・サーバー・文書などの担当範囲)ごとに分けます。
+どのファイルがどのドメインに属すかは、`.codiel/config.json` の `domains` に書いたドメインマップで決まります。
+`/codiel:init` がフォルダの構成から案を作り、承認を得て書きます。自分で書くこともできます。
+
+```json
+{
+  "domains": {
+    "impl": ["src/**"],
+    "docs": ["docs/**", "README.md"]
+  }
+}
+```
+
+ドメインマップが無いときは、担当範囲を分けずに進めてよいかを `/codiel:run` が確かめます。
+新しいフォルダを作った run では、run を終えてからマップに加えてください。
+
+リポジトリのルートに `ARCHITECTURE.md` があれば、Codiel は次の2つに使います。無くても動きます。
+リポジトリの外を指すシンボリックリンクのときは、読まずに警告を出します。
+
+- review で、`ARCHITECTURE.md` と実装の食い違いを確かめる
+- 設計資料の `docs/intents/design/architecture.md` に、コードの層とディレクトリ構成を重ねて書かない
 
 Codiel は `docs/intents/domains/` に持続層を持ちます。領域ごとに 1 ファイルで、intent をまたいで効き続ける
 意図的な制約と、run で起きた失敗の記録を蓄積します。intent-sync は、今回の run の変更で古くなった
@@ -124,7 +135,7 @@ run があれば自動的に再開します。人の確認を待って `awaiting
 [test-code]      仕様のディレクトリごとに worktree でテストコードを実装より先に書き、
                  失敗すること(Red)を確認してから run ブランチへマージ。全ディレクトリのマージ後に、
                  差分のレビューを 1 回だけ行い、採った指摘を直す(直すと名指ししたテストと、テストの
-                 無いコードの変更前の振る舞いを固定するテストには、Red を当てない場合がある)
+                 無いコードの変更前の振る舞いを固定するテストには、Red を求めない場合がある)
 [implement]      依存の無い開発ステップを wave(worktree の並列グループ)ごとに実装し、
                  通すテスト(ユニットと E2E)を Green にする。全ステップの後に保守性の観点のレビューを
                  1 回だけ行い、採った指摘を直す
@@ -314,6 +325,7 @@ run の途中で書き換えると、テストの保護が外れます。進行�
 `testsDir` と `runsDir` を書き換えるのは、run を止めるか終えてからにしてください。
 値を書き換えると `.gitignore` の E2E の行が合わなくなり、`/codiel:run` が止まります。そのときは
 `/codiel:init` をやり直すと新しい行が足されます。古い行は残るので、消すかどうかは利用者が決めてください。
+`/codiel:run` か `/codiel:init` がドメインマップを書くよう案内したときは、run の途中でも、利用者が `domains` だけを書いて構いません。書いた変更は、run が終わるまでコミットせずに残してください。
 
 E2E のテストは実行のたびに、仕様のディレクトリの `reports/` へ `results.json` と、成功なら `summary.md`、
 失敗なら `failure.md` を置きます(frontend は各ケースの最後の画面の画像も残します)。途中でパスした実行と、
@@ -345,7 +357,7 @@ Workflow の中のエージェントは、利用者と対話できません。�
 #### 使う前に確かめること
 
 - Workflow ツールを使えるセッションで実行してください。使えないセッションでは、run を作らずに止まります。Workflow の実行の許可を求められたら、許可してください。
-- サブの担当と修正の担当に Agent 定義を当てる運用では、書き込みと Bash の両方を持つ定義にしてください。どちらかを持たない定義を当てると、そのサブは失敗します。
+- サブの担当と修正の担当に Agent 定義を割り当てる運用では、書き込みと Bash の両方を持つ定義にしてください。どちらかを持たない定義を割り当てると、そのサブは失敗します。
 - 運用方針のプラグイン(agent-policy など)で Agent 定義を生成しているプロジェクトでは、定義を作り直してください。agent-policy では、setup-agents をもう一度実行します。古い定義の本文が外部への操作を禁じていると、Workflow の中のエージェントが push と PR の作成を断ります。
 
 #### 止めた run をやり直すとき
@@ -381,6 +393,12 @@ Workflow の中のエージェントは、利用者と対話できません。�
 `/codiel:init` をやり直すと、足りない行が足されます。
 `/codiel:init` の成果物は run の外のファイルなので、コミットは利用者が行ってください。
 
+1.5.5 から、ドメインマップの置き場が `ARCHITECTURE.md` の `metatron:domains` のブロックから、`.codiel/config.json` の `domains` に変わりました。
+
+- 更新したら `/codiel:init` を実行してください。ブロックが残っていれば、その中身を案として示し、承認を得て書きます。使われなくなったブロックは消して構いません。実行せずに `/codiel:run` を始めると、移し方を案内したうえで、担当範囲を分けずに進めるかを聞きます。
+- 進行中の run は、終えてから更新してください。更新した後に再開したときは、`config.json` に書く内容を示すので、自分で書き、コミットせずに再開してください。コミットは run が終わってから、ベースブランチで行うか、run ブランチで行って push します。途中でコミットすると、後のフェーズを始められないことがあります。前のフェーズへ戻すときだけは、戻す前にコミットしてください。
+- `metatron.config.json` は読みません。サブフォルダに置いていたプロジェクトでは、`CLAUDE.md`・`README.md`・`ARCHITECTURE.md` を git のルートから読みます。
+
 1.5.1 から、`/codiel:init` は `CLAUDE.md` に `## Codiel` を書きません。run に必要な規則は、run が読むスキルにあります。以前のバージョンが書いた `## Codiel` は残っていても run を始められます。`/codiel:init` をやり直すと、`.claude/rules/codiel.md` と合わせて消すかを聞きます。
 run の外で作業する AI には、次の規則が伝わらなくなります。続けて守らせたいプロジェクトでは、`CLAUDE.md` に自分で書いてください。見出しは `## Codiel` 以外にします。`## Codiel` にすると、`/codiel:init` のたびに消すかを聞かれます。
 
@@ -389,7 +407,7 @@ run の外で作業する AI には、次の規則が伝わらなくなります
 - マージした変更で障害が起きたら、incident として申告する
 
 1.5.1 から、`/codiel:init` が `.gitignore` に足す行は `.codiel/runs` と `.codiel/reports` です(以前は末尾に `/` がありました)。
-`/` 付きの行は git がシンボリックリンクに当てないので、この2つをリンクにしても git に載らないようにしました。
+`/` 付きの行は git がシンボリックリンクに適用しないので、この2つをリンクにしても git に載らないようにしました。
 リンクにしていなければ、`/` 付きの行のままで使えます。リンクにしたプロジェクトに `/` 付きの行しか無いと、
 `/codiel:run` が止まって `/codiel:init` を案内します。
 
@@ -416,7 +434,7 @@ run の外で作業する AI には、次の規則が伝わらなくなります
 - `/codiel:init` を実行すると、`.codiel/config.json` の `raguel` キーと `raguel.config.yaml` を消すかを聞かれます。断ると残りますが、codiel は読みません。run が active・awaiting_human の間は `raguel` キーを残すので、消すときは run を終えてからやり直してください。
 - `TYPESAFE_API_KEY` は、codiel では使いません。
 - GitHub のほかに GitLab・Backlog・Cloudflare Artifacts と連携できるようになりました。設定を書かないプロジェクトは、1.3 までと同じに GitHub を自動で見分けます。
-- Raguel MCP の登録は無くなりました(`raguel-mcp/` と `.mcp.json` を削除しました)。サブの担当に当てる Agent 定義の `tools` に `mcp__plugin_codiel_raguel` で始まるツールを入れていたときは、外してください。
+- Raguel MCP の登録は無くなりました(`raguel-mcp/` と `.mcp.json` を削除しました)。サブの担当の Agent 定義の `tools` に `mcp__plugin_codiel_raguel` で始まるツールを入れていたときは、外してください。
 - `~/.raguel`(`raguel.storage.casesDir` で変えていたときは、その置き場)に残る記録は codiel が読まないので、消してかまいません。`.gitignore` に自分で書いた Raguel の記録の置き場の行は、`/codiel:init` が消しません。
 - codiel-state は、評価 ID と承認のフラグを受けません。`--evaluation-id`・`--verdict`・`--human-approved`・`--jev-approved` は、どのコマンドに渡しても、1.4 で無くなった旨のエラーで失敗します。`mark-ask` の `--kind` は、エラーにならず、値ごと読み飛ばされます。
 
@@ -450,7 +468,7 @@ deny されます。intent 承認時の任意の Issue 起票は run の作成�
 - 人への確認は、Workflow が終わるまで待たされます。Workflow の実行中にセッションが切れると、返るはずだった問いは失われ、再開のときに新しいサイクルから始まります。
 - サブの中止を選ぶと、親の run ごと止まります。親ブランチに入っていないサブは、`reopen` の後に design からやり直しになります。
 - hook は、どのサブの担当の書き込みかを見分けません。あるサブの担当が自分の worktree の外(別のサブの worktree を含む)へ書き込んでも止めず、サブの範囲は担当への契約が守ります。範囲の外の変更は、親の run の test-loop と review が見つけます。
-- レビューの担当に当てる Agent 定義は、観点によらず1つです。観点ごとに定義を変えられません。
+- レビューの担当に割り当てる Agent 定義は、観点によらず1つです。観点ごとに定義を変えられません。
 - 修正のループに上限が無いので、あるサブで採用した所見が新しい所見を呼び続けるか、NG のテストケースが出続けると、Workflow が終わりません。利用者が止めるまで、次のサイクルに進みません。上限を設けないのは 1.1 からの決まりです。
 - 依存しないサブは同時に進むので、サブをまたいでテストが同時に走ります。ポートやデータベースを取り合うテストは、失敗することがあります。
 - 親 PR のレビューは、サブ PR のレビューと範囲が重なります。
@@ -465,7 +483,7 @@ deny されます。intent 承認時の任意の Issue 起票は run の作成�
 codiel の hook(guard-bash・guard-write)は、AI の誤操作を止める安全網です。意図的な回避は防ぎません。
 PR・Issue・コメントの投稿を検査するのは、`gh` と GitHub の API だけです。`glab` と `bee` での投稿は検査しません。`git push` は、どのサービスでも検査します。
 
-- 止めるもの: AI が Write・Edit・Bash を通常の書き方で使ったときの、保護対象(`state.json`・run 中の `.codiel/config.json` など)への変更と、フェーズに合わない GitHub への投稿や push です。`state.json` と `.codiel/config.json` への書き込みと、implement から後のフェーズ(Workflow モードの workflow フェーズを含む)での記録したテストとテスト仕様の書き換えは拒否します。test-loop と fix-loop で `set-test-edit` を呼んでいる間と、intent-sync での仕様の置き場への書き込みは通します。担当のドメインの範囲の外への書き込みは確認せず、範囲は担当への契約が守ります。`rm`、`cd` の後の相対パス、引用符で囲んだ引数も対象です。symlink を通したパスは、`state.json` と、Edit・Write による `.codiel/config.json` の書き換えだけが対象です。
+- 止めるもの: AI が Write・Edit・Bash を通常の書き方で使ったときの、保護対象(`state.json`・run 中の `.codiel/config.json` など)への変更と、フェーズに合わない GitHub への投稿や push です。`state.json` への書き込みは、Windows で同じファイルを指す別の書き方(`state.json::$DATA`・`STATE~1.JSO` など)でも、Edit・Write なら拒否します。`state.json` と `.codiel/config.json` への書き込みと、implement から後のフェーズ(Workflow モードの workflow フェーズを含む)での記録したテストとテスト仕様の書き換えは拒否します。test-loop と fix-loop で `set-test-edit` を呼んでいる間と、intent-sync での仕様の置き場への書き込みは通します。担当のドメインの範囲の外への書き込みは確認せず、範囲は担当への契約が守ります。`rm`、`cd` の後の相対パス、引用符で囲んだ引数も対象です。symlink を通したパスは、`state.json` と、Edit・Write による `.codiel/config.json` の書き換えだけが対象です。
 - `.codiel/config.json` は `testsDir` と `runsDir` を持ちます。書き換えるとテストの保護が外れるので、run が active・awaiting_human の間は、Edit・Write と、Bash のリダイレクト・`tee`・`sed -i`・`cp`・`mv`・`rm`・`dd`・`install` による書き込みを拒みます。run を止めた後と終えた後は通します。
 - push と PR の作成は、`git push`・`gh pr create` のほかの書き方も同じフェーズの条件で止めます。push とみなすのは、コミットを運ぶ書き込みだけです。止めるのは次の書き方です。
   - `gh api` と `curl` で GitHub の API に送る PR の作成(`repos/<owner>/<repo>/pulls` への POST、GraphQL の `createPullRequest`)
@@ -473,7 +491,7 @@ PR・Issue・コメントの投稿を検査するのは、`gh` と GitHub の AP
     - REST: `contents/<パス>` への PUT・DELETE、`git/refs` への POST(ref の作成)、`git/refs/<ref>` への PATCH、`merges`・`merge-upstream`・`branches/<ブランチ>/rename` への POST、`pulls/<番号>/update-branch` への PUT
     - GraphQL: `createCommitOnBranch`・`createRef`・`updateRef`・`updateRefs`・`mergeBranch`・`updatePullRequestBranch`
   - git の alias(同じコマンドの `-c alias.…`・`git config alias.…`・`include.path` での取り込み、設定済みの alias)、変数とコマンド置換のサブコマンド(`git $p`・`git $(…)`)、コマンドの位置と `xargs`・`find -exec` の後ろの `git-push`、`send-pack`、`subtree push`、`hub push`・`hub pull-request`、gh の alias(本文が `api` で始まる alias は展開した `gh api` として読む)
-  - `gh pr new`。gh が `create` の別名として受けるので、`create` と同じフェーズ・本文・ラベルの条件で止めます。`gh issue new` も `create` の別名として読み、本文の条件だけを当てます。
+  - `gh pr new`。gh が `create` の別名として受けるので、`create` と同じフェーズ・本文・ラベルの条件で止めます。`gh issue new` も `create` の別名として読み、本文の条件だけを適用します。
   - 操作の語の前にオプションを書いた `gh`(`gh pr -t view create`)。gh と同じく、`=` の無い長いオプションと1文字の短いオプションの次の語を値として読み飛ばします。
   - `git`・`gh` と操作の語の間にリダイレクトを書いた形(`git 2>/dev/null push`)。リダイレクト(`2>&1`・`&>`・`>|` など)の後ろに書いた引数も、同じコマンドの引数として読みます。
   - `python3 -c`・`node -e` など、インタプリタの `-c`・`-e` の値に書いたコードの中の `git push`・`gh pr create`(`xargs python3 -c`・`pnpm exec node -e` のように前置きのコマンドがあっても読む)

@@ -49,5 +49,27 @@
         "organizeImports": "on"
       }
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": ["plugins/*/src/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["../**/src/**", "../**/src"],
+                    "message": "他プラグインの src/ を import しない。同じ規則は各プラグインで独立に実装する。自分の src/ のファイルは、src/ を含まない相対パスで指す"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }

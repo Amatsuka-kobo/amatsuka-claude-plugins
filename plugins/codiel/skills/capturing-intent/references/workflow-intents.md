@@ -19,7 +19,7 @@ Workflow モードでは、親 intent を複数のサブ intent に分け、親 
 | run が未終端で、`mode` が `workflow` でなく、引数に `--workflow` がある | 先に、`orchestrating-runs` の本文の §1 に従って Workflow ツールを確かめる。使えなければ、run を止めずに、そのことを伝えて終える。AskUserQuestion で「この run を標準の run のまま再開する」「この run を止めて、Workflow モードで始め直す」を聞く。再開するなら、`SKILL.md` の手順0の `get --active` と `references/active-run-check.md` を、今回再開する run を `<親>` として行ってから、`resume.md` へ移る。止めるなら、`orchestrating-runs` の `references/stop-cleanup.md` を経て `stop --slug <親> --reason restart-workflow` で止め、次の行から読み直す |
 | run の `status` が `awaiting_outcome` | `mode` によらず、`orchestrating-runs` の `references/resume.md` の「止まった run の再開」に従う。PR が決まっていて再開しないときは、結末の同期が済んでいないことと、同期の報告に挙がった理由も伝える |
 | run が `stopped` で、`mode` が `workflow` で、進みの表にサブが1件以上ある | `--workflow` が無くても、「再開」に従う |
-| run が `stopped` で、`mode` が `workflow` で、進みの表にサブが1件も無い | `--workflow` があるものとして、最後の3行を当てる |
+| run が `stopped` で、`mode` が `workflow` で、進みの表にサブが1件も無い | `--workflow` があるものとして、最後の3行を適用する |
 | run が `completed` で、`mode` が `workflow` で、`branch` が `null` でない | この run が終わっていることと、続きは新しい slug の intent で始めることを伝えて終える |
 | `--workflow` があり、引数が無いか自由記述 | 「聞き取りから始める」に従う。自由記述のときは、その文を原文の最初の記録にする(出所は「`/codiel:run` の引数」) |
 | `--workflow` があり、引数が intent パス | 「親 intent のパスから始める」に従う |

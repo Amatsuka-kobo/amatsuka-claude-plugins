@@ -16,7 +16,7 @@
     },
     "plugins/agent-policy": {
       "name": "agent-policy-scripts",
-      "version": "0.22.0-dev",
+      "version": "0.22.1-dev",
     },
     "plugins/basic-design": {
       "name": "basic-design-generator",
@@ -27,7 +27,7 @@
     },
     "plugins/better-agentics": {
       "name": "better-agentics-scripts",
-      "version": "0.1.1-dev",
+      "version": "0.1.2-dev",
       "dependencies": {
         "@typesafe-ai/sdk": "0.6.0",
       },
@@ -38,10 +38,7 @@
     },
     "plugins/codiel": {
       "name": "codiel-scripts",
-      "version": "1.5.4",
-      "devDependencies": {
-        "metatron-scripts": "workspace:*",
-      },
+      "version": "1.5.5",
     },
     "plugins/cogni-code": {
       "name": "cogni-code-scripts",
@@ -64,7 +61,7 @@
     },
     "plugins/jevriel": {
       "name": "jevriel-scripts",
-      "version": "0.3.3-dev",
+      "version": "0.3.4-dev",
       "dependencies": {
         "@modelcontextprotocol/sdk": "^1.32.3",
         "@typesafe-ai/sdk": "0.6.0",
@@ -75,13 +72,9 @@
         "playwright-core": "~1.63.0",
       },
     },
-    "plugins/metatron": {
-      "name": "metatron-scripts",
-      "version": "0.9.0-dev",
-    },
     "plugins/native-japanese": {
       "name": "native-japanese-scripts",
-      "version": "0.4.1-dev",
+      "version": "0.4.2-dev",
     },
     "plugins/pitcrew": {
       "name": "pitcrew-scripts",
@@ -93,7 +86,7 @@
     },
     "plugins/prompt-smith": {
       "name": "prompt-smith-scripts",
-      "version": "0.6.1-dev",
+      "version": "0.6.2-dev",
     },
     "plugins/raphael": {
       "name": "raphael-scripts",
@@ -105,7 +98,7 @@
     },
     "plugins/webcraft": {
       "name": "webcraft-scripts",
-      "version": "0.2.1-dev",
+      "version": "0.2.2-dev",
     },
   },
   "trustedDependencies": [
@@ -321,8 +314,6 @@
     "media-typer": ["media-typer@1.1.1", "", {}, "sha512-yz3xRaG20c6/BOzvYoDaGtPmGscs7YivItZEEqe6GbwNfHuxu9YNmvnEkMzKldAGY4/80pRcQRZSEnhquk9XuQ=="],
 
     "merge-descriptors": ["merge-descriptors@2.0.0", "", {}, "sha512-Snk314V5ayFLhp3fkUREub6WtjBfPdCPY1Ln8/8munuLuiYhsABgBVWsozAG+MWMbVEvcdcpbi9R7ww22l9Q3g=="],
-
-    "metatron-scripts": ["metatron-scripts@workspace:plugins/metatron"],
 
     "mime-db": ["mime-db@1.54.0", "", {}, "sha512-aU5EJuIN2WDemCcAp2vFBfp/m4EAhWJnUNSSw0ixs7/kXbd6Pg64EmwJkNdFhB8aWt1sH2CTXrLxo/iAGV3oPQ=="],
 
