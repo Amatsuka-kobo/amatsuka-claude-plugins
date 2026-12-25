@@ -43,7 +43,7 @@ Claude Codeは、CLAUDE.mdを毎回のセッションで読み込みます。ARC
 
 上から順に進めてください。ARCHITECTURE.mdに残っている `metatron:domains` は手順3で使うので、先に消さないでください。
 
-サブフォルダに `metatron.config.json` を置き、そのフォルダだけをmetatronで管理していたときは、そのフォルダでClaude Codeを起動して進めます。以下の「ルート」は、そのフォルダに読み替えてください。
+サブフォルダに `metatron.config.json` を置いていたときは、そのフォルダの `ARCHITECTURE.md` も、手順4から手順7と同じように直してください。
 
 ### 1. プラグインを更新する
 
@@ -71,7 +71,7 @@ git mv docs/ARCHITECTURE.md ARCHITECTURE.md
 
 ### 3. codielのドメインマップを移す
 
-codielを使っているときだけ行います。`/codiel:init` を実行し、ドメインマップを `.codiel/config.json` へ移します。サブフォルダを管理していたときは、globをgitのルートからの相対パスに直すよう伝えてください。移した後に、ARCHITECTURE.mdの `metatron:domains` のブロックを消します。
+codielを使っているときだけ行います。`/codiel:init` を実行し、ドメインマップを `.codiel/config.json` へ移します。サブフォルダの `ARCHITECTURE.md` にブロックがあるときは、示された案がその中身と合っているかを確かめてから承認してください。移した後に、ARCHITECTURE.mdの `metatron:domains` のブロックを消します。
 
 ### 4. lintの検査を置き換える
 

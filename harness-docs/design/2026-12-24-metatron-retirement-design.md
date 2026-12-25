@@ -102,7 +102,7 @@ CLAUDE.mdとAGENTS.mdの一方が他方へのシンボリックリンクのと�
 metatronを使っていたプロジェクトの移行の仕方は、次の手順とする。codielのマップの移行は1.5.5で加わり、ARCHITECTURE.mdに残るブロックを案に使うので、更新を最初に、文書の分け直しをブロックの処理の後に行う。
 
 1. codielの進行中のrunを終えてから、マーケットプレイスとプラグインを更新する。次にそのプロジェクトでClaude Codeを起動すると、設定からmetatronが外れる。`.claude/settings.json` が変わったらコミットする。
-2. ルートにARCHITECTURE.mdが無く、以前の配置に文書があるときは、ルートへ移す。`/codiel:init` は、`metatron.config.json` と同じフォルダか、gitのルートのARCHITECTURE.mdからブロックを探す。サブフォルダを独立させていたときは、そのフォルダをルートに読み替える。
+2. ルートにARCHITECTURE.mdが無く、以前の配置に文書があるときは、ルートへ移す。`/codiel:init` は、`metatron.config.json` と同じフォルダか、gitのルートのARCHITECTURE.mdからブロックを探す。サブフォルダに `metatron.config.json` を置いていたときは、そのフォルダのARCHITECTURE.mdも手順4〜7で直す。
 3. codielを使っているなら、`/codiel:init` でドメインマップを `.codiel/config.json` へ移してから、`metatron:domains` のブロックを消す。
 4. lintに `metatron check` を入れているときは、使っているlintの標準ルールに置き換え、`metatron:checks` の定義を消す。
 5. 上の2行を、CLAUDE.mdかAGENTS.mdに書く。両方のファイルを別々に置くときは、CLAUDE.mdに `@AGENTS.md` を書く。CLAUDE.mdがあると、AGENTS.mdは取り込まない限り読み込まれない。
