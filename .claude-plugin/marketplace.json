@@ -4,6 +4,9 @@
     "name": "Phyllis",
     "email": "phyllisphillis998@gmail.com"
   },
+  "renames": {
+    "metatron": null
+  },
   "plugins": [
     {
       "name": "codiel",
@@ -54,11 +57,6 @@
       "name": "guidepost",
       "source": "./plugins/guidepost",
       "description": "コミット範囲や PR の diff を、依存順に並べた AI 同行のコードリーディングツアーに変換し、読中の疑問をその場でセッションへ届ける"
-    },
-    {
-      "name": "metatron",
-      "source": "./plugins/metatron",
-      "description": "プロジェクトの技術的前提を、ARCHITECTURE.md・CLAUDE.md・AGENTS.md から選んだ文書に記録・更新する。ARCHITECTURE.md を選ぶと hook で毎セッション AI に読ませる"
     },
     {
       "name": "jevriel",

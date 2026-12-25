@@ -103,11 +103,10 @@ agy plugin install https://github.com/Amatsuka-kobo/amatsuka-claude-plugins/tree
 | native-japanese | ○ | ○ | × |
 | GuidePost | ○ | ○ | × |
 | webcraft | ○ | ○ | × |
-| Metatron | ○ | ○ | × |
 | Pitcrew | ○ | ○ | × |
 | Raphael | × | ○ | × |
 
-- ○ のプラグインにも、ハーネスによって欠ける働きがあります。native-japanese・GuidePost・webcraft・Metatron・Pitcrew・Raphael は、各プラグインの README の「対応するハーネス」に書いています。prompt-smith は、README の「`skill-creator` のスクリプト」に書いています。
+- ○ のプラグインにも、ハーネスによって欠ける働きがあります。native-japanese・GuidePost・webcraft・Pitcrew・Raphael は、各プラグインの README の「対応するハーネス」に書いています。prompt-smith は、README の「`skill-creator` のスクリプト」に書いています。
 - Antigravity の × は、hook の違いによります。Antigravity は、利用者の入力やサブエージェントの開始のイベントを持たず、ツールを通したまま文面を足す手段もありません。
 - Raphael の Codex CLI の × は、コマンドの失敗を見分けられないためです。Codex CLI は、失敗したコマンドの終了コードを hook に渡しません。
 
@@ -128,7 +127,6 @@ agy plugin install https://github.com/Amatsuka-kobo/amatsuka-claude-plugins/tree
 | 名前              | 説明                                                                                                                | ステータス |
 | --------------- | ----------------------------------------------------------------------------------------------------------------- | ----- |
 | Codiel 👀🌿     | 変更ごとの intent 文書を起点に、設計・開発・テスト・PR起票・レビューを一気通貫で行うオーケストレーター                                                          | リリース   |
-| Metatron 📜     | プロジェクトアーキテクチャの文書を作成・更新するプラグイン                                                                             | 開発中   |
 | agent-policy    | エージェント運用を最適化するプラグイン。Claude のモデル名で役割を固定する "claude" プロファイルと、プロジェクトの Agent 定義に付いた役割マーカーで委譲先を決める "custom" プロファイルを提供する | 開発中   |
 | prompt-smith    | エージェントに渡すプロンプトの無駄を省き、AIが読んでより理解しやすく出力の品質を上げるプロンプト設計・改善・最適化のためのプラグイン                                               | 開発中   |
 | jevriel         | TypeSafe AI の判断モデル Jev を利用し、分類・順位付け・主張の確認・操作の安全性評価とブラウザ・API の動作確認を行う MCP プラグイン                                    | 開発中   |
@@ -145,6 +143,8 @@ agy plugin install https://github.com/Amatsuka-kobo/amatsuka-claude-plugins/tree
 | Pitcrew         | オーケストレーション実行中の成果物(diff・設計書・テスト結果)を .pitcrew/ のレビューキューへ逐次書き出し、人間の並走レビューを可能にするプラグイン                                 | 開発中  |
 | GuidePost       | コミット範囲や PR の diff を、依存順に並べた AI 同行のコードリーディングツアーに変換し、読中の疑問をその場でセッションへ届ける                                            | 開発中   |
 | raziel          | セッションの記録を集計し、hook・スキル・エージェント・指示書の量と利用の実績、指示どうしの矛盾と重複を示す                                                    | 開発中   |
+
+Metatronは廃止しました。ARCHITECTURE.mdの始め方と、metatronを使っていたプロジェクトの移行の仕方は、[ARCHITECTURE.mdの始め方と移行](./docs/architecture-md-guide.md)にあります。
 
 
 各プラグインの詳しい説明は、それぞれのフォルダ内（`plugins/<plugin-name>/`）にあるREADMEを参照してください。
@@ -174,44 +174,6 @@ run が止まっても、同じ state のまま `/codiel:run` で戻り先のフ
 runが順調に進む間に人が関わるのは、intentの承認・discuss・ベースブランチへのマージの3つです。それ以外の判断はClaudeが決め、選んだ案と理由を `.codiel/runs/<slug>/reports/decisions.md` に残します。レビューの所見を直すかどうかと、直さなかった所見をIssueに起票するかどうかもClaudeが決め、レビューの記録に残します。作業者が判断できずに返した問いなどは、先にアドバイザーのサブエージェントへ相談し、intentとdiscussの記録から答えが出ないときに人へ質問します。中断したrunの再開や、認証切れのように人の操作が必要な失敗でも確認します。確認する場面の一覧は [`plugins/codiel/README.md`](./plugins/codiel/README.md) の「人に確認する場面」にあります。
 
 ※ Codiel とは、Code + el（ヘブライ語で神を意味する、大天使の名前に付く接尾辞）の造語です。天使（👀🌿）が嬉々としてコーディングする様をイメージしています。
-
-### Metatron 📜
-
-プロジェクトアーキテクチャの文書を管理するプラグインです。
-
-- プロジェクトアーキテクチャ: `ARCHITECTURE.md`・`CLAUDE.md`・`AGENTS.md` から選んだ 1 つの文書(ディレクトリ構成・禁止事項・テスト方針を含む)
-
-既定の `ARCHITECTURE.md` を選ぶと、本文は AI が必要なときに自分で開きます。0.9.1 で、本文を毎セッション注入する hook を廃止しました。コーディング規約などのプロジェクトの規約は、Metatron の管理外で `CLAUDE.md` に書きます。
-
-本文を毎セッション読み込ませたいプロジェクトでは、`CLAUDE.md` か `AGENTS.md` を選べます。文書は `/metatron:init` で選び、`/metatron:update` で `ARCHITECTURE.md` から切り替えられます。ハーネスごとに本文が届く範囲は、[metatron の README](./plugins/metatron/README.md) にあります。
-
-文書は、スキルの手順の中で承認を得た差分だけを、AI が通常の編集ツールで書きます。書いた後に、承認した文面のほかに変わった行が無いことと、書式の誤りが無いことを確かめます。スキルを通さない編集は止めません。
-
-日本語の文書では決まった見出しを使い、ほかの言語では見出しも本文もその言語で書きます。Metatron が扱わない見出しや本文が文書にあっても、警告せず、手を加えません。
-
-`/metatron:init` でコードベース解析を行い、選んだ文書に技術的前提を書きます。フォルダ専用の文書は、そのフォルダで Claude Code を起動して init すると作れます。init はそのフォルダを独立した docRoot にするかを尋ね、独立させるときはそのフォルダに `metatron.config.json` を置きます。親の `paths.architecture` への登録は、親の `/metatron:update` でフォルダの文書を名指しして行います。
-
-`/metatron:update` は現行コードとの乖離を検出して更新します。フォルダの文書があるときは、どの文書を直すかを選べます。旧バージョンの rules(`.claude/rules/metatron/`)が残っていれば、ARCHITECTURE と `CLAUDE.md` への移行も行います。0.6 までの配置(`docs/ARCHITECTURE.md` や `paths.architecture` で指定した場所)の文書は、ルートに正本が無ければルートへ移し、正本があればフォルダの文書として残すか正本にまとめるかを選ばせます。拡張子が `.md` でないファイルは移しません。
-
-コードベースの解析と乖離の検出は、`.gitignore` などで git の ignore に当たるファイルとディレクトリを走査しません。
-
-`/metatron:audit` は既存の文書を書式と執筆規律の現行の規定に照らして監査し、合わない箇所を書き直します。CLAUDE.md との重複や設定ファイルの写しのような削れる内容も洗い出し、200 行の目安を超えたら知らせます。
-
-3 つのコマンドは、箇条書きが 7 項目を超えるセクションを、作業の対象ごとに `###` の小見出しで分けます。起草した草案は、サブエージェントが削る行と縮める行の一覧を返し、AI が採った分だけを当てて短くします。草案は小見出しごとに、何が変わるかの 1 行の要約・現行との差分・確認してほしい点の順で示し、書き込みの承認を得ます。承認は小見出しごとに 1 回です。小見出しの構成が変わるセクションは、セクション全体を 1 つの差分で示します。
-
-`## 禁止事項` に `metatron:checks` の定義を添えると、`metatron check` が ECMAScript の相対パスの import の禁止を LLM なしで検査し、違反をファイルと行番号つきで返します。`bun run lint` などに組み込めます。
-
-「今後はこうして」「覚えておいて」と頼まれたときは、`placing-instructions` スキルが CLAUDE.md・rules・スキル・hook・memory・ARCHITECTURE のどこに置くかを判定して案を示します。
-
-`ARCHITECTURE.md` を選んだプロジェクトでは、ルートの `metatron.config.json` の `paths.architecture` に、フォルダごとに置く `ARCHITECTURE.md` を挙げられます。既定値は無しです。
-
-※ Metatron とは、神の記録を司り人の行いを書き留める天の書記天使の名前です。
-
-### Codiel / Metatron の関係
-
-この2つのプラグインは、それぞれ独立して使えます。
-
-Codielは、リポジトリのルートに `ARCHITECTURE.md` があれば、レビューで実装との食い違いを確かめます。Metatronが無くても動きます。作業の担当範囲を分けるドメインマップは、`ARCHITECTURE.md` から `.codiel/config.json` に移りました。1.5.4までのCodielを使っていたプロジェクトでは、`/codiel:init` で移してください。
 
 ---
 

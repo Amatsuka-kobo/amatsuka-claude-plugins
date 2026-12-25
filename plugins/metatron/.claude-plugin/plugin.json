@@ -1,5 +1,0 @@
-{
-  "name": "metatron",
-  "description": "プロジェクトの技術的前提を、ARCHITECTURE.md・CLAUDE.md・AGENTS.md から選んだ文書に記録・更新する",
-  "version": "0.9.1-dev"
-}

@@ -68,7 +68,7 @@
     "should_trigger": false
   },
   {
-    "query": "metatron の updating-architecture を直したので、直す前後で ARCHITECTURE の出力がどう変わるか比べたい",
+    "query": "prompt-smith の skill-creator を直したので、直す前後で SKILL.md の出力がどう変わるか比べたい",
     "should_trigger": false
   },
   {

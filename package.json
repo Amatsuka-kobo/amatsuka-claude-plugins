@@ -30,7 +30,6 @@
     "plugins/prefetch",
     "plugins/guidepost",
     "plugins/prompt-smith",
-    "plugins/metatron",
     "plugins/jevriel",
     "plugins/native-japanese",
     "plugins/better-agentics",
