@@ -135,7 +135,7 @@ run があれば自動的に再開します。人の確認を待って `awaiting
 [test-code]      仕様のディレクトリごとに worktree でテストコードを実装より先に書き、
                  失敗すること(Red)を確認してから run ブランチへマージ。全ディレクトリのマージ後に、
                  差分のレビューを 1 回だけ行い、採った指摘を直す(直すと名指ししたテストと、テストの
-                 無いコードの変更前の振る舞いを固定するテストには、Red を当てない場合がある)
+                 無いコードの変更前の振る舞いを固定するテストには、Red を求めない場合がある)
 [implement]      依存の無い開発ステップを wave(worktree の並列グループ)ごとに実装し、
                  通すテスト(ユニットと E2E)を Green にする。全ステップの後に保守性の観点のレビューを
                  1 回だけ行い、採った指摘を直す
@@ -357,7 +357,7 @@ Workflow の中のエージェントは、利用者と対話できません。�
 #### 使う前に確かめること
 
 - Workflow ツールを使えるセッションで実行してください。使えないセッションでは、run を作らずに止まります。Workflow の実行の許可を求められたら、許可してください。
-- サブの担当と修正の担当に Agent 定義を当てる運用では、書き込みと Bash の両方を持つ定義にしてください。どちらかを持たない定義を当てると、そのサブは失敗します。
+- サブの担当と修正の担当に Agent 定義を割り当てる運用では、書き込みと Bash の両方を持つ定義にしてください。どちらかを持たない定義を割り当てると、そのサブは失敗します。
 - 運用方針のプラグイン(agent-policy など)で Agent 定義を生成しているプロジェクトでは、定義を作り直してください。agent-policy では、setup-agents をもう一度実行します。古い定義の本文が外部への操作を禁じていると、Workflow の中のエージェントが push と PR の作成を断ります。
 
 #### 止めた run をやり直すとき
@@ -407,7 +407,7 @@ run の外で作業する AI には、次の規則が伝わらなくなります
 - マージした変更で障害が起きたら、incident として申告する
 
 1.5.1 から、`/codiel:init` が `.gitignore` に足す行は `.codiel/runs` と `.codiel/reports` です(以前は末尾に `/` がありました)。
-`/` 付きの行は git がシンボリックリンクに当てないので、この2つをリンクにしても git に載らないようにしました。
+`/` 付きの行は git がシンボリックリンクに適用しないので、この2つをリンクにしても git に載らないようにしました。
 リンクにしていなければ、`/` 付きの行のままで使えます。リンクにしたプロジェクトに `/` 付きの行しか無いと、
 `/codiel:run` が止まって `/codiel:init` を案内します。
 
@@ -434,7 +434,7 @@ run の外で作業する AI には、次の規則が伝わらなくなります
 - `/codiel:init` を実行すると、`.codiel/config.json` の `raguel` キーと `raguel.config.yaml` を消すかを聞かれます。断ると残りますが、codiel は読みません。run が active・awaiting_human の間は `raguel` キーを残すので、消すときは run を終えてからやり直してください。
 - `TYPESAFE_API_KEY` は、codiel では使いません。
 - GitHub のほかに GitLab・Backlog・Cloudflare Artifacts と連携できるようになりました。設定を書かないプロジェクトは、1.3 までと同じに GitHub を自動で見分けます。
-- Raguel MCP の登録は無くなりました(`raguel-mcp/` と `.mcp.json` を削除しました)。サブの担当に当てる Agent 定義の `tools` に `mcp__plugin_codiel_raguel` で始まるツールを入れていたときは、外してください。
+- Raguel MCP の登録は無くなりました(`raguel-mcp/` と `.mcp.json` を削除しました)。サブの担当の Agent 定義の `tools` に `mcp__plugin_codiel_raguel` で始まるツールを入れていたときは、外してください。
 - `~/.raguel`(`raguel.storage.casesDir` で変えていたときは、その置き場)に残る記録は codiel が読まないので、消してかまいません。`.gitignore` に自分で書いた Raguel の記録の置き場の行は、`/codiel:init` が消しません。
 - codiel-state は、評価 ID と承認のフラグを受けません。`--evaluation-id`・`--verdict`・`--human-approved`・`--jev-approved` は、どのコマンドに渡しても、1.4 で無くなった旨のエラーで失敗します。`mark-ask` の `--kind` は、エラーにならず、値ごと読み飛ばされます。
 
@@ -468,7 +468,7 @@ deny されます。intent 承認時の任意の Issue 起票は run の作成�
 - 人への確認は、Workflow が終わるまで待たされます。Workflow の実行中にセッションが切れると、返るはずだった問いは失われ、再開のときに新しいサイクルから始まります。
 - サブの中止を選ぶと、親の run ごと止まります。親ブランチに入っていないサブは、`reopen` の後に design からやり直しになります。
 - hook は、どのサブの担当の書き込みかを見分けません。あるサブの担当が自分の worktree の外(別のサブの worktree を含む)へ書き込んでも止めず、サブの範囲は担当への契約が守ります。範囲の外の変更は、親の run の test-loop と review が見つけます。
-- レビューの担当に当てる Agent 定義は、観点によらず1つです。観点ごとに定義を変えられません。
+- レビューの担当に割り当てる Agent 定義は、観点によらず1つです。観点ごとに定義を変えられません。
 - 修正のループに上限が無いので、あるサブで採用した所見が新しい所見を呼び続けるか、NG のテストケースが出続けると、Workflow が終わりません。利用者が止めるまで、次のサイクルに進みません。上限を設けないのは 1.1 からの決まりです。
 - 依存しないサブは同時に進むので、サブをまたいでテストが同時に走ります。ポートやデータベースを取り合うテストは、失敗することがあります。
 - 親 PR のレビューは、サブ PR のレビューと範囲が重なります。
@@ -491,7 +491,7 @@ PR・Issue・コメントの投稿を検査するのは、`gh` と GitHub の AP
     - REST: `contents/<パス>` への PUT・DELETE、`git/refs` への POST(ref の作成)、`git/refs/<ref>` への PATCH、`merges`・`merge-upstream`・`branches/<ブランチ>/rename` への POST、`pulls/<番号>/update-branch` への PUT
     - GraphQL: `createCommitOnBranch`・`createRef`・`updateRef`・`updateRefs`・`mergeBranch`・`updatePullRequestBranch`
   - git の alias(同じコマンドの `-c alias.…`・`git config alias.…`・`include.path` での取り込み、設定済みの alias)、変数とコマンド置換のサブコマンド(`git $p`・`git $(…)`)、コマンドの位置と `xargs`・`find -exec` の後ろの `git-push`、`send-pack`、`subtree push`、`hub push`・`hub pull-request`、gh の alias(本文が `api` で始まる alias は展開した `gh api` として読む)
-  - `gh pr new`。gh が `create` の別名として受けるので、`create` と同じフェーズ・本文・ラベルの条件で止めます。`gh issue new` も `create` の別名として読み、本文の条件だけを当てます。
+  - `gh pr new`。gh が `create` の別名として受けるので、`create` と同じフェーズ・本文・ラベルの条件で止めます。`gh issue new` も `create` の別名として読み、本文の条件だけを適用します。
   - 操作の語の前にオプションを書いた `gh`(`gh pr -t view create`)。gh と同じく、`=` の無い長いオプションと1文字の短いオプションの次の語を値として読み飛ばします。
   - `git`・`gh` と操作の語の間にリダイレクトを書いた形(`git 2>/dev/null push`)。リダイレクト(`2>&1`・`&>`・`>|` など)の後ろに書いた引数も、同じコマンドの引数として読みます。
   - `python3 -c`・`node -e` など、インタプリタの `-c`・`-e` の値に書いたコードの中の `git push`・`gh pr create`(`xargs python3 -c`・`pnpm exec node -e` のように前置きのコマンドがあっても読む)

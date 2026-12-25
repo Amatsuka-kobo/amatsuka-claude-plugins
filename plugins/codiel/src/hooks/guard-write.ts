@@ -228,7 +228,7 @@ try {
     } catch (e) {
       emit(
         "deny",
-        `サブ intent ${sub.slug} の state を読めないため、書き込みを拒否しました(${(e as Error).message})。テストの保護を当てるフェーズが分かりません。state を直さずに、人に state の不具合として知らせてください`
+        `サブ intent ${sub.slug} の state を読めないため、書き込みを拒否しました(${(e as Error).message})。テストの保護を適用するフェーズが分かりません。state を直さずに、人に state の不具合として知らせてください`
       )
     }
     // state の形が欠けていると、フェーズの規則を当てられない
@@ -241,7 +241,7 @@ try {
     )
       emit(
         "deny",
-        `サブ intent ${sub.slug} の state の形が欠けているため、書き込みを拒否しました。テストの保護を当てるフェーズが分かりません。state を直さずに、人に state の不具合として知らせてください`
+        `サブ intent ${sub.slug} の state の形が欠けているため、書き込みを拒否しました。テストの保護を適用するフェーズが分かりません。state を直さずに、人に state の不具合として知らせてください`
       )
   }
   const phase = st.phase
