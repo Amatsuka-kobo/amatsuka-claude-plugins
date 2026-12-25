@@ -7,7 +7,12 @@ const DISCIPLINE = fs.readFileSync(
   "utf8"
 )
 
-const TRANSLATION_IDS = ["koto-dekiru", "dash-insert", "gawa-choice"]
+const TRANSLATION_IDS = [
+  "koto-dekiru",
+  "dash-insert",
+  "gawa-choice",
+  "ateru-apply"
+]
 
 // テスト側で表を読み直し、実装の読み取りと突き合わせる
 function avoidTable(): { category: string; words: string[] }[] {
@@ -38,6 +43,52 @@ function hitIds(rules: Rule[], text: string): string[] {
 const rules = buildRules(DISCIPLINE)
 const avoidRules = rules.filter((r) => r.id.startsWith("avoid:"))
 const literalRules = rules.filter((r) => r.id.startsWith("literal:"))
+
+describe("適用の意味の「当てる」", () => {
+  test.each([
+    "この規則を全プロジェクトに当てる",
+    "移行を検証環境に当てた",
+    "割引を金額に当てて計算する",
+    "設定を当てます",
+    "例外には当てない",
+    "先に当てれば済む",
+    "すべての行に当てられる",
+    "開発環境に当て、結果を見る",
+    "適用日を基準に当てる",
+    "手順のとおり当てる",
+    "担い手に当てる",
+    "結果を当て直す",
+    "規則の当て方",
+    "評価をもう一度当てる",
+    "規律を当て続ける",
+    "`rules.ts` の規則を本文に当てる"
+  ])("%s", (text) => {
+    expect(hitIds(rules, text)).toContain("ateru-apply")
+  })
+
+  test.each([
+    "担当を割り当てる",
+    "番号を割当てる",
+    "条件に当てはまる",
+    "枠に当てはめる",
+    "手当てをする",
+    "通知を当てにする",
+    "当てが外れる",
+    "当てもなく探す",
+    "原因を探し当てる",
+    "名前を言い当てた",
+    "預金を引き当てる",
+    "修正パッチを当てる",
+    "パッチを本番に当てる",
+    "植物に光を当てる",
+    "鉢を日に当てる",
+    "胸に手を当てて考える",
+    "答えを当てる",
+    "目当ての本"
+  ])("拾わない: %s", (text) => {
+    expect(hitIds(rules, text)).not.toContain("ateru-apply")
+  })
+})
 
 describe("直訳語", () => {
   test("実物の規律の表から漢字・カタカナの語だけを規則にする", () => {
