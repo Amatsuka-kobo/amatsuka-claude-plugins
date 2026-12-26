@@ -297,12 +297,13 @@ async function injectWithStub(
   run: (
     result: { status: number | null; stdout: string },
     marker: string
-  ) => Promise<void>
+  ) => Promise<void>,
+  { args = [], body = "# 見出し\n" }: { args?: string[]; body?: string } = {}
 ): Promise<void> {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), "native-japanese-data-"))
-  const script = makePluginRoot("# 見出し\n")
+  const script = makePluginRoot(body)
   try {
-    const result = spawnSync(process.execPath, [TSX_CLI, script], {
+    const result = spawnSync(process.execPath, [TSX_CLI, script, ...args], {
       input,
       encoding: "utf8",
       env: { ...BASE_ENV, CLAUDE_PLUGIN_DATA: data, ...env }
@@ -368,6 +369,22 @@ test.each([
       ).toBe("# 見出し\n")
       expect(await waitFor(marker, 1500)).toBe(false)
     }
+  )
+})
+
+test("SessionStart でも、words の回では取得を起動しない", async () => {
+  const body = "# 見出し\n\n## 避ける語\n\n本文\n"
+  await injectWithStub(
+    SESSION_START,
+    { NJ_STUB_DELAY_MS: "0" },
+    async (result, marker) => {
+      expect(result.status).toBe(0)
+      expect(
+        JSON.parse(result.stdout).hookSpecificOutput.additionalContext
+      ).toBe(body)
+      expect(await waitFor(marker, 1500)).toBe(false)
+    },
+    { args: ["words"], body }
   )
 })
 
@@ -456,7 +473,7 @@ test("PreToolUse の目印は回ごとに分かれ、どちらの回もセッシ
     expect(preToolUse(data, "s1")).toBe("")
     expect(fs.readdirSync(path.join(data, "injected")).sort()).toEqual([
       "s1",
-      "s1.words"
+      "s1+words"
     ])
   } finally {
     fs.rmSync(data, { recursive: true, force: true })
@@ -499,9 +516,10 @@ function injectWithMode(
   event: string,
   mode: string,
   script = SCRIPT,
-  env: NodeJS.ProcessEnv = {}
+  env: NodeJS.ProcessEnv = {},
+  args: string[] = []
 ): string {
-  const out = runTs(script, [], {
+  const out = runTs(script, args, {
     input: JSON.stringify({ hook_event_name: event, session_id: "s1" }),
     env: { ...BASE_ENV, ...env, AMATSUKA_JAPANESE_MODE: mode }
   })
@@ -555,6 +573,13 @@ test.each([
     }
   } finally {
     fs.rmSync(data, { recursive: true, force: true })
+  }
+
+  // 2 回目には入れ替えるセクションが無いので、未設定と同じ文になる
+  for (const event of ["SessionStart", "SubagentStart"]) {
+    const words = injectWithMode(event, mode, SCRIPT, {}, ["words"])
+    expect(words).toBe(additionalContext(event, ["words"]))
+    expect(words.length).toBeLessThanOrEqual(10000)
   }
 
   const reminder = injectWithMode("UserPromptSubmit", mode)

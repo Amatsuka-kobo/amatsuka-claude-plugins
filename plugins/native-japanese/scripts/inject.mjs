@@ -162,7 +162,7 @@ function firstInSession(session) {
   const dir = path2.join(dataDir, "injected");
   try {
     fs2.mkdirSync(dir, { recursive: true });
-    fs2.writeFileSync(path2.join(dir, WORDS ? `${session}.words` : session), "", {
+    fs2.writeFileSync(path2.join(dir, WORDS ? `${session}+words` : session), "", {
       flag: "wx"
     });
   } catch {

@@ -145,7 +145,8 @@ function applyMode(text: string, file: string): string {
 // このセッションで初めて呼ばれたときだけ true を返す。目印のファイルを排他で作れたら初めてとみなす。
 // 目印を置けないとき(置き場が無い、session_id をファイル名にできない)は false を返し、注入しない。
 // 毎回注入すると、ツールの呼び出しのたびに全文が届く。
-// 2 つの hook は並列に動くので、目印は回ごとに分ける
+// 2 つの hook は並列に動くので、目印は回ごとに分ける。
+// 区切りの + は session_id に使えない文字なので、別のセッションの目印と重ならない
 function firstInSession(session: unknown): boolean {
   const dataDir = process.env.CLAUDE_PLUGIN_DATA
   if (!dataDir || typeof session !== "string" || !/^[\w.-]+$/.test(session))
@@ -153,7 +154,7 @@ function firstInSession(session: unknown): boolean {
   const dir = path.join(dataDir, "injected")
   try {
     fs.mkdirSync(dir, { recursive: true })
-    fs.writeFileSync(path.join(dir, WORDS ? `${session}.words` : session), "", {
+    fs.writeFileSync(path.join(dir, WORDS ? `${session}+words` : session), "", {
       flag: "wx"
     })
   } catch {
