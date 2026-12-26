@@ -96,7 +96,7 @@ test.each([
   for (const body of [main, words])
     expect(body.startsWith("# 日本語の書き方\n\n## ")).toBe(true)
   const headings = (body: string) => body.match(/^## .*$/gm)
-  expect(headings(words)).toEqual(["## 翻訳調の言い換え", "## 避ける語"])
+  expect(headings(words)).toEqual(["## 翻訳調の言い換え", "## 避ける言葉"])
   expect(headings(main)).toEqual([
     "## 適用範囲",
     "## 文",
@@ -373,7 +373,7 @@ test.each([
 })
 
 test("SessionStart でも、words の回では取得を起動しない", async () => {
-  const body = "# 見出し\n\n## 避ける語\n\n本文\n"
+  const body = "# 見出し\n\n## 避ける言葉\n\n本文\n"
   await injectWithStub(
     SESSION_START,
     { NJ_STUB_DELAY_MS: "0" },
@@ -467,7 +467,7 @@ test("PreToolUse では、セッションごとに最初の1回だけ discipline
 test("PreToolUse の目印は回ごとに分かれ、どちらの回もセッションで1回ずつ注入する", () => {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), "native-japanese-pre-"))
   try {
-    expect(preToolUse(data, "s1", ["words"])).toContain("## 避ける語")
+    expect(preToolUse(data, "s1", ["words"])).toContain("## 避ける言葉")
     expect(preToolUse(data, "s1")).toContain("## 適用範囲")
     expect(preToolUse(data, "s1", ["words"])).toBe("")
     expect(preToolUse(data, "s1")).toBe("")

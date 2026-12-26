@@ -25,7 +25,7 @@ const FILES: Record<string, string> = {
 // 口調のモード。追加するときは references/modes/<モード>.md を置き、ここに値を加える
 const MODES = ["business", "friendly"]
 // 引数 words の回に出力するセクションの見出し
-const WORD_SECTIONS = ["翻訳調の言い換え", "避ける語"]
+const WORD_SECTIONS = ["翻訳調の言い換え", "避ける言葉"]
 const WORDS = process.argv[2] === "words"
 const DOCUMENT = /\.(?:md|mdx|markdown|txt|rst|adoc)$/i
 // 注入の目印を残す日数。これより古い目印は、次に目印を作るときに消す

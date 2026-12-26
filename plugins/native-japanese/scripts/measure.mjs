@@ -650,7 +650,7 @@ function overlaps(v, ranges) {
 }
 
 // src/lib/rules.ts
-var AVOID_ADVICE = "語を消して具体的な事実・数値・条件を書く";
+var AVOID_ADVICE = "その言葉を削除して具体的な事実・数値・条件を書く";
 var ATERU_OBJECTS = [
   "パッチ|光|焦点|ライト|照明|アイロン|ドライヤー|タオル|ガーゼ|カイロ|定規|聴診器|漢字|訳語?|くじ|答え",
   "朝日|夕日|温風|冷風|傷口|素肌",
@@ -681,7 +681,7 @@ var TRANSLATION = [
     id: "ateru-apply",
     category: "直訳語",
     pattern: ATERU_APPLY,
-    advice: "規則や設定を使う意味なら「適用する」「使う」「反映する」のどれかで書く。ほかの意味なら、そのまま残す"
+    advice: "ルールや設定を使う意味なら「適用する」「使う」「反映する」のどれかで書く。ほかの意味なら、そのまま残す"
   }
 ];
 var KATAKANA_OR_KANJI = "[\\u30A0-\\u30FA\\u30FC-\\u30FF\\p{sc=Han}]";
@@ -692,7 +692,7 @@ function wordPattern(entry) {
   return new RegExp(head + body, "u");
 }
 function avoidRules(discipline) {
-  const section = discipline.split(/^## 避ける語[ \t]*$/m)[1]?.split(/^## /m)[0];
+  const section = discipline.split(/^## 避ける言葉[ \t]*$/m)[1]?.split(/^## /m)[0];
   if (section === undefined)
     return [];
   const rules = [];
@@ -797,7 +797,7 @@ function literalRules(discipline) {
   }
   return [...rules.values()].map((rule) => ({
     ...rule,
-    advice: `「使う訳」の列の「${(uses.get(rule.id) ?? []).join(" / ")}」を参考に、文脈に合う語で書く${notes.get(rule.id) ?? ""}`
+    advice: `「使う訳」の列の「${(uses.get(rule.id) ?? []).join(" / ")}」を参考に、文脈に合う単語で書く${notes.get(rule.id) ?? ""}`
   }));
 }
 function buildRules(discipline) {

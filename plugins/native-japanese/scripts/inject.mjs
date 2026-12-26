@@ -71,7 +71,7 @@ var FILES = {
   PreToolUse: "../references/discipline.md"
 };
 var MODES = ["business", "friendly"];
-var WORD_SECTIONS = ["翻訳調の言い換え", "避ける語"];
+var WORD_SECTIONS = ["翻訳調の言い換え", "避ける言葉"];
 var WORDS = process.argv[2] === "words";
 var DOCUMENT = /\.(?:md|mdx|markdown|txt|rst|adoc)$/i;
 var MARKER_DAYS = 7;

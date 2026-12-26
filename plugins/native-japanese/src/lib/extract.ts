@@ -378,7 +378,7 @@ function htmlBlocks(text: string): Block[] {
   return blocks
 }
 
-// 規律の本文である references/discipline.md は、避ける語や翻訳調の例を載せるため検査しない。
+// 規律の本文である references/discipline.md は、避ける言葉や翻訳調の例を載せるため検査しない。
 // 開発リポジトリのパス(…/native-japanese/references/…)と導入先のパス
 // (…/native-japanese/<バージョン>/references/…)だけを真にする。
 // 利用者のプロジェクトにある同名のファイルは検査する

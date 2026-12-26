@@ -705,7 +705,7 @@ function parsePatch(patch) {
 }
 
 // src/lib/rules.ts
-var AVOID_ADVICE = "語を消して具体的な事実・数値・条件を書く";
+var AVOID_ADVICE = "その言葉を削除して具体的な事実・数値・条件を書く";
 var ATERU_OBJECTS = [
   "パッチ|光|焦点|ライト|照明|アイロン|ドライヤー|タオル|ガーゼ|カイロ|定規|聴診器|漢字|訳語?|くじ|答え",
   "朝日|夕日|温風|冷風|傷口|素肌",
@@ -736,7 +736,7 @@ var TRANSLATION = [
     id: "ateru-apply",
     category: "直訳語",
     pattern: ATERU_APPLY,
-    advice: "規則や設定を使う意味なら「適用する」「使う」「反映する」のどれかで書く。ほかの意味なら、そのまま残す"
+    advice: "ルールや設定を使う意味なら「適用する」「使う」「反映する」のどれかで書く。ほかの意味なら、そのまま残す"
   }
 ];
 var KATAKANA_OR_KANJI = "[\\u30A0-\\u30FA\\u30FC-\\u30FF\\p{sc=Han}]";
@@ -747,7 +747,7 @@ function wordPattern(entry) {
   return new RegExp(head + body, "u");
 }
 function avoidRules(discipline) {
-  const section = discipline.split(/^## 避ける語[ \t]*$/m)[1]?.split(/^## /m)[0];
+  const section = discipline.split(/^## 避ける言葉[ \t]*$/m)[1]?.split(/^## /m)[0];
   if (section === undefined)
     return [];
   const rules = [];
@@ -852,7 +852,7 @@ function literalRules(discipline) {
   }
   return [...rules.values()].map((rule) => ({
     ...rule,
-    advice: `「使う訳」の列の「${(uses.get(rule.id) ?? []).join(" / ")}」を参考に、文脈に合う語で書く${notes.get(rule.id) ?? ""}`
+    advice: `「使う訳」の列の「${(uses.get(rule.id) ?? []).join(" / ")}」を参考に、文脈に合う単語で書く${notes.get(rule.id) ?? ""}`
   }));
 }
 function buildRules(discipline) {
@@ -1014,10 +1014,10 @@ function check(hook, target) {
   if (fresh.length > MAX_LISTED)
     listed.push(`- ほか ${fresh.length - MAX_LISTED} 件`);
   return [
-    `[native-japanese] ${file} に書いた日本語に、書き方の規律の違反が ${fresh.length} 件ある。該当箇所を書き直す。`,
+    `[native-japanese] ${file} に書いた日本語に、書き方の規律の違反が ${fresh.length} 件ある。該当箇所を修正する。`,
     ...listed,
-    "列挙した箇所のほかにも、編集した範囲に英語を直訳した語(規律の表に無い語を含む)が無いか読み直し、あれば直す。",
-    "引用・固有名詞・識別子・コード例として意図して書いた箇所と、検査の誤りと判断した箇所は、直さずに残してよい。直すときは、否定・条件・確信度を元の文のまま保つ。"
+    "列挙した箇所のほかにも、編集した範囲に英語を直訳した単語(規律の表に無い単語を含む)が無いか確認し、あれば修正する。",
+    "引用・固有名詞・識別子・コード例として意図して書いた箇所と、検査のミスと判断した箇所は、修正せずに残してよい。修正するときは、否定・条件・確信度を元の文のまま保つ。"
   ].join(`
 `);
 }
