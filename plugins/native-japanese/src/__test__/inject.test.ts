@@ -583,7 +583,7 @@ test.each([
       .filter((line) => !words.split("\n").includes(line))
     expect(removed.map((line) => line.split(" | ")[0])).toEqual(
       mode === "friendly"
-        ? ["| 直す", "| 消す", "| 移す", "| 変える", "| 分ける", "| 選ぶ"]
+        ? ["| 移す", "| 直す", "| 消す", "| 変える", "| 分ける", "| 選ぶ"]
         : []
     )
     expect(words.length).toBeLessThanOrEqual(10000)
