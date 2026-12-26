@@ -27,12 +27,18 @@ const readHooks = (name: string) =>
 const hooksJson = readHooks("hooks.json")
 const grokHooksJson = readHooks("grok-hooks.json")
 
-/** イベントの最初のグループの1行を取り、Claude Code と同じく ${CLAUDE_PLUGIN_ROOT} を置き換える */
-function line(file: HooksFile, event: string, matcher?: string): string {
+/** イベントの最初のグループの index 番目の1行を取り、Claude Code と同じく ${CLAUDE_PLUGIN_ROOT} を置き換える */
+function line(
+  file: HooksFile,
+  event: string,
+  matcher?: string,
+  index = 0
+): string {
   const group = file.hooks[event].find((g) => g.matcher === matcher)
   if (!group) throw new Error(`${event} ${matcher} が hooks に無い`)
+  const { command } = group.hooks[index]
   // biome-ignore lint/suspicious/noTemplateCurlyInString: Claude Code が置き換える変数をそのまま書く
-  return group.hooks[0].command.replaceAll("${CLAUDE_PLUGIN_ROOT}", pluginRoot)
+  return command.replaceAll("${CLAUDE_PLUGIN_ROOT}", pluginRoot)
 }
 
 /** 実際に起動でき、終了コード0を返すかで、その実行ファイルが使えるかを決める(壊れたシムを除く) */
@@ -114,6 +120,29 @@ describe("hooks の1行で、選んだ実行環境の inject.mjs と check.mjs �
     }
     expect(out.hookSpecificOutput.hookEventName).toBe("SessionStart")
     expect(out.hookSpecificOutput.additionalContext).toContain("日本語")
+  }, 40_000)
+
+  test.each(
+    cases
+  )("$label: 2 つ目の hook は規律の残りのセクションを注入する", ({
+    shell,
+    runtime
+  }) => {
+    for (const event of ["SessionStart", "SubagentStart"]) {
+      const command = line(hooksJson, event, undefined, 1)
+      const r = run(shell, command, runtime, {
+        ...sessionStart,
+        hook_event_name: event
+      })
+      expect(r.code, r.stderr).toBe(0)
+      const { additionalContext } = JSON.parse(r.stdout).hookSpecificOutput
+      expect(additionalContext).toContain("## 避ける語")
+      expect(additionalContext).not.toContain("## 適用範囲")
+    }
+    // Grok Build 向けの 1 行も同じ引数を渡す
+    expect(line(grokHooksJson, "PreToolUse", undefined, 1)).toBe(
+      line(hooksJson, "SessionStart", undefined, 1)
+    )
   }, 40_000)
 
   test.each(cases)("$label: check.mjs は直訳語を含む書き込みを差し戻す", ({
