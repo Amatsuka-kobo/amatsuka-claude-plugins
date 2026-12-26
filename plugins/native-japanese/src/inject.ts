@@ -27,6 +27,8 @@ const MODES = ["business", "friendly"]
 // 引数 words の回に出力するセクションの見出し
 const WORD_SECTIONS = ["翻訳調の言い換え", "避ける言葉"]
 const WORDS = process.argv[2] === "words"
+// friendly の会話でそのまま使う単語。言い換え表に残すと、例外を書いても言い換えられる
+const FRIENDLY_ROWS = /^\| (?:直す|消す|移す|変える|分ける|選ぶ) \|.*\r?\n/gm
 const DOCUMENT = /\.(?:md|mdx|markdown|txt|rst|adoc)$/i
 // 注入の目印を残す日数。これより古い目印は、次に目印を作るときに消す
 const MARKER_DAYS = 7
@@ -120,6 +122,7 @@ function selectSections(text: string): string {
 function applyMode(text: string, file: string): string {
   const mode = process.env.AMATSUKA_JAPANESE_MODE
   if (!mode || !MODES.includes(mode)) return text
+  if (WORDS) return mode === "friendly" ? text.replace(FRIENDLY_ROWS, "") : text
   let tone: string
   try {
     tone = fs.readFileSync(

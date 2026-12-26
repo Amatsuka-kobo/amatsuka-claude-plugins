@@ -73,6 +73,7 @@ var FILES = {
 var MODES = ["business", "friendly"];
 var WORD_SECTIONS = ["翻訳調の言い換え", "避ける言葉"];
 var WORDS = process.argv[2] === "words";
+var FRIENDLY_ROWS = /^\| (?:直す|消す|移す|変える|分ける|選ぶ) \|.*\r?\n/gm;
 var DOCUMENT = /\.(?:md|mdx|markdown|txt|rst|adoc)$/i;
 var MARKER_DAYS = 7;
 var event;
@@ -138,6 +139,8 @@ function applyMode(text, file) {
   const mode = process.env.AMATSUKA_JAPANESE_MODE;
   if (!mode || !MODES.includes(mode))
     return text;
+  if (WORDS)
+    return mode === "friendly" ? text.replace(FRIENDLY_ROWS, "") : text;
   let tone;
   try {
     tone = fs2.readFileSync(new URL(`../references/modes/${mode}.md`, import.meta.url), "utf8");
