@@ -3,15 +3,16 @@
 
 使い方:
   native_japanese_ab.py run --before <ref> --after <ref|WORKTREE> --prompts <json> --patterns <json> --out <dir>
-                            [--targets <json>] [--before-only] [--bare] [--models opus,sonnet] [--runs 2] [--workers 6] [--timeout 300]
+                            [--targets <json>] [--before-only] [--bare] [--mode normal|business|friendly] [--models opus,sonnet] [--runs 2] [--workers 6] [--timeout 300]
   native_japanese_ab.py report --patterns <json> --out <dir> [--targets <json>] [--before-only] [--show <型の id>]
   native_japanese_ab.py --self-check
 
 run は採取の後に report も出す。保存済みの応答は採り直さないので、中断した採取は同じ引数で続けられる。
-時点・題材・モデル・回数が初回と違う run は、同じ --out では受け付けない。
+時点・題材・モデル・回数・口調のモードが初回と違う run は、同じ --out では受け付けない。
 --targets を渡すと、指標・目安・改修前・改修後・判定の表を出す。判定には目安までの差と、合否が変わったときの後退か改善かが付く。
 --before-only を渡すと、run と report は改修後の列と判定を出さない。目安の値を決める前に、改修前の値だけを見るために使う。
 --bare を渡すと、プラグインを読み込まず hook も切った素の出力も採り、表に「素」の列を足す。
+--mode を渡すと、環境変数 AMATSUKA_JAPANESE_MODE にその値を設定して採る。省くと normal になる。
 題材に "fixture" の欄があると、--prompts の隣の fixtures/<名前>/ を <out>/fixtures/<名前>/ に複製し、その中で採る。
 複製のときに、ファイル名の末尾の .fixture を外す(CLAUDE.md.fixture は CLAUDE.md になる)。
 題材の "prompt" を文字列の配列にすると、1 つのセッションに順に送る複数ターンの題材になる。"plant" を書くと、1 ターン目の応答をその文に差し替えてから残りのターンを送り、残りのターンの応答だけを数える。
@@ -278,9 +279,13 @@ def run(args):
         meta["plants"] = plants
     if args.bare:
         meta["bare"] = True
+    # normal のときは欄を書かず、モードを指定できなかったころの採取と照合できるようにする
+    if args.mode != "normal":
+        meta["mode"] = args.mode
+        os.environ["AMATSUKA_JAPANESE_MODE"] = args.mode
     if (out / META).exists():
         if json.loads((out / META).read_text()) != meta:
-            sys.exit(f"時点・題材・モデル・回数が {out / META} と違う。新しい --out を使う")
+            sys.exit(f"時点・題材・モデル・回数・口調のモードが {out / META} と違う。新しい --out を使う")
     else:
         # meta.json が無いのは初回か、初回の複製が途中で止まった後である。作りかけを消してやり直す
         # 印の無い、空でないディレクトリは他の用途のものなので触らない
@@ -599,6 +604,8 @@ def report(args):
     names = ("時点", "応答の本数", "採れなかった本数", "文字数", "Skill を起動した本数", "文の数", "読点(100 字あたり)")
     for i, name in enumerate(names):
         row(name, [cells[c][i] for c in cols])
+    if meta.get("mode"):
+        row("口調のモード", [meta["mode"]] * len(cols))
     counted = {label: count(data[label][0], patterns) for label in cols}
     for i, item in enumerate(patterns):
         want = f"・{item['want']}" if item.get("want") else ""
@@ -759,12 +766,14 @@ def main():
             p.add_argument("--after", required=True)
             p.add_argument("--prompts", required=True)
             p.add_argument("--bare", action="store_true")
+            p.add_argument("--mode", choices=["normal", "business", "friendly"], default="normal")
             p.add_argument("--models", default="opus,sonnet")
             p.add_argument("--runs", type=int, default=2)
             p.add_argument("--workers", type=int, default=6)
             p.add_argument("--timeout", type=int, default=300)
     args = parser.parse_args()
-    # 目安は normal の口調で決めたので、端末に設定された口調のモードを採取に引き継がない
+    # 目安は normal の口調で決めたので、端末に設定された口調のモードを採取に引き継がない。
+    # ほかのモードは --mode で指定する
     os.environ.pop("AMATSUKA_JAPANESE_MODE", None)
     (run if args.cmd == "run" else report)(args)
 
