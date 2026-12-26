@@ -71,6 +71,8 @@ var FILES = {
   PreToolUse: "../references/discipline.md"
 };
 var MODES = ["business", "friendly"];
+var WORD_SECTIONS = ["翻訳調の言い換え", "避ける語"];
+var WORDS = process.argv[2] === "words";
 var DOCUMENT = /\.(?:md|mdx|markdown|txt|rst|adoc)$/i;
 var MARKER_DAYS = 7;
 var event;
@@ -89,9 +91,12 @@ if (typeof event !== "string" || !Object.hasOwn(FILES, event))
   process.exit(0);
 if (event === "PostToolUse" && !readsDocument)
   process.exit(0);
+var isDiscipline = FILES[event] === FILES.SessionStart;
+if (WORDS && !isDiscipline)
+  process.exit(0);
 if (event === "PreToolUse" && !firstInSession(sessionId))
   process.exit(0);
-if (event === "SessionStart") {
+if (event === "SessionStart" && !WORDS) {
   try {
     maybeStartFetch(process.env);
   } catch {}
@@ -103,6 +108,8 @@ try {
   process.exit(0);
 }
 body = body.replace(/^[ \t]*<!-- native-japanese: ignore-file -->[ \t]*(?:\r?\n|$)(?:[ \t]*\r?\n)?/gm, "");
+if (isDiscipline)
+  body = selectSections(body);
 if (body.trim() === "")
   process.exit(0);
 body = applyMode(body, FILES[event]);
@@ -113,6 +120,20 @@ process.stdout.write(`${JSON.stringify({
   }
 })}
 `);
+function selectSections(text) {
+  const parts = text.split(/^(?=## )/m);
+  const isWord = (s) => WORD_SECTIONS.includes(/^## (.*?)[ \t]*\r?$/m.exec(s)?.[1] ?? "");
+  if (!WORDS)
+    return parts.filter((s) => !isWord(s)).join("");
+  const words = parts.filter(isWord).join("").trimEnd();
+  if (words === "")
+    return "";
+  const title = /^# .*$/m.exec(text)?.[0].trimEnd();
+  return `${title ? `${title}
+
+` : ""}${words}
+`;
+}
 function applyMode(text, file) {
   const mode = process.env.AMATSUKA_JAPANESE_MODE;
   if (!mode || !MODES.includes(mode))
@@ -141,7 +162,9 @@ function firstInSession(session) {
   const dir = path2.join(dataDir, "injected");
   try {
     fs2.mkdirSync(dir, { recursive: true });
-    fs2.writeFileSync(path2.join(dir, session), "", { flag: "wx" });
+    fs2.writeFileSync(path2.join(dir, WORDS ? `${session}.words` : session), "", {
+      flag: "wx"
+    });
   } catch {
     return false;
   }

@@ -4,6 +4,8 @@
 // references/after-read.md を、ignore-file の目印の行を除いて additionalContext として注入する。
 // PreToolUse では、セッションごとに最初の1回だけ references/discipline.md を注入する。
 // SessionStart の出力をモデルに渡さない Grok Build 向けで、Grok Build 向けの hook の宣言だけが使う。
+// hook の出力は 1 つにつき 1 万字までしか渡らないので、規律は 2 つの hook に分けて注入する。
+// 引数 words があれば WORD_SECTIONS のセクションだけを、無ければそれ以外のすべてを出力する。
 // 環境変数 AMATSUKA_JAPANESE_MODE が MODES の値のときは、discipline.md と reminder.md のうち
 // 口調を定める部分だけを references/modes/<モード>.md の文に入れ替える。
 // どの失敗でも何も書かず exit 0 で終える。
@@ -22,6 +24,9 @@ const FILES: Record<string, string> = {
 }
 // 口調のモード。追加するときは references/modes/<モード>.md を置き、ここに値を加える
 const MODES = ["business", "friendly"]
+// 引数 words の回に出力するセクションの見出し
+const WORD_SECTIONS = ["翻訳調の言い換え", "避ける語"]
+const WORDS = process.argv[2] === "words"
 const DOCUMENT = /\.(?:md|mdx|markdown|txt|rst|adoc)$/i
 // 注入の目印を残す日数。これより古い目印は、次に目印を作るときに消す
 const MARKER_DAYS = 7
@@ -59,10 +64,12 @@ try {
 }
 if (typeof event !== "string" || !Object.hasOwn(FILES, event)) process.exit(0)
 if (event === "PostToolUse" && !readsDocument) process.exit(0)
+const isDiscipline = FILES[event] === FILES.SessionStart
+if (WORDS && !isDiscipline) process.exit(0)
 if (event === "PreToolUse" && !firstInSession(sessionId)) process.exit(0)
 
-// 形態素解析の取得は SessionStart でだけ起動する。失敗しても注入は続ける。
-if (event === "SessionStart") {
+// 形態素解析の取得は SessionStart の 1 回目でだけ起動する。失敗しても注入は続ける。
+if (event === "SessionStart" && !WORDS) {
   try {
     maybeStartFetch(process.env)
   } catch {}
@@ -83,6 +90,7 @@ body = body.replace(
   /^[ \t]*<!-- native-japanese: ignore-file -->[ \t]*(?:\r?\n|$)(?:[ \t]*\r?\n)?/gm,
   ""
 )
+if (isDiscipline) body = selectSections(body)
 if (body.trim() === "") process.exit(0)
 body = applyMode(body, FILES[event] as string)
 
@@ -94,6 +102,18 @@ process.stdout.write(
     }
   })}\n`
 )
+
+// 規律のうち、この回に出力するセクションを選ぶ。words の回には、本文の題(「# 」の行)を付ける
+function selectSections(text: string): string {
+  const parts = text.split(/^(?=## )/m)
+  const isWord = (s: string) =>
+    WORD_SECTIONS.includes(/^## (.*?)[ \t]*\r?$/m.exec(s)?.[1] ?? "")
+  if (!WORDS) return parts.filter((s) => !isWord(s)).join("")
+  const words = parts.filter(isWord).join("").trimEnd()
+  if (words === "") return ""
+  const title = /^# .*$/m.exec(text)?.[0].trimEnd()
+  return `${title ? `${title}\n\n` : ""}${words}\n`
+}
 
 // モードのファイルは、1行目が要約の1行目、「## 」から後が「くだけた形」のセクションと入れ替わる。
 // 未設定か MODES に無い値のときと、ファイルを読めないときは、本文をそのまま返す
@@ -124,7 +144,8 @@ function applyMode(text: string, file: string): string {
 
 // このセッションで初めて呼ばれたときだけ true を返す。目印のファイルを排他で作れたら初めてとみなす。
 // 目印を置けないとき(置き場が無い、session_id をファイル名にできない)は false を返し、注入しない。
-// 毎回注入すると、ツールの呼び出しのたびに全文が届く
+// 毎回注入すると、ツールの呼び出しのたびに全文が届く。
+// 2 つの hook は並列に動くので、目印は回ごとに分ける
 function firstInSession(session: unknown): boolean {
   const dataDir = process.env.CLAUDE_PLUGIN_DATA
   if (!dataDir || typeof session !== "string" || !/^[\w.-]+$/.test(session))
@@ -132,7 +153,9 @@ function firstInSession(session: unknown): boolean {
   const dir = path.join(dataDir, "injected")
   try {
     fs.mkdirSync(dir, { recursive: true })
-    fs.writeFileSync(path.join(dir, session), "", { flag: "wx" })
+    fs.writeFileSync(path.join(dir, WORDS ? `${session}.words` : session), "", {
+      flag: "wx"
+    })
   } catch {
     return false
   }

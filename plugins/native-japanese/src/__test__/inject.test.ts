@@ -32,8 +32,8 @@ const {
   ...BASE_ENV
 } = process.env
 
-function inject(input: string, script = SCRIPT): string {
-  return runTs(script, [], { input, env: BASE_ENV })
+function inject(input: string, script = SCRIPT, args: string[] = []): string {
+  return runTs(script, args, { input, env: BASE_ENV })
 }
 
 // src/inject.ts と、それが読み込む morph-runtime.ts と lib/archive.ts を複製した
@@ -78,8 +78,8 @@ function withPluginRoot(
   }
 }
 
-function additionalContext(event: string): string {
-  const out = inject(JSON.stringify({ hook_event_name: event }))
+function additionalContext(event: string, args: string[] = []): string {
+  const out = inject(JSON.stringify({ hook_event_name: event }), SCRIPT, args)
   expect(out.endsWith("\n")).toBe(true)
   expect(out.slice(0, -1)).not.toContain("\n")
   const json = JSON.parse(out)
@@ -90,14 +90,37 @@ function additionalContext(event: string): string {
 test.each([
   "SessionStart",
   "SubagentStart"
-])("%s で discipline.md の全文を目印の行を除いて 1 行の JSON で注入する", (event) => {
-  const body = additionalContext(event)
-  expect(body.startsWith("# 日本語の書き方")).toBe(true)
-  expect(body).toBe(
-    fs
-      .readFileSync(DISCIPLINE, "utf8")
-      .replace("<!-- native-japanese: ignore-file -->\n\n", "")
-  )
+])("%s で discipline.md を 2 回に分け、それぞれ 1 行の JSON で注入する", (event) => {
+  const main = additionalContext(event)
+  const words = additionalContext(event, ["words"])
+  for (const body of [main, words])
+    expect(body.startsWith("# 日本語の書き方\n\n## ")).toBe(true)
+  const headings = (body: string) => body.match(/^## .*$/gm)
+  expect(headings(words)).toEqual(["## 翻訳調の言い換え", "## 避ける語"])
+  expect(headings(main)).toEqual([
+    "## 適用範囲",
+    "## 文",
+    "## くだけた形",
+    "## 構成"
+  ])
+
+  // 2 回を合わせると、全セクションが重複なくそろう
+  const parts = (body: string) =>
+    sections(body)
+      .map((s) => s.trimEnd())
+      .slice(1)
+  const whole = fs
+    .readFileSync(DISCIPLINE, "utf8")
+    .replace("<!-- native-japanese: ignore-file -->\n\n", "")
+  expect([...parts(main), ...parts(words)].sort()).toEqual(parts(whole).sort())
+})
+
+test("words を渡しても、2 回目のセクションが無い本文と、規律を渡さないイベントでは何も出力しない", () => {
+  withPluginRoot("# 見出し\n\n## 文\n\n本文\n", (script) => {
+    expect(inject(SESSION_START, script, ["words"])).toBe("")
+  })
+  const prompt = JSON.stringify({ hook_event_name: "UserPromptSubmit" })
+  expect(inject(prompt, SCRIPT, ["words"])).toBe("")
 })
 
 test("UserPromptSubmit で reminder.md を 1 行の JSON で注入する", () => {
@@ -251,8 +274,13 @@ test("失敗しても stderr に書かない", () => {
   })
 })
 
-test("discipline.md の本文は 10,000 文字以内", () => {
-  expect(additionalContext("SubagentStart").length).toBeLessThanOrEqual(10000)
+test.each([
+  [[]],
+  [["words"]]
+])("規律は、引数 %j の回の出力が 10,000 文字以内", (args) => {
+  expect(additionalContext("SubagentStart", args).length).toBeLessThanOrEqual(
+    10000
+  )
 })
 
 // --- SessionStart からの取得の起動
@@ -382,8 +410,12 @@ test("Grok Build の read_file で target_file の文書を読んだ後にも注
   )
 })
 
-function preToolUse(dataDir: string | undefined, sessionId: unknown): string {
-  return runTs(SCRIPT, [], {
+function preToolUse(
+  dataDir: string | undefined,
+  sessionId: unknown,
+  args: string[] = []
+): string {
+  return runTs(SCRIPT, args, {
     input: JSON.stringify({
       hook_event_name: "PreToolUse",
       session_id: sessionId,
@@ -409,6 +441,22 @@ test("PreToolUse では、セッションごとに最初の1回だけ discipline
     expect(fs.readdirSync(path.join(data, "injected")).sort()).toEqual([
       "s1",
       "s2"
+    ])
+  } finally {
+    fs.rmSync(data, { recursive: true, force: true })
+  }
+})
+
+test("PreToolUse の目印は回ごとに分かれ、どちらの回もセッションで1回ずつ注入する", () => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), "native-japanese-pre-"))
+  try {
+    expect(preToolUse(data, "s1", ["words"])).toContain("## 避ける語")
+    expect(preToolUse(data, "s1")).toContain("## 適用範囲")
+    expect(preToolUse(data, "s1", ["words"])).toBe("")
+    expect(preToolUse(data, "s1")).toBe("")
+    expect(fs.readdirSync(path.join(data, "injected")).sort()).toEqual([
+      "s1",
+      "s1.words"
     ])
   } finally {
     fs.rmSync(data, { recursive: true, force: true })
