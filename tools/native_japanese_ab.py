@@ -71,7 +71,7 @@ def export_plugin(ref, dest):
 def parse_stream(text, turns=1):
     """stream-json の出力から、応答の本文と、Skill ツールで japanese-writing を起動したかを取り出す。
     複数ターンの題材は、各ターンの応答を空行でつないで 1 本にする。
-    どれかのターンが空か失敗のとき、応答の数が turns と違うときは None にする。"""
+    どれかのターンが空か失敗のとき、応答の数が turns と違うとき、規律を渡す SessionStart の hook が失敗したときは None にする。"""
     results, failed, skill = [], False, False
     for line in text.splitlines():
         try:
@@ -85,6 +85,8 @@ def parse_stream(text, turns=1):
                 failed = True
             else:
                 results.append(event["result"])
+        if event.get("subtype") == "hook_response" and event.get("hook_event") == "SessionStart" and event.get("outcome") == "error":
+            failed = True
         message = event.get("message")
         for block in (message.get("content") if isinstance(message, dict) else None) or []:
             if not (isinstance(block, dict) and block.get("type") == "tool_use" and block.get("name") == "Skill"):
@@ -635,6 +637,9 @@ def self_check():
     assert parse_stream(json.dumps(other)) == (None, False)
     assert parse_stream(json.dumps({"type": "result", "is_error": True, "result": "x"})) == (None, False)
     assert parse_stream(json.dumps({"type": "result", "result": ""})) == (None, False)
+    hook = {"type": "system", "subtype": "hook_response", "hook_event": "SessionStart"}
+    assert parse_stream(json.dumps({**hook, "outcome": "success"}) + "\n" + stream)[0] == "超えるかもしれません。"
+    assert parse_stream(json.dumps({**hook, "outcome": "error"}) + "\n" + stream) == (None, True)
     two = [json.dumps({"type": "result", "result": r}) for r in ("一つ目です。", "二つ目です。")]
     assert parse_stream("\n".join(two), 2) == ("一つ目です。\n\n二つ目です。", False)
     # 応答の数がターンの数と違えば、ターンが合流したか欠けたものとして採れなかった扱いにする
