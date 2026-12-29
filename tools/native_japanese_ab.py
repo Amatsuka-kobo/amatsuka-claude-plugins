@@ -85,7 +85,7 @@ def parse_stream(text, turns=1):
                 failed = True
             else:
                 results.append(event["result"])
-        if event.get("subtype") == "hook_response" and event.get("hook_event") == "SessionStart" and event.get("outcome") == "error":
+        if event.get("subtype") == "hook_response" and event.get("hook_event") == "SessionStart" and event.get("outcome") != "success":
             failed = True
         message = event.get("message")
         for block in (message.get("content") if isinstance(message, dict) else None) or []:
