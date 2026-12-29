@@ -11,7 +11,8 @@ const TRANSLATION_IDS = [
   "koto-dekiru",
   "dash-insert",
   "gawa-choice",
-  "ateru-apply"
+  "ateru-apply",
+  "silently"
 ]
 
 // テスト側で表を読み直し、実装の読み取りと突き合わせる
@@ -43,6 +44,44 @@ function hitIds(rules: Rule[], text: string): string[] {
 const rules = buildRules(DISCIPLINE)
 const avoidRules = rules.filter((r) => r.id.startsWith("avoid:"))
 const literalRules = rules.filter((r) => r.id.startsWith("literal:"))
+
+describe("silently の直訳の「黙って」「静かに」", () => {
+  test.each([
+    "同名のファイルを黙って上書きする",
+    "2回目の値が黙って無視される",
+    "`hook` は黙って実行されなくなる",
+    "黙って次の順へ縮退する",
+    "止まった run を黙って再開する",
+    "既定値を黙って返す",
+    "名前が変わったときに黙ってすり抜ける",
+    "負の値を0に黙って丸める",
+    "不正な値を黙って受け入れる",
+    "例外を黙って見逃す",
+    "テストが静かに飛ばされる",
+    "診断が静かに古くなる",
+    "静かに既定値へフォールバックする"
+  ])("%s", (text) => {
+    expect(hitIds(rules, text)).toContain("silently")
+  })
+
+  test.each([
+    "黙って話を聞く",
+    "黙ってうなずいた",
+    "会議の間ずっと黙っていた",
+    "そのことは黙っておく",
+    "親に黙って出かける",
+    "上司に黙って予定を変えた",
+    "図書館では静かに話す",
+    "静かに席を立つ",
+    "静かに部屋を抜け出す",
+    "霧が静かに消えていく",
+    "黙って成り行きを見守る",
+    "雪が静かに降る",
+    "エラーを出さずに終了する"
+  ])("拾わない: %s", (text) => {
+    expect(hitIds(rules, text)).not.toContain("silently")
+  })
+})
 
 describe("適用の意味の「当てる」", () => {
   test.each([
