@@ -136,7 +136,7 @@ describe("hooks の1行で、選んだ実行環境の inject.mjs と check.mjs �
       })
       expect(r.code, r.stderr).toBe(0)
       const { additionalContext } = JSON.parse(r.stdout).hookSpecificOutput
-      expect(additionalContext).toContain("## 避ける語")
+      expect(additionalContext).toContain("## 避ける言葉")
       expect(additionalContext).not.toContain("## 適用範囲")
     }
     // Grok Build 向けの 1 行も同じ引数を渡す

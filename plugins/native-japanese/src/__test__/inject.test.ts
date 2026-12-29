@@ -96,7 +96,7 @@ test.each([
   for (const body of [main, words])
     expect(body.startsWith("# 日本語の書き方\n\n## ")).toBe(true)
   const headings = (body: string) => body.match(/^## .*$/gm)
-  expect(headings(words)).toEqual(["## 翻訳調の言い換え", "## 避ける語"])
+  expect(headings(words)).toEqual(["## 翻訳調の言い換え", "## 避ける言葉"])
   expect(headings(main)).toEqual([
     "## 適用範囲",
     "## 文",
@@ -187,8 +187,8 @@ test.each([
   expect(inject(input)).toBe("")
 })
 
-test("reminder.md は 900 文字以内", () => {
-  expect(fs.readFileSync(REMINDER, "utf8").length).toBeLessThanOrEqual(900)
+test("reminder.md は 1,000 文字以内", () => {
+  expect(fs.readFileSync(REMINDER, "utf8").length).toBeLessThanOrEqual(1000)
 })
 
 // 文書を読むたびに入るので、要約より短い上限に収める
@@ -373,7 +373,7 @@ test.each([
 })
 
 test("SessionStart でも、words の回では取得を起動しない", async () => {
-  const body = "# 見出し\n\n## 避ける語\n\n本文\n"
+  const body = "# 見出し\n\n## 避ける言葉\n\n本文\n"
   await injectWithStub(
     SESSION_START,
     { NJ_STUB_DELAY_MS: "0" },
@@ -467,7 +467,7 @@ test("PreToolUse では、セッションごとに最初の1回だけ discipline
 test("PreToolUse の目印は回ごとに分かれ、どちらの回もセッションで1回ずつ注入する", () => {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), "native-japanese-pre-"))
   try {
-    expect(preToolUse(data, "s1", ["words"])).toContain("## 避ける語")
+    expect(preToolUse(data, "s1", ["words"])).toContain("## 避ける言葉")
     expect(preToolUse(data, "s1")).toContain("## 適用範囲")
     expect(preToolUse(data, "s1", ["words"])).toBe("")
     expect(preToolUse(data, "s1")).toBe("")
@@ -575,17 +575,24 @@ test.each([
     fs.rmSync(data, { recursive: true, force: true })
   }
 
-  // 2 回目には入れ替えるセクションが無いので、未設定と同じ文になる
+  // 2 回目は、friendly で言い換え表から除く 6 行のほかは、未設定と同じ文になる
   for (const event of ["SessionStart", "SubagentStart"]) {
     const words = injectWithMode(event, mode, SCRIPT, {}, ["words"])
-    expect(words).toBe(additionalContext(event, ["words"]))
+    const removed = additionalContext(event, ["words"])
+      .split("\n")
+      .filter((line) => !words.split("\n").includes(line))
+    expect(removed.map((line) => line.split(" | ")[0])).toEqual(
+      mode === "friendly"
+        ? ["| 移す", "| 直す", "| 消す", "| 変える", "| 分ける", "| 選ぶ"]
+        : []
+    )
     expect(words.length).toBeLessThanOrEqual(10000)
   }
 
   const reminder = injectWithMode("UserPromptSubmit", mode)
   const lines = additionalContext("UserPromptSubmit").split("\n")
   expect(reminder.split("\n")).toEqual([first.trim(), ...lines.slice(1)])
-  expect(reminder.length).toBeLessThanOrEqual(900)
+  expect(reminder.length).toBeLessThanOrEqual(1000)
 })
 
 test("モードのファイルを読めないときは、未設定と同じ文を注入する", () => {

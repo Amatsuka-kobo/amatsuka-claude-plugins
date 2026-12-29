@@ -16,7 +16,7 @@ const TRANSLATION_IDS = [
 
 // テスト側で表を読み直し、実装の読み取りと突き合わせる
 function avoidTable(): { category: string; words: string[] }[] {
-  const section = DISCIPLINE.split(/^## 避ける語\s*$/m)[1]?.split(/^## /m)[0]
+  const section = DISCIPLINE.split(/^## 避ける言葉\s*$/m)[1]?.split(/^## /m)[0]
   if (section === undefined) throw new Error("避ける語の節が無い")
   return section
     .split("\n")
@@ -295,7 +295,7 @@ describe("避ける語", () => {
 
   test("先頭の「〜」は落とし、一致が「」の外へ広がらない", () => {
     const table =
-      "## 避ける語\n\n| 分類 | 語 |\n| --- | --- |\n| 例 | 「〜なんですよね」 |\n"
+      "## 避ける言葉\n\n| 分類 | 語 |\n| --- | --- |\n| 例 | 「〜なんですよね」 |\n"
     const [rule] = buildRules(table)
     expect(rule?.pattern.source).toBe("なんですよね")
   })
@@ -307,7 +307,7 @@ describe("避ける語", () => {
 
   test("advice は表の直前の文の方針", () => {
     for (const r of avoidRules)
-      expect(r.advice).toBe("語を消して具体的な事実・数値・条件を書く")
+      expect(r.advice).toBe("その言葉を削除して具体的な事実・数値・条件を書く")
   })
 
   test("避ける語の表が無い本文では、rules.ts に定義した型だけを返す", () => {
