@@ -124,8 +124,7 @@
 
 ## AI 向けの指示書
 
-ARCHITECTURE.mdには作っているものの構造だけを書き、禁止・手順・テストの置き方などの作業の決まりはCLAUDE.mdかAGENTS.mdに書く。
-CLAUDE.mdとAGENTS.mdからARCHITECTURE.mdを@で取り込まない。
+ARCHITECTURE.mdには構造だけを書き、作業の決まりはAGENTS.mdに書く。
 
 以下に挙げるファイルは AI 向けの指示書であり、作成・編集する前に `prompt-smith:prompt-smith` を起動し、その規律に従って書く。
 

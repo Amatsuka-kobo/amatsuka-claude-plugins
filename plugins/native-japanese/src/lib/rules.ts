@@ -1,5 +1,5 @@
-// 正規表現の規則を組み立てる。避ける語は渡された SKILL.md の本文の
-// 「## 避ける語」の表から作り、翻訳調はこのファイルの定義から作る。
+// 正規表現の規則を組み立てる。避ける言葉は渡された SKILL.md の本文の
+// 「## 避ける言葉」の表から作り、翻訳調はこのファイルの定義から作る。
 // ファイルは読まない。
 
 export interface Rule {
@@ -9,7 +9,7 @@ export interface Rule {
   advice: string
 }
 
-const AVOID_ADVICE = "語を消して具体的な事実・数値・条件を書く"
+const AVOID_ADVICE = "その言葉を削除して具体的な事実・数値・条件を書く"
 
 // 慣用の「当てる」が取る目的語。「担い手」「適用日」のような語の一部には一致させない
 const ATERU_OBJECTS = [
@@ -57,7 +57,7 @@ const TRANSLATION: Rule[] = [
     category: "直訳語",
     pattern: ATERU_APPLY,
     advice:
-      "規則や設定を使う意味なら「適用する」「使う」「反映する」のどれかで書く。ほかの意味なら、そのまま残す"
+      "ルールや設定を使う意味なら「適用する」「使う」「反映する」のどれかで書く。ほかの意味なら、そのまま残す"
   }
 ]
 
@@ -79,7 +79,9 @@ function wordPattern(entry: string): RegExp {
 }
 
 function avoidRules(discipline: string): Rule[] {
-  const section = discipline.split(/^## 避ける語[ \t]*$/m)[1]?.split(/^## /m)[0]
+  const section = discipline
+    .split(/^## 避ける言葉[ \t]*$/m)[1]
+    ?.split(/^## /m)[0]
   if (section === undefined) return []
   const rules: Rule[] = []
   for (const line of section.split("\n")) {
@@ -208,7 +210,7 @@ function literalRules(discipline: string): Rule[] {
   }
   return [...rules.values()].map((rule) => ({
     ...rule,
-    advice: `「使う訳」の列の「${(uses.get(rule.id) ?? []).join(" / ")}」を参考に、文脈に合う語で書く${notes.get(rule.id) ?? ""}`
+    advice: `「使う訳」の列の「${(uses.get(rule.id) ?? []).join(" / ")}」を参考に、文脈に合う単語で書く${notes.get(rule.id) ?? ""}`
   }))
 }
 
