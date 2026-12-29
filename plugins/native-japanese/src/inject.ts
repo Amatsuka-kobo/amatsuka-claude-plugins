@@ -118,7 +118,8 @@ function selectSections(text: string): string {
 }
 
 // モードのファイルは、1行目が要約の1行目、「## 」から後が「くだけた形」のセクションと入れ替わる。
-// 未設定か MODES に無い値のときと、ファイルを読めないときは、本文をそのまま返す
+// 未設定か MODES に無い値のときと、ファイルを読めないときは、本文をそのまま返す。
+// 引数 words の回はモードのファイルを読まず、friendly の行だけを除く
 function applyMode(text: string, file: string): string {
   const mode = process.env.AMATSUKA_JAPANESE_MODE
   if (!mode || !MODES.includes(mode)) return text
