@@ -27,7 +27,7 @@ worktree を操作するときは単独の `cd` を残さず、`git -C <パス>`
 - [ ] 1. `references/outcome-sync.md` を読んで、結末の同期を起動時に1回行う
 - [ ] 2. `codiel-state get --active` で他の active run を確かめ、`capturing-intent` で run を開始または再開する(§1)
 - [ ] 3. 現在のフェーズからフェーズ進行表(§2)の順に進める(`start-phase` → 手順ファイル・参照スキルを読む → 単位の作業(§3・§4) → 成果物の確認 → `pass-gate` または `complete-phase`)
-- [ ] 4. triage を終えると `filing-followup-issues` が `adjust-start` で adjust に入る(state の `adjustEnabled` が false の run では入らない)。adjust に入った run は、`references/adjust.md` に従って人と会話し、人が終わりを告げたら同じファイルの「終え方」に従う。`adjust-end --to continue` で終えた後と、`adjustEnabled` が false の run で triage を終えた後は、`references/phase-finalize.md` に従って結果レポートと intent の `status` を確定し、`codiel-state finalize --slug <slug>` を呼んで結果レポートを出力する
+- [ ] 4. triage を終えると `filing-followup-issues` が `adjust-start` で adjust に入る(state の `adjustEnabled` が false の run では入らない)。adjust に入った run は、`references/adjust.md` に従って人と会話し、人が終わりを告げたら同じファイルの「終え方」に従う。この adjust を `adjust-end` で終えた後と、`adjustEnabled` が false の run で triage を終えた後は、`references/phase-finalize.md` に従って結果レポートと intent の `status` を確定し、`codiel-state finalize --slug <slug>` を呼んで結果レポートを出力する
 
 ## 0. 前提確認と実行モードの決定
 
@@ -108,8 +108,8 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 
    - 無いときは、`/codiel:init` で書けることを伝える。
    - あるときは、`config.json` に書く内容を示し、ユーザーが自分で書いて `/codiel:run` を実行するよう伝える。旧ブロックが無ければ、今あるディレクトリから作った案を示す。run の間は、AIによる `config.json` への書き込みをhookが止める。
-   - 書いた `config.json` は、run が終わるまでコミットせずに残す。途中でコミットすると、後のフェーズの `start-phase` が連続性の検査で失敗する。例外として、フェーズを戻す `adjust-end --to <フェーズ>` と `reopen` の前には、退避せずにコミットする。run が終わった後に、ユーザーがベースブランチでコミットするか、run ブランチでコミットして push するよう、案内と結果レポートに書く。
-   - `state.adjust` がある run では、行2・行5・行6で止めずに adjust を続け、`adjust-end` の後に案内する。adjust の間に `config.json` が変わると、`adjust-end --to continue` が失敗する。
+   - 書いた `config.json` は、run が終わるまでコミットせずに残す。途中でコミットすると、後のフェーズの `start-phase` が連続性の検査で失敗する。例外として、`reopen` の前には、退避せずにコミットする。run が終わった後に、ユーザーがベースブランチでコミットするか、run ブランチでコミットして push するよう、案内と結果レポートに書く。
+   - `state.adjust` がある run では、行2・行5・行6で止めずに adjust を続け、`adjust-end` の後に案内する。
 
 7. 手順1の `warnings` や手順2の `configWarnings` が空でなければ、全文をユーザーに示してから進む(警告だけでは止めない)。
 8. `codiel-run codiel-state.mjs get --active` の出力のうち、`legacyRuns`(古い置き場 `.codiel/runs/<slug>/try-<n>/` の run)を確かめる。
@@ -118,7 +118,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
    - `stopped`・`completed`・`rejected` の run は、何もしない。
    - 同じ出力の `stoppedAdjustRuns`(adjust の途中で止めた run)か `unreadableRuns`(state を読めない run)が空でなければ、聞き取りや intent の書き込みの前に確かめる。どちらかがあるうちは、別の run の `init` が失敗する。push と PR の作成は、止めた run ではその作業ツリーだけで、state を読めない run ではどの作業ツリーでも止まる。
      - 入口の intent パスの frontmatter `run` が、`stoppedAdjustRuns` のどれかの slug と一致するときは、この確認では止めずに §1 へ進む。止まった run の再開は、§1 の既存の経路(`capturing-intent` の手順1)が行う。`state.intent` だけが一致するときは、`capturing-intent` の `references/active-run-check.md` の手順1と同じに、再開するかを人に確かめる。
-     - それ以外は run を作らずに止まる。`stoppedAdjustRuns` の run には、slug・intent パス・止めた時点のフェーズを示し、その run を intent のパスで `/codiel:run` して再開し `adjust-end` で adjust を終えるか、捨てるなら `codiel-state reopen --slug <slug> --to <adjust 以外のフェーズ>` の後に `stop` で止めるよう案内する。`unreadableRuns` の run には、その run の state を人が直すかディレクトリを片付けるよう案内する。どちらにするかは人が決め、オーケストレーターは自分で `reopen` を呼ばない。
+     - それ以外は run を作らずに止まる。`stoppedAdjustRuns` の run には、slug・intent パス・止めた時点のフェーズを示し、その run を intent のパスで `/codiel:run` して再開し adjust を終えるところまで進めるか、捨てるなら `codiel-state reopen --slug <slug> --to <adjust 以外のフェーズ>` の後に `stop` で止めるよう案内する。`unreadableRuns` の run には、その run の state を人が直すかディレクトリを片付けるよう案内する。どちらにするかは人が決め、オーケストレーターは自分で `reopen` を呼ばない。
 
 ## 1. run の解決
 
@@ -169,7 +169,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 | [review] | 観点ごとの読み取り単位: `reviewing-diffs`・`references/phase-review.md`・`references/review-common.md`。契約の前提に `diff の範囲` と §0 の `ARCHITECTURE`(無ければ「なし」)を渡す | `complete-phase` |
 | [fix-loop] | 本体・修正単位・回帰・再レビュー単位: `fixing-review-findings`・`running-regression-tests`・`reviewing-diffs`・`references/phase-fix-loop.md`。再レビューの契約の前提に `diff の範囲` と §0 の `ARCHITECTURE`(無ければ「なし」)を渡す | `pass-gate` |
 | [triage] | 本体: `filing-followup-issues` で `reports/review-<m>.md` の fix-loop で不採用にした medium・low 所見ごとに起票か見送りかを決め、Issue 起票または intent 草案作成 | `complete-phase`(ゲートなし) |
-| [adjust] | 本体: 人との会話(`references/adjust.md`)。triage の後(state の `adjustEnabled` が false の run を除く)のほか、どのフェーズの途中でも、ユーザーの発言で割り込める(§2.4) | `adjust-start` で入り、`adjust-end`(`--to continue` か戻り先のフェーズ)で出る(`start-phase`・`complete-phase`・`skip-phase` は使えない。ゲートなし) |
+| [adjust] | 本体: 人との会話(`references/adjust.md`)。triage の後(state の `adjustEnabled` が false の run を除く)のほか、どのフェーズの途中でも、ユーザーの発言で割り込める(§2.4) | `adjust-start` で入り、`adjust-end` で割り込む前の続きへ戻る(triage の後の adjust では finalize へ進む。`start-phase`・`complete-phase`・`skip-phase` は使えない。ゲートなし) |
 | [finalize] | 本体: `references/phase-finalize.md` | `codiel-run codiel-state.mjs finalize --slug <slug>`(`complete-phase` ではない) |
 
 - 単位を並列に進めるかは運用方針に任せ、並列にする場合は `references/delegation-env.md` の「並列に進める場合」の条件を守る。
@@ -200,7 +200,7 @@ intent・discuss・design・triage は手順ファイルを持たず、フェー
 | `references/phase-fix-loop.md` | `start-phase fix-loop` の直後 |
 | `references/adjust.md` | `adjust-start` を呼ぶ前(triage の後と、割り込みの合図を受けたとき)、`reopen` が adjust へ戻した直後、state に `adjust` がある run を続けるとき |
 | `references/phase-finalize.md` | adjust(`adjustEnabled` が false の run では triage)を終えて finalize の作業を始める前 |
-| `references/delegation-env.md` | test-code・implement・test-loop・fix-loop に入ったとき |
+| `references/delegation-env.md` | test-code・implement・test-loop・fix-loop に入ったとき、adjust でテストを実行する前 |
 | `references/review-common.md` | review に入ったとき、fix-loop で再レビューの単位を始める前 |
 | `references/e2e.md` | E2E を実行する単位を始める前 |
 | `references/failure-records.md` | 失敗の記録を書く前、intent-sync の取り込み先分岐の前、finalize で記録を写す・一覧する前 |
@@ -237,7 +237,7 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
   ```
   - discuss は `complete-phase` の直前にコミットする(`facilitating-design-discussions` のチェックリスト8)。intent は §1 と `capturing-intent` に従う。test-spec と dev-plan は各ゲート通過直後にそれぞれの成果物の文書をコミットしてよい。
 - workflow フェーズでオーケストレーターが行うコミット(intent の `status` の更新、サブのブランチの取り込み)は、`references/phase-workflow.md` に従う。
-- コード系フェーズ(workflow・test-code・implement・test-loop・fix-loop)では、作業者(オーケストレーター自身の場合を含む)が作業ブランチ(並列は worktree ブランチ、直列は run ブランチ)にコミットする。オーケストレーターが別に行うコミットは worktree の `git merge --no-ff`、E2E レポートのコミット(`references/e2e.md`)、および下の確認義務の補完コミットに限る。`pass-gate` は通した時点の HEAD を `passedHead` に記録するので、コード系フェーズの成果物と E2E レポートは `pass-gate` の前にコミットしておく。run と無関係なファイル(会話記録など)は run ブランチへコミットしない。`pass-gate` 後は次の `start-phase` までコミットしない(`start-phase` が `passedHead` と HEAD の一致を検査する)。
+- コード系フェーズ(workflow・test-code・implement・test-loop・fix-loop)では、作業者(オーケストレーター自身の場合を含む)が作業ブランチ(並列は worktree ブランチ、直列は run ブランチ)にコミットする。オーケストレーターが別に行うコミットは worktree の `git merge --no-ff`、E2E レポートのコミット(`references/e2e.md`)、および下の確認義務の補完コミットに限る。`pass-gate` は通した時点の HEAD を `passedHead` に記録するので、コード系フェーズの成果物と E2E レポートは `pass-gate` の前にコミットしておく。run と無関係なファイル(会話記録など)は run ブランチへコミットしない。`pass-gate` 後は次の `start-phase` までコミットしない(`start-phase` が `passedHead` と HEAD の一致を検査する)。adjust の間のコミットは、`adjust-end` が記録を今の HEAD に合わせるので、この制限を受けない。
 - `agenda.md`・`discussion.md`・`design.md`・`dev-plan.md` は `<repoRoot>/<runsDir>/<slug>/` に置き、契約の入出力にはその絶対パスを渡す。戻したフェーズは同じパスを上書きし、前の文書は `git log -p -- <runsDir>/<slug>/<ファイル名>` で読む。
 - 持続層の文書(`docs/intents/domains/`・`docs/intents/design/`)は、intent-sync で書き換える。ほかの時点で書いてよいのは、オーケストレーターが次のどれかを行うときだけである。
   - fix-loop で、これらの文書を指す所見を直す。
@@ -262,7 +262,7 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
   - 進み具合の質問と「続けて」のような指示には、`adjust-start` を呼ばずに答える。
   - 待っている問いへの答えでなく、run の成果物か進め方を変える要望は、adjust への割り込みの合図である。`references/adjust.md` を読み、「入り方」に従って adjust に入る。
   - 答えと合図のどちらか決められないときは、`mark-ask` を挟まずに AskUserQuestion だけで、「待っている問いへの答えとして扱う」「adjust で扱う」を聞く。割り込みの前の状態を変えないためである。
-- 割り込みで足された要望は、`references/adjust.md` の「要望の反映」に従って扱う。`## TOBE` が変わる要望を run に含めるなら戻り先は `intent`、含めないなら記録だけして `continue` で戻る。
+- 割り込みで足された要望は、`references/adjust.md` の「要望の反映」に従って adjust の中で反映し終え、割り込む前の続きから再開する。`## TOBE` が変わる要望でも、intent フェーズからやり直さない。
 - `codiel-state stop` を呼ぶすべての場面では、先に `references/stop-cleanup.md` を読んで待ち・E2E レポート・worktree の後片付けと完了報告の一覧を行う。
 
 ### 2.5 判断の記録

@@ -15,7 +15,7 @@
 1. `skip-phase test-spec --slug <slug> --reason <理由>` を呼ぶ。
 2. `start-phase dev-plan` の後に `dev-plan.md` を書き、`pass-gate dev-plan` を呼ぶ。
 3. `dev-plan.md` をコミットする。
-4. `skip-phase test-code --slug <slug> --reason <理由>` を呼ぶ。`start-phase implement` までコミットを足さない。
+4. `skip-phase test-code --slug <slug> --reason <理由>` を呼ぶ。`start-phase implement` までコミットを足さない。test-spec を飛ばした後に adjust で `spec.md`・`cases.md` を作った run では、test-code を飛ばさず、`start-phase test-code` を呼んで進める。
 
 ## 軽量の経路の入力と同定
 

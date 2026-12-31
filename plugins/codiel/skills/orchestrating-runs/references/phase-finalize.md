@@ -1,6 +1,6 @@
 # finalize の運転
 
-adjust を `adjust-end --to continue` で終えたとき、または state の `adjustEnabled` が false の run で triage を終えたときに読む(`start-phase` は呼ばない)。後者の run では、adjust が `pending` のまま進める。残りの全フェーズが `passed` になったら次の順で進める。
+triage の後の adjust を `adjust-end` で終えたとき、または state の `adjustEnabled` が false の run で triage を終えたときに読む(`start-phase` は呼ばない)。後者の run では、adjust が `pending` のまま進める。残りの全フェーズが `passed` になったら次の順で進める。
 
 1. intent の `## TOBE` の振る舞いを、`###` の見出しごとに判定する。`### 変えない振る舞い` は、箇条書きの項目ごとに判定する。「未達」の条件に当たる振る舞いは、「達成」の条件にも当たっていても「未達」にする。反論を記録して不採用にした所見は、残っている所見に数えない。
 
@@ -20,7 +20,7 @@ adjust を `adjust-end --to continue` で終えたとき、または state の `
    - 番号が最大の `reports/review-<m>.md` で `→ 見送り:` の行がある所見を、`<plugin-root>/references/intent-format.md` の「見送った所見」に従って領域ファイルの `## 見送った所見` へ写す。`reason` には `→ 見送り:` の理由を書く。
 5. 手順2〜4で intent または領域ファイルに変更があれば、同じコミットに入れて件名 `codiel(finalize): intent と領域ファイルを更新する (<slug>)` で run ブランチへコミットする。
 6. run の途中の E2E レポートを削除する。失敗した実行(`failure.md` があるもの)と仕様のディレクトリごとの最後の実行だけを残し、名前が `<日時>-<slug>`(`<日時>` は `YYYYMMDD-HHMMSS`)に完全一致する他のディレクトリをリポジトリ相対パスで `git rm -r -q -- <パス>`(無視された画像が残れば相対パスの `rm -r -- <パス>`。絶対パスは `guard-bash` に拒否されるため使わない)で消す。削除があれば `codiel(finalize): 途中の E2E のレポートを消す (<slug>)` でコミットする(他の run には触れない)。
-7. `<plugin-root>/references/services/vcs-<state.vcs>.md` の「push する」が「行わない」なら、この手順を飛ばす。`state.pr.url` が null なら、確かめずに「push する」を行う。null でなければ「PR の状態を読む」で PR が開いているか(`OPEN`)を確かめ、開いていれば「push する」を行う。開いていない(マージかクローズされた)ときは、push も新しい PR の作成もせず、コミットを run ブランチに残して手順8へ進む。
+7. `<plugin-root>/references/services/vcs-<state.vcs>.md` の「push する」が「行わない」なら、この手順を飛ばす。`state.pr.url` が null なら、確かめずに「push する」を行う。null でなければ「PR の状態を読む」で PR が開いているか(`OPEN`)を確かめ、開いていれば「push する」を行う。開いていない(マージかクローズされた)ときは、push も新しい PR の作成もせず、コミットを run ブランチに残して手順8へ進む。push した後、pr フェーズを通した後の `codiel(adjust):` のコミットに `## TOBE` の変更があれば、`references/phase-pr.md` の手順3に従って `reports/pr-body.md` を直し、「PR を作る」の、既にある PR を更新する手順を行う。
 8. 残っている worktree とそのブランチをすべて削除する。
 9. `codiel-state finalize` を呼ぶ前に、結果レポートを組み立てる。載せるのは人の判断が必要な事柄と人が次に行う操作だけで、当たるものが無い項目は省く。
    - 人が次に行う操作

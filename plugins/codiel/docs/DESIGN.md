@@ -190,11 +190,11 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
 [adjust]       triage の後、人と AI が run の規則に縛られずに会話し、修正や Issue の起票をする。
                state の `adjustEnabled` が false の run は、triage の後の adjust を行わず finalize へ進む。
                `adjust-start` で入り(`status` は `awaiting_human`)、人が終わりを告げると、
-               AI が変えたものから戻り先のフェーズを提案し、人が決めて `adjust-end` で出る
-               (`continue` なら finalize へ、フェーズ名なら rewind でそのフェーズを戻す)。
+               `adjust-end` で出て finalize へ進む。
                adjust はゲートを持たず、`start-phase`・`complete-phase`・`skip-phase` で出入りできない。
-               adjust に入ると必ず人を待つ。どのフェーズの途中でも、ユーザーの発言(待っている
-               問いへの答えでない、成果物か進め方を変える要望)で割り込める(§14)
+               どのフェーズの途中でも、ユーザーの発言(待っている問いへの答えでない、
+               成果物か進め方を変える要望)で割り込める。割り込みでは、作成済みの成果物を
+               adjust の中で直し終え、人の合図を待たずに割り込む前の続きから再開する(§14、§19)
                ▶ ゲートなし(人間が直接指示するフェーズのため)
    ▼
 [finalize]     intent の `## TOBE` の振る舞いごとに「達成 / 未達 / 要確認」を
@@ -321,7 +321,7 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
       review-<n>.md         # 各回のレビュー所見
       decisions.md          # 人に聞かず決めた判断(サブの分は subs/<サブ>/reports/)とアドバイザーへの相談
     rewinds/<m>/            # フェーズを戻す前の state と、戻したフェーズの steps・waits(reopen が移す)
-    intent-drafts/          # 承認前の intent のドラフト(既存の intent から始めたとき・昇格・再開・adjust。§15)
+    intent-drafts/          # 承認前の intent のドラフト(既存の intent から始めたとき・昇格・再開。§15)
     issue-drafts/           # 承認前の Workflow モードの Issue 本文(state.json より先にできる。§15)
     subs/<サブ>/            # Workflow モードのサブごとの state・steps・reports(§13)
 ```
@@ -420,7 +420,7 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
     (skip できる design・test-spec・test-code・fix-loop と、モードに合わず init が飛ばすフェーズを除く)。
     `pass-gate` は `in_progress` のフェーズだけを通す
   - フェーズ順序のスキップ不可(intent → discuss → workflow → design → … の順序を強制)
-  - 試行カウンタは `record-attempt` で増やすだけで、減らす操作は無い。フェーズを戻したとき(`reopen`・`adjust-end`・`sub-reset`)だけ、戻したフェーズの分が 0 に戻る
+  - 試行カウンタは `record-attempt` で増やすだけで、減らす操作は無い。フェーズを戻したとき(`reopen`・`sub-reset`)だけ、戻したフェーズの分が 0 に戻る
   - フェーズの連続性: `pass-gate` が通した時点の HEAD を `passedHead` に記録し、コードを書くフェーズ
     (workflow・test-code・implement・test-loop・fix-loop)を最初に `start-phase` したときに、直前のゲートの `passedHead` と今の HEAD を照らす。
     開始し直すときは照らさない。test-code を `skip-phase` するときと、サブでコード系のフェーズを `skip-phase` するときも同じに照らし、skip した時点の HEAD をそのフェーズの `passedHead` に記録する。
@@ -431,8 +431,9 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
     持続層(`docs/intents/domains/`・`docs/intents/design/`)の下だけであることを求める。
     workflow の開始は、変更が discuss の文書と intent 文書だけであることを求める。
     外れたときは、コミットを残すなら `stop` の後に `reopen --to <フェーズ>` でそのフェーズをやり直すよう案内して失敗する。
-    `reopen` と `adjust-end`(フェーズを戻すとき)と `sub-reset` は戻した時点の HEAD を `rebaseHead` に記録し、戻した後の最初の検査は `passedHead` でなく `rebaseHead` と照らす。
+    `reopen` と `sub-reset` は戻した時点の HEAD を `rebaseHead` に記録し、戻した後の最初の検査は `passedHead` でなく `rebaseHead` と照らす。
     次の `pass-gate` か test-code の `skip-phase` が `rebaseHead` を消す。
+    `adjust-end` は、adjust の間に HEAD が進んでいれば、`passed` のフェーズの `passedHead` と、値のある `rebaseHead` を今の HEAD に書き換える(§19)。
     この検査は、コミットの時点が決まっていることを前提にする。コード系のフェーズでは、成果物を `pass-gate` の前にコミットし、
     `pass-gate` の後は次の `start-phase` までコミットを足さない。文書のフェーズでは、成果物を `pass-gate` の直後にコミットし、
     その後に足してよいのは、上に挙げた許可のパスの下のファイルだけである。
@@ -1317,7 +1318,7 @@ GitHub リポジトリを持たないプロジェクトで何も残らない。�
 ### try の廃止と reopen
 
 - run の置き場は `.codiel/runs/<slug>/` の1つである。state の `try` を消し、`reports/` のファイルの番号はフェーズを戻しても続きから数える。
-- フェーズを戻す処理(rewind)は CLI に出さず、`reopen` と `adjust-end` の中でだけ行う。戻す前の state と、戻すフェーズの単位の記録は `rewinds/<m>/` へ移る。戻した時点の HEAD を `rebaseHead` に記録し、連続性の検査は `rebaseHead` と照らす(§3)。ブランチに残ったコードはそのまま残り、carry-over フェーズは廃止した。
+- フェーズを戻す処理(rewind)は CLI に出さず、`reopen` の中でだけ行う(1.5 までは `adjust-end` でも行った。§19)。戻す前の state と、戻すフェーズの単位の記録は `rewinds/<m>/` へ移る。戻した時点の HEAD を `rebaseHead` に記録し、連続性の検査は `rebaseHead` と照らす(§3)。ブランチに残ったコードはそのまま残り、carry-over フェーズは廃止した。
 - 再開できるのは `stopped` の run と `awaiting_outcome` の run である。`awaiting_outcome` の run は adjust に戻す。
 - 名前から try の番号を外した。サブのブランチは `codiel/<親>--<サブ>[.r<m>]` である(作り直しの後は `.r<m>` を足す)。
 - 未マージのサブを外す `sub-drop` を足し、`sub-add --merged` と `subs --try` を消した。外したサブは進みの表に `dropped` の印で残る。
@@ -1326,11 +1327,11 @@ GitHub リポジトリを持たないプロジェクトで何も残らない。�
 ### adjust
 
 - adjust は triage と finalize の間のフェーズで、ゲートを持たない。`adjust-start` で入り、`adjust-end` で出る。`start-phase`・`complete-phase`・`skip-phase` では出入りできない。
-- adjust の間、run の `status` は `awaiting_human` で、run 全体の項目 `adjust`(`from`・`fromRunStatus`・`fromPhaseStatus`・`startHead`・`startTree`・`at`)で見分ける。
+- adjust の間、run の `status` は `awaiting_human` で、run 全体の項目 `adjust`(`from`・`fromRunStatus`・`fromPhaseStatus`・`startHead`・`at`)で見分ける。
 - 入るのは、triage の後(state の `adjustEnabled` が false の run を除く。§3)と、どのフェーズの途中でもユーザーの発言で割り込んだときである。割り込みの合図はスキルの文面で見分け、hook は足していない。
-- 終えるとき、AI が変えたものから戻り先を提案し、人が決める。`continue` は、割り込みなら割り込む前の status に戻り、triage の後の adjust なら finalize へ進む。`continue` の条件は、`startHead..HEAD` で変わったファイルが run の intent 文書だけで、作業ツリーが `startTree` から変わっていないことである。作業ツリーの比較では、intent 文書・codiel の置き場・`docs/chat/` の会話記録を数えない(#755)。
-- adjust の間は、`gh issue create` を許し、`git push` と PR の作成を拒む。adjust の途中で止めた run(`adjustBaseHead` を持つ stopped の run)があるときも、その run を再開して `adjust-end` を通すまで、宛先を問わず、その run の作業ツリーの push と PR の作成を拒み(#824)、別の slug の run の `init` と `reopen` も失敗させる(#438)。宛先を読んで照らす方式は、シェルの書き方で迂回できたため使わない。止めた adjust の run 自身の `reopen` は解除の手段なので通す。捨てるときは `reopen --to <adjust 以外>` の後に `stop` で止め、`adjustBaseHead` を消す。副作用として、止めた run を脇に置いたまま、同じ作業ツリーで無関係な push をすることはできない。state.json を読めない run(直下の state.json を持つもの)も、止めた adjust の run かを確かめられないので同じに数える(#440)。
-- adjust の間に使える `codiel-state` のコマンドは、`get`・`subs`・`sub-reset`・`sub-drop`・`sub-update`・`stop`・`adjust-end` などに限る。
+- 終えると、割り込みなら割り込む前の status に戻り、triage の後の adjust なら finalize へ進む。1.5 までは戻り先のフェーズを人が選んでいた。変えた理由は §19 に書いた。
+- adjust の間は、`gh issue create` を許し、`git push` と PR の作成を拒む。直しかけの変更を PR へ出さないためである。adjust の途中で止めた run(`adjustBaseHead` を持つ stopped の run)があるときも、その run を再開して `adjust-end` を通すまで、宛先を問わず、その run の作業ツリーの push と PR の作成を拒み(#824)、別の slug の run の `init` と `reopen` も失敗させる(#438)。宛先を読んで照らす方式は、シェルの書き方で迂回できたため使わない。止めた adjust の run 自身の `reopen` は解除の手段なので通す。捨てるときは `reopen --to <adjust 以外>` の後に `stop` で止め、`adjustBaseHead` を消す。副作用として、止めた run を脇に置いたまま、同じ作業ツリーで無関係な push をすることはできない。state.json を読めない run(直下の state.json を持つもの)も、止めた adjust の run かを確かめられないので同じに数える(#440)。
+- adjust の間に使える `codiel-state` のコマンドは、`get`・`subs`・`sub-reset`・`sub-drop`・`sub-update`・`wait-add`・`wait-done`・`stop`・`adjust-end` などに限る。
 
 ### レビューの刷新
 
@@ -1341,7 +1342,7 @@ GitHub リポジトリを持たないプロジェクトで何も残らない。�
 
 ### 既知の限界
 
-- フェーズを戻した後、ブランチに残ったコードは、戻したフェーズの手順では確かめない。止まる前か割り込まれる前に進めていたフェーズのコミットも残る。review・fix-loop より前に戻したときは、PR の差分全体のレビューで見る。
+- フェーズを戻した後、ブランチに残ったコードは、戻したフェーズの手順では確かめない。止まる前に進めていたフェーズのコミットも残る。review・fix-loop より前に戻したときは、PR の差分全体のレビューで見る。
 - 1.2 で始めた run は 1.3 で続けられない。1.2 で intent だけを残した run は、1.3 で同じ intent から本来の run を始められない。
 - 1.2 で止めた run を新しい slug で始めても、前の `codiel/<旧 slug>` のコミットと開いている PR は引き継がれない。
 - Workflow モードでマージ済みのサブは、親を戻しても作り直せない。
@@ -1361,8 +1362,8 @@ GitHub リポジトリを持たないプロジェクトで何も残らない。�
 ### intent のドラフトを先にファイルへ書く
 
 - 承認の前にドラフトをファイルへ書き、会話には目的と TOBE の振る舞いの要点とパスだけを示す。承認は AskUserQuestion で取る。規定の正本は `references/intent-common.md` の「承認前のドラフト」である。
-- 置き場は、確定先にファイルが無く run も無いときだけ確定先(`status: proposed`)である。既存の intent から始めたとき・v1 からの昇格・再開・adjust は `.codiel/runs/<slug>/intent-drafts/` に書き、既存の intent 文書を承認まで書き換えない。
-- 再開と adjust で `.codiel/runs/` を選んだのは、`reopen` と `adjust-end` の中の rewind が、`.codiel/runs/`・`.codiel/reports/`・`.codiel/worktrees/`・`docs/chat/` の外の未コミットの変更で失敗するためである。
+- 置き場は、確定先にファイルが無く run も無いときだけ確定先(`status: proposed`)である。既存の intent から始めたとき・v1 からの昇格・再開は `.codiel/runs/<slug>/intent-drafts/` に書き、既存の intent 文書を承認まで書き換えない。
+- 再開で `.codiel/runs/` を選んだのは、`reopen` の中の rewind が、`.codiel/runs/`・`.codiel/reports/`・`.codiel/worktrees/`・`docs/chat/` の外の未コミットの変更で失敗するためである。
 - 中止のときは、このセッションが新しく作ったドラフトと Issue 本文のファイルだけを消す。1.3 までの「何も書いていない」保証は、「何も残さない」に置き換えた。
 - Workflow モードの Issue 本文も、`.codiel/runs/<親>/issue-drafts/` に書いて要点とパスを示す。標準の run の起票は gh-utility の issue-craft が本文の全文を示す形のままにした。codiel 側から issue-craft の持ち込みモードの提示を変えられないためである。
 - §12 にあった「起票は外部公開なので常に全文提示と明示承認を要する」は、承認の時点でファイルを開けば全文を読めることで満たすと読み替えた。この規則は 1.5.0 で外した。
@@ -1564,3 +1565,21 @@ hook が run を除くのは、`worktreeRoot` が今の作業ツリーと違い�
 - 既存の v2 の文書は書き換えずに読み、v1 の文書は run を始めるときに直す。対応は `references/intent-format.md` の「v2 と v1 の読み方」の1か所に置いた。進行中の run の文書を途中で v3 に直さないのは、フェーズごとに読むセクションが変わるのを防ぐためである。
 - 完了判定は `## TOBE` の振る舞いごとに行い、最後の回帰とレビューの記録を根拠にする。テストの無い振る舞いは、レビューの担当が確認した方法を `review-<m>.md` に残す。
 - 元になった課題が無い run では、最初の依頼の文を `## 出典` に残す。由来をたどるための記録で、完了判定には使わない。
+
+### adjust を割り込み前のフェーズから再開する(#875)
+
+1.5 までの adjust は、変えたものに応じて戻り先のフェーズを人が選び、そのフェーズから成果物を作り直していた。`## TOBE` が変わる要望では、intent の承認からやり直していた。1.6 では、作成済みの成果物を adjust の中で要望に合わせてすべて直し、割り込む前の続きから再開する。
+
+- `adjust-end` は `--to` を取らず、フェーズを戻さない。`--to continue` は省略と同じに扱い、ほかの値は失敗させる。前のフェーズからやり直すときは、`stop` の後に `reopen --to` を使う。
+- intent 文書のほかの変更があると `adjust-end` が失敗する検査を無くし、比較に使った作業ツリーの指紋(`startTree`)も消した。残した検査は、委譲の待ちが無いこと、今のブランチが run のブランチであること、起点のコミットが今の HEAD の祖先であることの3つである。
+- `adjust-end` は、adjust の間に HEAD が進んでいれば、`passed` のフェーズの `passedHead` を今の HEAD に書き換える。書き換えないと、次のコード系フェーズの連続性の検査が adjust のコミットを理由に失敗する。
+- `rebaseHead` を新しく記録する案は採らなかった。`rebaseHead` は次の `pass-gate` で消える。割り込みの後に文書のフェーズを1つ通すと、その次のコード系フェーズの開始が古い `passedHead` と照らして失敗する。
+- 人の要望で入った adjust は、合図を待たずに終える。triage の後に run が自分で入った adjust と、PR 待ちから戻した adjust は、人が終わりを告げるまで待つ。
+- adjust で直しを委譲できるように、`wait-add` と `wait-done` を許した。`sub-add` は workflow フェーズの途中でも受け付け、adjust で書いた新しいサブ intent を再開後に登録できるようにした。
+- 全テストを流したかと、変えたものをコミットしたかは検査せず、指示書(`references/adjust.md`)にだけ書いた。
+
+既知の限界は次のとおりである。
+
+- adjust の間は、テストの書き換えを止める保護が委譲先にも掛からない。直す範囲は契約で伝える。
+- `passedHead` を書き換えるので、割り込む前に `pass-gate` の後へ足されたコミットも、連続性の検査から外れる。
+- adjust の途中で `stop` した run は、割り込む前の状態の記録を失うので、再開するときの戻り先を人が選ぶ。
