@@ -87,7 +87,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 | レビューと回帰の報告、反論・対応・再主張の記録、判断の記録(`decisions.md`)、run の外のファイルの一覧(`outside-files.md`)、人への問い(`ask-<フェーズ>.md`)、サービスに渡す本文 | `<報告>/` |
 
 - サブ intent の文書は、依頼文の「サブ intent の文書」の絶対パスにある。持続層は `<wt>/docs/intents/domains/` にある。
-- サブ intent の frontmatter の `intent` が `v2` か `v1` のときは、手順とスキルが `## ASIS`・`## TOBE` と書く箇所を、`<plugin-root>/references/intent-format.md` の「v2 と v1 の読み方」の対応で読む。
+- サブ intent の frontmatter の `intent` が `v2` か `v1` のときは、手順とスキルが `## ASIS`・`## TOBE`・`### 変えない振る舞い` と書く箇所を、`<plugin-root>/references/intent-format.md` の「v2 と v1 の読み方」の対応で読む。
 - `docs/intents/` の文書は書き換えない。変更が要るときは `undecided` で返す。
 - 自分のサブの `<wt>` と `<報告>` のほかには書き込まない。
 - Write と Read に渡すパスは絶対パスで書き、`.` と `..` の区切りを含めない。`step-add --files` は、`<wt>` からの相対パスで書く。

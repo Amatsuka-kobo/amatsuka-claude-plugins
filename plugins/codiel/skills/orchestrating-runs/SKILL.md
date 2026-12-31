@@ -181,7 +181,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
   ```
 - フェーズを通すときは `codiel-run codiel-state.mjs pass-gate <phase> --slug <slug>` を呼ぶ(サブは `--sub <サブ>` を足す)。
 - state は `codiel-state` で変える。
-- intent 文書の frontmatter の `intent` が `v2` か `v1` の run では、手順が `## ASIS`・`## TOBE` と書く箇所を、`<plugin-root>/references/intent-format.md` の「v2 と v1 の読み方」の対応で読む。
+- frontmatter の `intent` が `v2` か `v1` の intent 文書では、手順が `## ASIS`・`## TOBE`・`### 変えない振る舞い` と書く箇所を、`<plugin-root>/references/intent-format.md` の「v2 と v1 の読み方」の対応で読む。
 
 ### 手順ファイルと読む時点
 
@@ -311,7 +311,7 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
 - 実行モード: <mapped | unscoped>
 - testsDir: <§0 で得た値>
 - 出力の言語: <`<plugin-root>/references/output-language.md` で決めた言語のコード>。書くものと読むものの言語は、`<plugin-root>/references/output-language.md` に従う
-- intent の書式: <intent 文書の frontmatter の `intent` の値>。`v2` か `v1` のときだけ「`## ASIS` と `## TOBE` は、`<plugin-root>/references/intent-format.md` の「v2 と v1 の読み方」の対応で読む」を続けて書く
+- intent の書式: <渡す intent 文書ごとの、frontmatter の `intent` の値>。`v2` か `v1` の文書があるときだけ「<その文書>の `## ASIS`・`## TOBE`・`### 変えない振る舞い` は、`<plugin-root>/references/intent-format.md` の「v2 と v1 の読み方」の対応で読む」を続けて書く
 - 担当タグ: <担当するタグ。ドメインに紐づかない単位では「なし」>
 - 担当範囲: <mapped で担当タグがドメインマップのキーにあるときはその glob 配列、それ以外は「なし」>
 

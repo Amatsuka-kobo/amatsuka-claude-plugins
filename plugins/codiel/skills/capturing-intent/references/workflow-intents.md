@@ -89,7 +89,7 @@ Workflow モードでは、親 intent を複数のサブ intent に分け、親 
    - サブは、起票のたびに親へつなぐ。
    - つなぎの確認として、親が `issue` を持つときは、「子の課題と依存を読む」で親のサブ Issue の一覧を読み、`issue` を持つサブのうち一覧に無いものを、「親子をつなぐ」でつなぐ。
    - 起票かつなぎが途中で失敗したときは、項目2で intent 文書を書いてから、作成済みの Issue とつなぎ済みの組を報告して止まる。`init`(止まった run の再開では `reopen`)は呼ばない。やり直すときは `/codiel:run --workflow <親 intent のパス>` を使うと伝える。
-2. 開始時のブランチの作業ツリーに、親と全サブの intent 文書を確定する。確定先の `proposed` のドラフトは `status` を `approved` に書き換え、`.codiel/runs/` のドラフトは確定先へ Write してから消す。既にある intent 文書は、`status`・`issue`・`run` を変えるときだけ、その値だけを書き換える。起票済みの Issue の本文のファイルは消す。
+2. 開始時のブランチの作業ツリーに、親と全サブの intent 文書を確定する。確定先の `proposed` のドラフトは `status` を `approved` に書き換え、`<!-- codiel:unrecorded -->` の行があれば消す。`.codiel/runs/` のドラフトは確定先へ Write してから消す。既にある intent 文書は、`status`・`issue`・`run` を変えるときだけ、その値だけを書き換える。起票済みの Issue の本文のファイルは消す。
 3. intent のほかの未コミットの変更があれば、`references/uncommitted-changes.md` に従う。
 4. `SKILL.md` の手順5の (4) の `init` を、親 intent について `--mode workflow --scale standard` を付けて呼ぶ。親が `issue` を持てば `--issue` に渡す。親の run が `stopped` か、`branch` が `null` の `completed` のときは、`orchestrating-runs` の `references/resume.md` の「止まった run の再開」の手順3〜5を先に行い、`init` の代わりに、手順7の `reopen` を `--to intent --scale standard --mode workflow` を付けて1回だけ呼ぶ。`reopen` は作業ツリーのコミットしていない変更で失敗し、呼んだ後は active run になるので、項目1と項目3を先に行い、項目2の前に呼ぶ。項目4の後は、項目2、項目5〜7の順に進める。
 5. 親ブランチ `codiel/<親>` へ移る。`init` の前には作らない。
@@ -124,7 +124,7 @@ Workflow モードでは、親 intent を複数のサブ intent に分け、親 
 
 1. 親 intent の読み込みは、`references/entry-branches.md` の「intent パス」に従う。未終端の run の再開は、「入口の判定」が済ませている。親 intent の `status` が `done` か `abandoned` のときは、そのことを示し、AskUserQuestion で「この intent でもう一度進める」「やめる」を聞く。
 2. `docs/intents/` から、frontmatter の `parent` が `<親>` の intent を集める。`status` が `done`・`abandoned`・`withdrawn` のどれかのものは除く。run が `stopped` で `mode` が `workflow` のときは、除いた `abandoned` のサブ intent の一覧を示し、AskUserQuestion で「これらも進める」「除いたまま進める」を聞く。進めるものは集め、「続行の後」の項目2で `status` を `approved` に書き換える。集めたサブの `depends` が、除いたサブを指すときは、その組を示し、`depends` か `status` を直してからやり直すよう伝えて終える。集めたサブの `depends` が循環するときと、集めたサブに無い slug を指すときも、同じに扱う。
-3. サブ intent が1件も無ければ、親 intent に不足する観点があるときは「聞き取りから始める」の項目1から、無いときは項目2から進める。親 Issue の番号から来て、親 Issue にサブ Issue があるときは、「親 Issue の番号から始める」の項目3へ進む。
+3. サブ intent が1件も無ければ、親 intent の `## TOBE` を書くのに足りないことがあるときは「聞き取りから始める」の項目1から、無いときは項目2から進める。親 Issue の番号から来て、親 Issue にサブ Issue があるときは、「親 Issue の番号から始める」の項目3へ進む。
 4. サブ intent があれば、「承認ゲート」へ進み、「続行の後」か「「終える」の後」に従う。
 5. run が `stopped` か、文書だけ残して終えた `completed` で、`mode` が `workflow` でないときも、「続行の後」の `reopen` に `--mode workflow` を付ける。
 
@@ -161,7 +161,7 @@ run が `stopped` で、`mode` が `workflow` で、進みの表にサブが1件
 3. 閉じたサブ Issue と、別のリポジトリかプロジェクトのサブ Issue は、取り込まない。残りが1件も無ければ、そのことを伝えて終える。AskUserQuestion で「残りのサブ Issue をすべて取り込む」「外すものがある」を聞く。質問の前に、残りのサブ Issue の番号とタイトルの一覧と、取り込まないサブ Issue とその理由を本文で示す。外すときは、外す番号を答えてもらう。
 4. 親 Issue から親 intent を、取り込む各サブ Issue からサブ intent を作る。分解の聞き取りは行わない。親 intent が既にあるときは、親 intent を作らず、下の2つ目の項目も行わない。
    - 本文とコメントの取り込みは、`references/entry-branches.md` の「Issue 番号」に従う。
-   - 親 intent について、`SKILL.md` の手順3を行う。聞くのは、不足する観点だけである。
+   - 親 intent について、`SKILL.md` の手順3を行う。聞くのは、`## TOBE` を書くのに足りないことだけである。
    - サブ intent は、サブ Issue の本文とコメントを材料に、`SKILL.md` の手順3の決まりで書く。手順3-1の聞き取りは行わない。slug は `../../../references/intent-format.md` の決まりで、サブ Issue のタイトルから付ける。
    - サブの規模は、サブ Issue の内容から案を作る。
 5. サブどうしの依存は、取り込むサブ Issue ごとに「子の課題と依存を読む」で読む。外したサブ Issue への依存と、取り込むサブ Issue のほかへの依存は外す。依存が循環するときは、依存の案を作り直す。読めないときと、依存が1件も無いときは、依存の案を作る。依存を案から作ったときと、依存を外したときは、依存を本文で示し、AskUserQuestion で「この依存で進める」「依存を直す」を聞く。

@@ -2,7 +2,7 @@
 
 adjust を `adjust-end --to continue` で終えたとき、または state の `adjustEnabled` が false の run で triage を終えたときに読む(`start-phase` は呼ばない)。後者の run では、adjust が `pending` のまま進める。残りの全フェーズが `passed` になったら次の順で進める。
 
-1. intent の `## TOBE` の振る舞いを、`###` の見出しごとに判定する。`### 変えない振る舞い` は、箇条書きの項目ごとに判定する。
+1. intent の `## TOBE` の振る舞いを、`###` の見出しごとに判定する。`### 変えない振る舞い` は、箇条書きの項目ごとに判定する。「未達」の条件に当たる振る舞いは、「達成」の条件にも当たっていても「未達」にする。反論を記録して不採用にした所見は、残っている所見に数えない。
 
    | 判定 | 条件 |
    | --- | --- |
@@ -11,7 +11,7 @@ adjust を `adjust-end --to continue` で終えたとき、または state の `
    | 要確認 | どちらでも決まらない。最後のレビューの後に変わり、対応するテストも無い振る舞いを含む |
 
 2. 設計か実装が `## TOBE` と食い違うときは、`references/advisor.md` に従って扱いを決める。人に確認するときは `codiel-run codiel-state.mjs mark-ask finalize --slug <slug>` を呼び、決まった内容を反映した後に `codiel-state resume --slug <slug>` で戻す。`## TOBE` を直したときは `## 変更履歴` に1行記録し、手順1の判定をやり直す。
-3. 全部の振る舞いが「達成」のときだけ intent の `status` を `done` にし、「未達」か「要確認」が1件でもあれば `in-progress` のままにする。
+3. 全部の振る舞いが「達成」のときだけ intent の `status` を `done` にし、「未達」か「要確認」が1件でもあれば `in-progress` のままにする。判定する振る舞いが1件も無いときも `in-progress` のままにし、結果レポートに「要確認」として書く。
 4. 手元の記録を intent と領域ファイルへ写す。
    - `reports/fix-decisions.md` があれば、intent の `## 合意済み事項`(「なし」なら `論点 | 決定 | 理由` の表に置き換える)に未記載の論点の行を追加し、`## 変更履歴` に1行記録する。
    - `reports/decisions.md` があれば、各行を `intent-format.md` の「本文のセクション」の形に直し、`reports/fix-decisions.md` と同じに写す。

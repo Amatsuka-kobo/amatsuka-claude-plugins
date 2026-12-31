@@ -1,6 +1,6 @@
 # Codiel オーケストレーター設計書
 
-ユーザーの要望を聞き取って固定した intent 文書を起点に、discuss → design → テスト仕様 → 開発計画 →
+成果物の振る舞いを定義した intent 文書を起点に、discuss → design → テスト仕様 → 開発計画 →
 実装 → 回帰テスト → intent-sync → PR → レビュー → 修正を一気通貫で行うオーケストレーターと、
 それを支える skills / hooks / docs の設計。起点は GitHub Issue に限らず、Issue 番号・
 確定済み intent 文書のパス・省略のいずれからも始められる(§2)。
@@ -807,7 +807,7 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
 | `fixing-failures` | systematic-debugging | test-loop の NG 修正、implement と fix-loop のレビュー所見修正を担う。根本原因特定→最小修正。**テストコード・`spec.md`・`cases.md` を触る修正の禁止**(所見がテストに向くときは `set-test-edit` の間だけ解除される)。「テストの方が間違っている」と思ったら、修正せずに報告する(`implementing` の `references/fix-mode.md`) |
 | `reviewing-diffs` | requesting-code-review | design.md・テスト仕様書・intent の `## TOBE` を基準に diff をレビュー。severity 定義(critical/high/medium/low、`## TOBE` の振る舞いの未達・持続層の制約違反・この diff が起こした誤動作と回帰は high)、PR か課題への投稿(`vcs` が none なら投稿しない)。観点ごとのレビューに共通のプロセス(観点別の焦点は `skills/reviewing-diffs/references/` に記載)。軽量な run では design.md の代わりに intent と dev-plan.md を入力にする |
 | `fixing-review-findings` | receiving-code-review | 指摘の技術的検証→妥当なら修正、不当なら根拠を添えて反論コメント。盲目的追従の禁止。review フェーズの所見は重大度によらず直し、再レビューの所見は critical / high を直す。所見ごとに採否を記録し、不採用にした critical / high は反論を記録する。不採用にした medium / low は triage へ持ち越す |
-| `syncing-intents` | (独自) | intent-sync フェーズの運転規約。run の間に決まった TOBE の変更と、実装方針などの変更を intent 文書へ反映する。持続層(`docs/intents/domains/`)と設計資料(`docs/intents/design/`。`basicDesignDir` の下に成果物があればそちら)の更新。本文の規律:「`## TOBE` は、人かアドバイザーが決めた変更だけを反映する」「intent の `status` を `done` にしない(finalize だけが付ける)」 |
+| `syncing-intents` | (独自) | intent-sync フェーズの運転規約。run の間に決まった TOBE の変更と、実装方針などの変更を intent 文書へ反映する。持続層(`docs/intents/domains/`)と設計資料(`docs/intents/design/`。`basicDesignDir` の下に成果物があればそちら)の更新。本文の規律:「`## TOBE` は、ユーザーが決めた変更だけを反映する」「intent の `status` を `done` にしない(finalize だけが付ける)」 |
 | `filing-followup-issues` | (独自) | triage フェーズの運転規約。medium / low 指摘の起票の基準(後で直す価値があるか)と、見送りの記録。起票・集約・見送りは人に聞かない。`ticket` が none 以外: Issue 本文の書式(intent 草案の形。所見の内容・severity・根拠・対象ファイル・元 PR へのリンク)とラベル付け、既存 Issue との重複確認、**ISSUE_TEMPLATE の活用**(`ticket-<ticket>.md` の「テンプレートを探す」で探し、指摘の種類に最も合うテンプレートを選択、テンプレートがない場合のみ既定書式で起票)。none: `status: proposed` の intent 草案として `docs/intents/` に書く。本文の規律:「起票か見送りかは、人に聞かずに決める」 |
 
 ### スキル本文に置かない根拠(退避)
@@ -819,7 +819,7 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
 - `writing-design-docs`: design.md で設計を誤ったり影響 unit を漏らすと、その誤りはテスト仕様書の漏れ・実装漏れとしてそのまま後続フェーズに伝播する。
 - `capturing-intent`(出力の言語): intent 文書と issue 本文の言語が食い違うと、issue への転記に翻訳が入り、2つの文書の内容がずれる。そのため、どちらも intent の `language` の言語で書く。
 - `preparing-design-agendas`(合意済み事項の再提示): 同じ分岐を二度議論させると、前回と違う結論が出ることがある。そうなると、intent 文書と discussion.md の内容が食い違う。
-- `syncing-intents`: `## TOBE` を実装に合わせて直すと、実装の誤りが完了判定で「達成」になる。そのため、人かアドバイザーが決めた変更だけを反映する。`## 変更履歴` は変更のきっかけを残す記録で、省くと後から変更の経緯を追えない。持続層との矛盾の確認は `mark-ask` の後の AskUserQuestion で取り、待たずに書き換えると確認の意味が失われる。
+- `syncing-intents`: `## TOBE` を実装に合わせて直すと、実装の誤りが完了判定で「達成」になる。そのため、ユーザーが決めた変更だけを反映する。`## 変更履歴` は変更のきっかけを残す記録で、省くと後から変更の経緯を追えない。持続層との矛盾の確認は `mark-ask` の後の AskUserQuestion で取り、待たずに書き換えると確認の意味が失われる。
 - `fixing-review-findings`(修正の push): push は再レビューの diff に影響しない。guard-bash は、fix-loop のフェーズで test-loop が passed なら push を許可する。
 - `implementing`: 期待値を書く単位と直す単位を分ける設計(§4)を、実装の側で崩さない。
 - `writing-dev-plans`: `dev-plan.md` は implement が読む唯一の実行手順書である。`[domain: ...]` タグは担当範囲の決定と実装のドメイン規律の 2 箇所から機械的に参照される。タグを誤るか複数ドメインを 1 ステップに混ぜると、誤ったドメインの実装が呼ばれるか、担当範囲が実際の変更と合わなくなる。両者ともタグを機械的にしか読まないため、曖昧・複合のタグは下流のどこかで必ず事故になる。
@@ -934,7 +934,7 @@ hooks が見るのは「行動」(ツールの呼び出しとコマンド)だけ
 | PermissionRequest | Edit / Write(許可の確認が出る直前) | 書き込み先の実体が、active・awaiting_human の run の `.codiel/runs/<slug>/` の中なら **allow** を返し、利用者への確認を省く。`state.json` とサブの `archive/*.json`、指す先の無いリンクを通る書き込み、plan モードは対象にしない。条件を満たさないときと内部エラーでは何も返さず、確認に任せる(§18) |
 | Stop | メインセッション | アクティブ run が `completed` / `stopped` / `awaiting_human` / `awaiting_outcome` 以外の状態で停止しようとしたら block し「run が未完了。継続するか、明示的に中止せよ」と通知(尻切れ完了宣言の防止)。委譲は常にバックグラウンドで動くので、待ちが 1 件以上記録されている間は止めずに通す。待ちが無く `in_progress` のときは、委譲の完了を待つなら `codiel-state wait-add` で待ちを記録してから停止するよう案内する(設計書 2026-10-01-codiel-run-speedup-design.md §10.2) |
 
-投稿の本文のマーカーは、スキルの規律で付け、hook で強制する。付け忘れた投稿は deny され、付けて投稿し直す。run が active なセッションの本文は、人のアカウントから投稿されても AI が生成した文として扱い、読む側は原文から除ける。intent の承認時の任意の起票は run の作成前なので hook は掛からないが、規律でマーカーを付ける。
+投稿の本文のマーカーは、スキルの規律で付け、hook で強制する。付け忘れた投稿は deny され、付けて投稿し直す。run が active なセッションの本文は、人のアカウントから投稿されても マーカーで AI が生成した文だと見分けられる。intent の承認時の任意の起票は run の作成前なので hook は掛からないが、規律でマーカーを付ける。
 
 dev-plan のドメインも同じ考え方である。hooks はエージェント個体を識別できないので、`[domain: ...]` タグが決める担当ドメインの規律は、作業者自身の規律で担保する。
 
@@ -1561,6 +1561,6 @@ hook が run を除くのは、`worktreeRoot` が今の作業ツリーと違い�
 
 - 原文と AI の文を分ける区切りと、原文を優先する規則を無くした。`## 現状調査` は `## ASIS` に、`## 要求` と `## 受け入れ基準` は `## TOBE` にまとめ、セクションを13個から10個に減らした。
 - `## TOBE` は、`###` の見出しに振る舞いを1つずつ、満たしたかを YES か NO で判定できる文で書く。前提・操作・結果の具体例は、見出しだけでは解釈が分かれるときに付ける。Gherkin の `.feature` ファイルは作らない。テストのケースは今までどおり `cases.md` に書く。
-- 既存の v1・v2 の文書は書き換えずに読む。対応は `references/intent-format.md` の「v2 と v1 の読み方」の1か所に置いた。進行中の run の文書を途中で v3 に直さないのは、フェーズごとに読むセクションが変わるのを防ぐためである。
+- 既存の v2 の文書は書き換えずに読み、v1 の文書は run を始めるときに直す。対応は `references/intent-format.md` の「v2 と v1 の読み方」の1か所に置いた。進行中の run の文書を途中で v3 に直さないのは、フェーズごとに読むセクションが変わるのを防ぐためである。
 - 完了判定は `## TOBE` の振る舞いごとに行い、最後の回帰とレビューの記録を根拠にする。テストの無い振る舞いは、レビューの担当が確認した方法を `review-<m>.md` に残す。
 - 元になった課題が無い run では、最初の依頼の文を `## 出典` に残す。由来をたどるための記録で、完了判定には使わない。

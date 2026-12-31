@@ -37,7 +37,7 @@ triage の後の adjust では、何を直したいか、聞きたい点があ�
 ユーザーが足した要望で成果物の振る舞いが変わるときは、run に含めるかをユーザーに確かめ、次のとおり書く。
 
 - 含める要望は、intent 文書には書かず、`.codiel/runs/<slug>/intent-drafts/<slug>.md` のドラフトの `## TOBE` と `## 変更履歴` に書く。ドラフトが無ければ、intent 文書の内容で作る。intent 文書へは、「終え方」の手順で承認を得て、`intent` に戻してから反映する。
-- 含めない要望は、intent 文書の `## 非スコープ` と `## 変更履歴` に書く。同じ要望のドラフトがあれば消す。
+- 含めない要望は、intent 文書の `## 非スコープ` と `## 変更履歴` に書く。ドラフトがあれば、同じ内容をドラフトにも書き、その要望の振る舞いをドラフトの `## TOBE` から除く。含める要望が残らなければ、ドラフトを消す。
 
 adjust の間に intent 文書を変えたときは、コミットする時点を、`from` と `fromPhaseStatus` で決める。frontmatter の `language` を書き換えたときも同じである。
 
@@ -50,11 +50,11 @@ adjust の間に intent 文書を変えたときは、コミットする時点�
 
 ## 終え方
 
-1. 変えたものを調べる。`state.adjust.startHead` から HEAD までのコミットと、作業ツリーの変更(`git diff --name-only <startHead>..HEAD`、`git status --short`)に、会話で決めたことを合わせる。`docs/chat/` の会話記録は変えたものに数えず、手順4でもコミットも退避もせずに残す。
+1. 変えたものを調べる。`state.adjust.startHead` から HEAD までのコミットと、作業ツリーの変更(`git diff --name-only <startHead>..HEAD`、`git status --short`)に、会話で決めたことを合わせる。`intent-drafts/` のドラフトは git に出ないので、別に確かめ、run に含めると決めた要望として数える。`docs/chat/` の会話記録は変えたものに数えず、手順4でもコミットも退避もせずに残す。
 2. 戻り先を決める。下の「戻り先の表」で、変えたものを最も早く作ったフェーズを選ぶ。変えたものが複数あれば、最も早い戻り先を選ぶ。表に無いものを変えたときは、同じ考え方でフェーズを選び、理由を添える。
    - 割り込みでは、最初の passed でないフェーズ(`SKIPPED` は passed に数える)より後ろへは戻れない。表の戻り先がそれより後ろなら、最初の passed でないフェーズを選ぶ。そのフェーズが `in_progress` なら、作業が最初からになることを人に伝える。
    - triage の後の adjust では、全フェーズが passed なので、この制限は無い。
-3. AskUserQuestion で戻り先を聞く。決めた戻り先を先頭に置いて「(推奨)」を付け、最初の passed でないフェーズ以前の、`mode` に合うフェーズと `continue` から選んでもらう。`finalize` と `adjust` は選択肢に出さない。1問の選択肢は4件までなので、5件以上になるときは推奨と `continue` を含む4件を出し、残りの選べる戻り先を質問文に書いて「その他」で答えてもらう。変えたものが `continue` の行だけのときだけ、`continue` を推奨にする。
+3. AskUserQuestion で戻り先を聞く。決めた戻り先を先頭に置いて「(推奨)」を付け、最初の passed でないフェーズ以前の、`mode` に合うフェーズと `continue` から選んでもらう。`finalize` と `adjust` は選択肢に出さない。1問の選択肢は4件までなので、5件以上になるときは推奨と `continue` を含む4件を出し、残りの選べる戻り先を質問文に書いて「その他」で答えてもらう。変えたものが `continue` の行だけのときだけ、`continue` を推奨にする。含める要望のドラフトがあるのに `intent` 以外が選ばれたときは、その要望が今回の run に入らないことを伝え、「要望の反映」に従って含めない要望として書く。
 4. `adjust-end` の直後は `mark-ask` が使えないので、確認をここで終える。
    - フェーズ名で戻すときは、コミットしていない変更をコミットするか退避するかを人に聞いて片付ける。未コミットの intent 文書の変更は、コミットする。
    - 未コミットの E2E のレポートをコミットし、戻すフェーズの単位の worktree とブランチを消す。未マージのサブの worktree とブランチは残す。
@@ -110,5 +110,5 @@ adjust の間に intent 文書を変えたときは、コミットする時点�
 state に `adjust` があるとき(セッションの切れ目や compaction の後)は、`resume` を呼ばずに adjust を続ける。人の判断待ちのフェーズが無い `awaiting_human` の run に `resume` を呼ぶと、失敗する。
 
 1. `codiel-state get --slug <slug>` で `adjust` を読む。
-2. `git log <startHead>..HEAD` と `git status --short` で、会話の間に変えたものを確かめる。`docs/chat/` の会話記録は変えたものに数えない。
+2. `git log <startHead>..HEAD` と `git status --short` で、会話の間に変えたものを確かめる。`.codiel/runs/<slug>/intent-drafts/` のドラフトは git に出ないので、別に確かめ、run に含めると決めた要望として数える。`docs/chat/` の会話記録は変えたものに数えない。
 3. `from` と変えたものを人に示し、AskUserQuestion で「adjust の会話を続ける」「終え方に進む」を聞く。`continue` で戻った後に `running` の単位が残っていれば、「終え方」の手順6の表に従って出し直す。
