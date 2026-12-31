@@ -10,7 +10,7 @@ digraph preparing_design_agendas {
   rankdir=TB;
   node [fontname="sans-serif"];
 
-  read_issue [label="intent を読む\n(要求/受け入れ基準/未確定事項)", shape=box];
+  read_issue [label="intent を読む\n(TOBE/未確定事項)", shape=box];
   read_code [label="影響しそうな既存コードを Read", shape=box];
   extract [label="how の論点を抽出\n(実現方法の分岐/未確定事項。\n失敗時の振る舞いは利用者に見える\n選択が分かれるものだけ。\n新しい画面が見込めればその名前も)", shape=box];
   unknowns [label="intent の未確定事項を\n全件論点化したか?", shape=diamond];
@@ -80,11 +80,11 @@ digraph writing_design_docs {
   rankdir=TB;
   node [fontname="sans-serif"];
 
-  read_issue [label="intent を読む\n(要求/受け入れ基準/未確定事項)", shape=box];
+  read_issue [label="intent を読む\n(TOBE/未確定事項)", shape=box];
   read_discussion [label="discussion.md を読む\n(合意の決定/未決を確認)", shape=box];
   read_existing [label="変更対象の既存ファイルを Read", shape=box];
-  map_criteria [label="受け入れ基準を\n方針/変更対象に対応付け", shape=box];
-  check_criteria [label="満たされない基準が\n残っていないか?", shape=diamond];
+  map_criteria [label="TOBE の振る舞いを\n方針/変更対象に対応付け", shape=box];
+  check_criteria [label="満たされない振る舞いが\n残っていないか?", shape=diamond];
   alternatives [label="## 方針 に、分岐がある箇所だけ選択肢の比較と\n採用理由を書く", shape=box];
   targets [label="## 変更対象 を列挙\n(既存パターン踏襲)", shape=box];
   units [label="## 影響を受ける機能単位 を\nディレクトリの ID で列挙\n(units/<パス>/、e2e/frontend/<画面名>/、\ne2e/backend/<ルートパス>/、e2e/cli/<コマンド名>/。\n新しい画面は候補から名前を決める)\n各項目に失敗したときの振る舞いを書く", shape=box];
@@ -98,7 +98,7 @@ digraph writing_design_docs {
   gate [label="pass-gate design\n(成果物の確認と設計ウォークスルー\n(レビューを含む)の後に\nオーケストレーターが呼ぶ)", shape=ellipse];
 
   read_issue -> read_discussion -> read_existing -> map_criteria -> check_criteria;
-  check_criteria -> map_criteria [label="No: 未対応の基準あり"];
+  check_criteria -> map_criteria [label="No: 未対応の振る舞いあり"];
   check_criteria -> alternatives [label="Yes"];
   alternatives -> targets -> units -> yagni;
   yagni -> trim [label="Yes: 過剰な項目あり"];
@@ -120,7 +120,7 @@ digraph writing_test_specs {
   node [fontname="sans-serif"];
 
   read_design [label="design.md の\n影響を受ける機能単位を読む\n(軽量な run では intent と持続層、\nオーケストレーターが同定した一覧)", shape=box];
-  read_criteria [label="intent の受け入れ基準と\n設計の振る舞いを読む\n(軽量な run では intent の実装方針)", shape=box];
+  read_criteria [label="intent の TOBE と\n設計の振る舞いを読む\n(軽量な run では intent の実装方針)", shape=box];
   for_each_unit [label="仕様のディレクトリ(ID)ごとに処理", shape=box];
   exists [label="<testsDir>/<ID>/\nが既存か?", shape=diamond];
   create_spec [label="spec.md を新規作成\n(frontmatter に parallel)", shape=box];
@@ -130,7 +130,7 @@ digraph writing_test_specs {
   keep_id [label="挙動不変のケース ID は維持", shape=box];
   removed [label="消える機能のケースは\n変更履歴に削除理由を記録して除去", shape=box];
   no_code [label="テストコードには触れない\n(test-code フェーズが書く)", shape=box];
-  selfcheck [label="各期待結果の根拠を受け入れ基準か\n設計の振る舞いで即答できるか?", shape=diamond];
+  selfcheck [label="各期待結果の根拠を TOBE か\n設計の振る舞いで即答できるか?", shape=diamond];
   fix [label="実装詳細混入のケースを\n振る舞い記述に書き直す", shape=box];
   more_units [label="未処理の仕様のディレクトリが\n残っているか?", shape=diamond];
   done [label="作業者の報告\n(仕様のディレクトリごとの\nspec.md / cases.md のパス)\n※コミットはオーケストレーターが行う", shape=ellipse, style=filled, fillcolor="#ccffcc"];
@@ -404,13 +404,13 @@ digraph reviewing_diffs {
   rankdir=TB;
   node [fontname="sans-serif"];
 
-  read_docs [label="design.md / spec.md・cases.md /\nintent の原文と受け入れ基準、\n持続層の制約と見送った所見を読む\n(軽量な run では intent と dev-plan.md。\n再レビュー時は反論済み一覧も)", shape=box];
+  read_docs [label="design.md / spec.md・cases.md /\nintent の TOBE、\n持続層の制約と見送った所見を読む\n(軽量な run では intent と dev-plan.md。\n再レビュー時は反論済み一覧も)", shape=box];
   get_diff [label="git diff <base>...<branch> で\n全ファイルの diff を取得", shape=box];
   scope [label="自分の観点に該当する\n変更点を洗い出す", shape=box];
-  check_missing [label="未達方向: 基準や intent の原文に\nあるのに実装が見当たらないか?", shape=diamond];
+  check_missing [label="未達方向: 基準や intent の TOBE に\nあるのに実装が見当たらないか?", shape=diamond];
   check_deviation [label="逸脱方向: 基準にないのに\n実装されていないか?", shape=diamond];
   verify [label="必要なら入力の review-checks と\ntest-run を読んで裏取り(実行しない)", shape=box];
-  classify [label="severity を定義表に沿って判定\n(critical/high/medium/low。\n原文の要望の未達・この diff が起こした\n誤動作や回帰は high)", shape=box];
+  classify [label="severity を定義表に沿って判定\n(critical/high/medium/low。\nTOBE の振る舞いの未達・この diff が起こした\n誤動作や回帰は high)", shape=box];
   write_finding [label="所見書式で記述\n(反論済み一覧と見送った所見は\n新根拠なければ除外)", shape=box];
   more [label="未確認の観点・変更点が残っているか?", shape=diamond];
   zero_findings [label="所見ゼロの観点がある場合、\n確認項目と確認方法を記録", shape=box];
@@ -491,7 +491,7 @@ digraph filing_followup_issues {
   aggregate [label="既存の課題に所見をコメントし\nreview-<n>.md に番号を追記", shape=box];
   create [label="「課題を起票する」\n(テンプレート項目を最大限埋める。\n本文に <!-- codiel:generated -->)", shape=box];
   record [label="review-<n>.md に Issue 番号追記\n+ PR にフォローアップをコメント", shape=box];
-  draft_local [label="docs/intents/ に status: proposed の\nintent 草案を書く\n(intent-writing.md に従う。原文の\nセクションは <!-- codiel:unrecorded -->)", shape=box];
+  draft_local [label="docs/intents/ に status: proposed の\nintent 草案を書く\n(intent-writing.md に従う。TOBE の\n直下に <!-- codiel:unrecorded --> を置く)", shape=box];
   record_local [label="review-<n>.md に草案パスを追記", shape=box];
   more [label="未処理の起票対象が\n残っているか?", shape=diamond];
   complete [label="codiel-state complete-phase triage --slug <slug>", shape=box, style=filled, fillcolor="#ccffcc"];
@@ -545,20 +545,20 @@ digraph codiel_run {
   discuss [label="[discuss]\nオーケストレーターが agenda.md を書き、\n進行する+ユーザー", shape=box, style=filled, fillcolor="#e6f2ff"];
   workflow [label="[workflow]\nサブ intent ごとに、design から pr フェーズまでを\nWorkflow で並列に進め、親ブランチへ入れる\n(references/phase-workflow.md)", shape=box, style=filled, fillcolor="#e6f2ff"];
   design [label="[design]\nオーケストレーターが design.md を書く\n+レビュー 1 回と指摘の反映\n(承認は待たない)", shape=box];
-  behavior [label="受け入れ基準に観測可能な\n振る舞いの変化があるか、\n既存のテストの変更か、\n振る舞いを固定するテストの追加が要るか?\n(オーケストレーターが判定し、\n無ければ理由を記録)", shape=diamond];
+  behavior [label="TOBE に観測可能な\n振る舞いの変化があるか、\n既存のテストの変更か、\n振る舞いを固定するテストの追加が要るか?\n(オーケストレーターが判定し、\n無ければ理由を記録)", shape=diamond];
   testspec [label="[test-spec]\n仕様のディレクトリの同定は自分で行い、\nspec.md / cases.md を書く単位を始める\n(委譲したら待ちを記録し、待つ間に dev-plan を書く。\n全仕様が揃ったらゲートの前に1回だけ\nレビューして、採った指摘を直す)", shape=box];
   devplan [label="[dev-plan]\nオーケストレーターが書く\n(dev-plan.md。触るファイル・前提ステップ・\n通すテスト・環境準備・生成物)", shape=box];
   testcode [label="[test-code]\n仕様のディレクトリごとに worktree で\nテストコードを書き Red を確認\n(順にマージし、全件のマージ後に\n差分を1回だけレビューして、\n採った指摘を直す)", shape=box];
   waves [label="codiel-state waves で\nwave(依存の無いステップの最大4件の\n並列グループ)に分ける", shape=note];
   implement [label="[implement]\nwave ごとに worktree で並列実装\n(通すテストを Green にする。\nE2E も含む。wave のマージ後に\nrun ブランチで通すテストを実行。\n全 wave の後に保守性のレビューを1回行い、\n採った指摘を直して通すテストを再実行)", shape=box];
   testloop [label="[test-loop]\n記録された全テストと test コマンドの回帰を確認\n(units/ と test コマンドは自分で、e2e/ は実行の単位)\nNG は worktree で修正\n(broken は原因がテスト側なら保護を外して直し、\nプロダクト側なら NG、決められなければ人に聞く)", shape=box];
-  intentsync [label="[intent-sync]\nオーケストレーターが書く\n(受け入れ基準の変更・追記原文を\n派生文へ反映。持続層と\n設計資料 docs/intents/design/ を更新。\nbasicDesignDir の下に成果物があれば\n成果物の側を更新)", shape=box];
+  intentsync [label="[intent-sync]\nオーケストレーターが書く\n(決まった振る舞いと実装方針などの変更を\nintent 文書へ反映。持続層と\n設計資料 docs/intents/design/ を更新。\nbasicDesignDir の下に成果物があれば\n成果物の側を更新)", shape=box];
   pr [label="[pr]\ncodiel ラベルを確かめ(無ければ作る)、\npush して PR を作る\n(vcs が none なら state に記録するだけ)", shape=box];
   review [label="[review]\napplication+doc/security の観点で\nレビューの単位(並列に進めてよい)\n(PR か課題にも1件のコメントで投稿)", shape=box];
   fixloop [label="[fix-loop]\n修正・再レビューは作業の単位、回帰は\nunits/ を自分で・e2e/ は実行の単位", shape=box];
   triage [label="[triage]\nfix-loop で不採用にした medium/low を、\nfiling-followup-issues が基準で起票か見送りか決める\n(Issue 起票 / ticket が none なら intent 草案)", shape=box];
   adjust [label="[adjust]\n人と AI が run の規則に縛られずに会話し、\n修正や Issue の起票をする。\n人が終わりを告げるまで待つ\n(adjust-start で入り adjust-end で出る)", shape=box, style=filled, fillcolor="#fff2cc"];
-  finalize [label="[finalize]\n原文の要望ごとに達成/未達/要確認/\n持ち越しを判定し status を決める", shape=box];
+  finalize [label="[finalize]\nTOBE の振る舞いごとに達成/未達/要確認を\n判定し status を決める", shape=box];
 
   human [label="人の判断待ち(awaiting_human)\n決めずに返った単位などは先にアドバイザーへ\n相談し、記録に無い問いだけを聞く\nmark-ask <フェーズ> の後に AskUserQuestion\n(選択肢に「中止」を入れる)", shape=box, style=filled, fillcolor="#fff2cc"];
   stopped [label="run 停止", shape=box, style=filled, fillcolor="#ffcccc"];

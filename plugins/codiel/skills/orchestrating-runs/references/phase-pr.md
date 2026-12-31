@@ -5,7 +5,7 @@
 1. 「PR を作る」が「行わない」のときは、「push する」を行い(「行わない」なら飛ばす)、`codiel-run codiel-state.mjs complete-phase pr --slug <slug>` を `--pr-url` なしで実行し、完了報告に「取り込みの手順を報告する」の内容を載せて終える。以降の手順は行わない。
 2. 「テンプレートを探す」で PR テンプレートを探す。
 3. `<plugin-root>/references/github-writing-pr.md` と `<plugin-root>/references/github-writing.md`(画像は `state.imageUpload` に応じて `<plugin-root>/references/github-writing-images.md` の縮退順)に従って本文を組み立て、`<!-- codiel:generated -->` を含めて `.codiel/runs/<slug>/reports/pr-body.md` に Write で書く。
-   - テンプレートを使うときは見出し構成を保って案内用 HTML コメントを消し(codiel のマーカーは残す)、必須項目(変更の説明、intent 文書へのリンク、`state.issue` があるときの「PR の本文に書く課題」(「行わない」なら無し)、テスト結果)の見出しが無ければ末尾に追加する。要望・受け入れ基準・原文・run の経緯を求める見出しには intent 文書へのリンクだけを置き、同意・署名・人の確認のチェックボックスは付けずに人が確認する項目である旨を添える。
+   - テンプレートを使うときは見出し構成を保って案内用 HTML コメントを消し(codiel のマーカーは残す)、必須項目(変更の説明、intent 文書へのリンク、`state.issue` があるときの「PR の本文に書く課題」(「行わない」なら無し)、テスト結果)の見出しが無ければ末尾に追加する。要望・受け入れ基準・run の経緯を求める見出しには intent 文書へのリンクだけを置き、同意・署名・人の確認のチェックボックスは付けずに人が確認する項目である旨を添える。
    - `state.mode` が `workflow` の run では、本文に各サブの slug とサブ PR の URL の一覧を含める。URL は `codiel-state subs --slug <slug>` の `prUrl` である。`prUrl` が null のサブは、slug だけを書く。`issue` を持つサブごとに「PR の本文に書く課題」も含める(「行わない」なら無し)。`dropped` が true のサブは、slug・サブ PR の URL・「PR の本文に書く課題」のどれも載せない。テンプレートに合う見出しが無ければ、末尾に追加する。
    - PR テンプレートが見つからなければ、`github-writing.md` の執筆規則だけに従って書く。
 4. 「ラベルを確かめる」で `codiel` ラベルの有無を確かめる(コマンド失敗時は手順5の失敗時と同様に扱う)。

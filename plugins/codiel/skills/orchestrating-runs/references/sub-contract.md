@@ -87,7 +87,8 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 | レビューと回帰の報告、反論・対応・再主張の記録、判断の記録(`decisions.md`)、run の外のファイルの一覧(`outside-files.md`)、人への問い(`ask-<フェーズ>.md`)、サービスに渡す本文 | `<報告>/` |
 
 - サブ intent の文書は、依頼文の「サブ intent の文書」の絶対パスにある。持続層は `<wt>/docs/intents/domains/` にある。
-- `docs/intents/` の文書は書き換えない。原文の追加が要るときは `undecided` で返す。
+- サブ intent の frontmatter の `intent` が `v2` か `v1` のときは、手順とスキルが `## ASIS`・`## TOBE` と書く箇所を、`<plugin-root>/references/intent-format.md` の「v2 と v1 の読み方」の対応で読む。
+- `docs/intents/` の文書は書き換えない。変更が要るときは `undecided` で返す。
 - 自分のサブの `<wt>` と `<報告>` のほかには書き込まない。
 - Write と Read に渡すパスは絶対パスで書き、`.` と `..` の区切りを含めない。`step-add --files` は、`<wt>` からの相対パスで書く。
 - 単位の名前は、種類ごとの登録の順の番号で `test-code-<番号>`・`step-<番号>`・`test-loop-<番号>` にする。登録し直した単位は、最初の番号のままにする。仕様のディレクトリに属さない失敗の修正は、登録せず、直した内容をコミットのメッセージに書く。
@@ -207,7 +208,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 - test-spec を飛ばすと判定したサブと、test-spec の `verdict` が `SKIPPED` のサブは、`<手順>/phase-test-spec.md` の「テストを作るかの判定」の順に進める。
 - test-spec の仕様のディレクトリの `spec.md`・`cases.md` を書いた後、test-spec のゲートの前に、レビューを1回だけ行う。レビューの単位は作らない。
   - `<報告>/test-spec-review.md` が無ければ、`test-spec-review` で返す。Workflow が、別の担当(test-spec のレビュアー)にレビューさせる。
-  - 依頼文に「test-spec のレビューの指摘」があれば、全件を `<報告>/test-spec-review.md` に書き、各指摘に採否と理由を付ける。指摘が0件なら「所見なし」と書く。受け入れ基準か、`design.md`(軽量では intent の `## 実装方針`)に書いた振る舞いを確かめるために要るケースを削る指摘は採らない。
+  - 依頼文に「test-spec のレビューの指摘」があれば、全件を `<報告>/test-spec-review.md` に書き、各指摘に採否と理由を付ける。指摘が0件なら「所見なし」と書く。サブ intent の `## TOBE` か、`design.md`(軽量では intent の `## 実装方針`)に書いた振る舞いを確かめるために要るケースを削る指摘は採らない。
   - 採った指摘をすべて `spec.md`・`cases.md` に反映する。削ったケースは、`spec.md` の `## 変更履歴` に ID と削除理由を記録してから `cases.md` から除く。
   - 最後に、`<報告>/test-spec-review.md` の末尾へ `修正: 済み` の行を足す。指摘が0件のときと、採る指摘が0件のときも足す。
   - 続けるときに `<報告>/test-spec-review.md` があれば、採否の無い指摘に採否を付け、`修正: 済み` の行が無ければ、`spec.md`・`cases.md` の現状で直し終えた指摘を確かめて残りを直す。
@@ -262,7 +263,7 @@ Workflow が起動したサブの担当・観点のレビュアー・test-spec �
 サブの test-spec の `spec.md`・`cases.md` を、次の観点でレビューする。手順ファイルは読まない。
 
 - `<plugin-root>/skills/writing-test-specs/SKILL.md` を読む。
-- 観点は、ケースが受け入れ基準か設計の振る舞いに結び付き本当に必要か、ケースが多すぎないか、他のケースと役割が重なっていないか(同じ仕様のディレクトリの中と、仕様のディレクトリの間の両方)、`design.md`(軽量では intent の `## 実装方針`)に書いた振る舞いにケースがあるかの4つである。
+- 観点は、ケースがサブ intent の `## TOBE` か設計の振る舞いに結び付き本当に必要か、ケースが多すぎないか、他のケースと役割が重なっていないか(同じ仕様のディレクトリの中と、仕様のディレクトリの間の両方)、`design.md`(軽量では intent の `## 実装方針`)に書いた振る舞いにケースがあるかの4つである。
 - 対象は、`cd "<wt>" && git status --short -- <testsDir>` に挙がる、未コミットの `spec.md`・`cases.md` とする。ディレクトリ単位で挙がった仕様のディレクトリは、中の `spec.md`・`cases.md` を読む。入力は、サブ intent の文書と、`<wt>/<runsDir>/<親>/<サブ>/design.md` である。`scale` が `light` のサブには `design.md` が無い。
 - `<wt>` を読むだけにする。ファイルを書かず、git とサービスで状態を変えない。`codiel-state` は `get` と `config` だけを呼ぶ。
 - 指摘は1件ずつ `findings` に入れる。`title` には一行要約を、`body` には観点・対象(`<パス>`のケース ID。ケースが無いという指摘では `<パス>` と設計書の振る舞い)・内容・提案を入れる。

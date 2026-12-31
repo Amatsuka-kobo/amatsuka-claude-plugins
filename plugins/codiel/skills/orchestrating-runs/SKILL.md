@@ -138,8 +138,8 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
   - URL から Issue 番号を読む条件も、同じ見出しに従う。
   - 上の条件を満たさない URL(PR の URL、別のリポジトリ、別のホスト、環境判定で remote が分からないとき)は、理由を示し、何も書かずに終える。URL らしい入力を自由記述にしない。
   - intent パスのファイルの有無は、`capturing-intent` の `references/entry-branches.md` と `references/carry-over-intent.md` が確かめる。
-  - 自由記述は、省略と同じ聞き取りを、その文を原文の最初の記録として始める。出所は「`/codiel:run` の引数」とし、`../../references/intent-format.md` の「本文のセクション」に従って `## ASIS`・`## TOBE` へ振り分ける。
-- Issue 番号・intent パス・自由記述・省略のどの入口も `capturing-intent` スキルへつなぎ、重複確認・聞き取り・現状調査・ドラフト承認・`codiel-state init` までを進める。
+  - 自由記述は、その文を最初の依頼として、現状の調査から始める。
+- Issue 番号・intent パス・自由記述・省略のどれも `capturing-intent` スキルへつなぎ、重複確認・現状の調査・不足の聞き取り・ドラフト承認・`codiel-state init` までを進める。
 - 入口の intent パスに対応する未終端の run(frontmatter `run` または `state.intent` が一致する run)が見つかったときは、`references/resume.md` に従って `state.phase` から再開する。`state.intent` だけで当たった run は、再開前に slug・intent パス・現在フェーズを示してユーザーに確認する。
 - 入口の intent パスの run が止まっているとき(`stopped`・`awaiting_outcome`・`completed`・`rejected`、または古い置き場の run)は、`capturing-intent` の手順1が `references/carry-over-intent.md` で判定し、`references/resume.md` の「止まった run の再開」に従う。
 - 承認ゲートで「終える」(intent-only)が選ばれたら `close` で `completed` にして終え、「続行」が選ばれたら intent を `passed` にして discuss 以降を進める。
@@ -174,13 +174,14 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 
 - 単位を並列に進めるかは運用方針に任せ、並列にする場合は `references/delegation-env.md` の「並列に進める場合」の条件を守る。
 - `state.scale` が `light` のときは discuss と design を `skip-phase` で飛ばし、他フェーズは定型どおり進める。
-- 受け入れ基準に観測可能な振る舞いの変化が無く、既存のテストの変更も、変更前の振る舞いを固定するテストの追加も要らない run は、test-spec と test-code を `skip-phase` で飛ばす。判定と順序は `references/phase-test-spec.md` の「テストを作るかの判定」に従う。
+- intent の `## TOBE` に観測可能な振る舞いの変化が無く、既存のテストの変更も、変更前の振る舞いを固定するテストの追加も要らない run は、test-spec と test-code を `skip-phase` で飛ばす。判定と順序は `references/phase-test-spec.md` の「テストを作るかの判定」に従う。
 - review の所見が重大度によらず0件なら fix-loop を `start-phase` せず、次でスキップする(1件以上あれば fix-loop を進める)。
   ```
   codiel-run codiel-state.mjs skip-phase fix-loop --slug <slug> --reason 'review で所見 0 件'
   ```
 - フェーズを通すときは `codiel-run codiel-state.mjs pass-gate <phase> --slug <slug>` を呼ぶ(サブは `--sub <サブ>` を足す)。
 - state は `codiel-state` で変える。
+- intent 文書の frontmatter の `intent` が `v2` か `v1` の run では、手順が `## ASIS`・`## TOBE` と書く箇所を、`<plugin-root>/references/intent-format.md` の「v2 と v1 の読み方」の対応で読む。
 
 ### 手順ファイルと読む時点
 
@@ -208,6 +209,7 @@ intent・discuss・design・triage は手順ファイルを持たず、フェー
 | `references/undecided.md` | 作業者が `result: undecided` か `result: declined` で返したとき、自分で作業中に `undecided` に当たったとき |
 | `references/resume.md` | run を再開するとき |
 | `<plugin-root>/references/output-language.md` | run の文書・投稿・コミットメッセージを最初に書く前。再開時と compaction 後は、作業を続ける前に読み直す |
+| `<plugin-root>/references/intent-format.md` の「v2 と v1 の読み方」 | intent 文書の `intent` が `v2` か `v1` の run で、intent 文書を読む前。再開時と compaction 後は、作業を続ける前に読み直す |
 | `references/advisor.md` | 手順がアドバイザーサブエージェントへの相談を指示したとき |
 | `<plugin-root>/references/services/ticket-<ticket>.md` | 課題の操作を見出しの名前で呼ぶ手順に入る前。`<ticket>` は `state.ticket`(state がまだ無い intent フェーズでは §0 手順3の値) |
 | `<plugin-root>/references/services/vcs-<vcs>.md` | push・PR・コメントの投稿・マージ・結末の同期を見出しの名前で呼ぶ手順に入る前。`<vcs>` は `state.vcs`(結末の同期では対象の run の `state.vcs`) |
@@ -260,7 +262,7 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
   - 進み具合の質問と「続けて」のような指示には、`adjust-start` を呼ばずに答える。
   - 待っている問いへの答えでなく、run の成果物か進め方を変える要望は、adjust への割り込みの合図である。`references/adjust.md` を読み、「入り方」に従って adjust に入る。
   - 答えと合図のどちらか決められないときは、`mark-ask` を挟まずに AskUserQuestion だけで、「待っている問いへの答えとして扱う」「adjust で扱う」を聞く。割り込みの前の状態を変えないためである。
-- 割り込みで足された要望は、承認を取らずに intent の原文(`## ASIS` / `## TOBE`)末尾へ日付・話者・出所の行つきで追記し、既存の原文は書き換えない。追記の置き場は `references/adjust.md` の「原文の追記」に従う。run に含めるかは、`adjust.md` の「終え方」で戻り先を決めるときに確かめる。含めるなら戻り先は `intent`、含めないなら持ち越しの注記を足して `continue` で戻る。
+- 割り込みで足された要望は、`references/adjust.md` の「要望の反映」に従って扱う。`## TOBE` が変わる要望を run に含めるなら戻り先は `intent`、含めないなら記録だけして `continue` で戻る。
 - `codiel-state stop` を呼ぶすべての場面では、先に `references/stop-cleanup.md` を読んで待ち・E2E レポート・worktree の後片付けと完了報告の一覧を行う。
 
 ### 2.5 判断の記録
@@ -309,6 +311,7 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
 - 実行モード: <mapped | unscoped>
 - testsDir: <§0 で得た値>
 - 出力の言語: <`<plugin-root>/references/output-language.md` で決めた言語のコード>。書くものと読むものの言語は、`<plugin-root>/references/output-language.md` に従う
+- intent の書式: <intent 文書の frontmatter の `intent` の値>。`v2` か `v1` のときだけ「`## ASIS` と `## TOBE` は、`<plugin-root>/references/intent-format.md` の「v2 と v1 の読み方」の対応で読む」を続けて書く
 - 担当タグ: <担当するタグ。ドメインに紐づかない単位では「なし」>
 - 担当範囲: <mapped で担当タグがドメインマップのキーにあるときはその glob 配列、それ以外は「なし」>
 
@@ -324,7 +327,7 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
 - 修正の単位で回帰が収束せず止めたときは `result: done` とし、残った失敗を報告に書く。
 ```
 
-書いてよい範囲にはすべての単位共通の「`docs/intents/` の文書は書き換えず、原文の追加が要るときはオーケストレーターへ報告する」に加え、種類ごとの条項を入れる。
+書いてよい範囲にはすべての単位共通の「`docs/intents/` の文書は書き換えず、変更が要るときはオーケストレーターへ報告する」に加え、種類ごとの条項を入れる。
 
 - 読み取りだけの単位: ファイルを変更せず報告だけを返す(レビュー所見や NG テストは `result: done` で返す)。
 - test-spec: `<testsDir>/<仕様のディレクトリ>/` の `spec.md` と `cases.md` に限る。

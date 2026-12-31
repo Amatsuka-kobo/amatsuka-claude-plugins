@@ -24,14 +24,14 @@
 intent のドラフトと Workflow モードで起票する Issue の本文は、承認の前にファイルへ書き、会話には要点とパスだけを出す。
 
 - 確定先の `docs/intents/YYYY-MM-DD-<slug>.md` にファイルが無く、run も無いときだけ、確定先にドラフトを書き、frontmatter の `status` を `proposed` にする。`docs/intents/` が無ければ作る。標準の run のドラフトは、承認の後に `run` へ slug を入れるまで、`run` を空にする。
-- 確定先にファイルが既にあるとき(既存の intent を入口にした場合と v1 から v2 への昇格を含む)と、止まった run の再開と adjust では、`.codiel/runs/<run の slug>/intent-drafts/<intent の slug>.md` に書く。承認まで元のファイルを書き換えない。再開と adjust は、`reopen` と `adjust-end` が未コミットの変更で失敗することも理由である。
+- 確定先にファイルが既にあるとき(既存の intent から始めた場合と、前の書式から v3 へ直す場合を含む)と、止まった run の再開と adjust では、`.codiel/runs/<run の slug>/intent-drafts/<intent の slug>.md` に書く。承認まで元のファイルを書き換えない。再開と adjust は、`reopen` と `adjust-end` が未コミットの変更で失敗することも理由である。
 - Workflow モードの Issue の本文は、`.codiel/runs/<親>/issue-drafts/<intent の slug>.md` に書く。標準の run の Issue の本文は、gh-utility `issue-craft` に任せるときは、その持ち込みモードが示すので、ここでは書かない。任せないときは、「自前起票」に従う。
-- 会話には、intent ごとに、目的・要求・受け入れ基準の要点を1行ずつと、ドラフトのパスを出す。Workflow モードの Issue の本文は、要点を1行と、パスを出す。全文は貼らない。
+- 会話には、intent ごとに、目的の要点を1行と、`## TOBE` の振る舞いの一覧と、ドラフトのパスを出す。振る舞いは、`###` の見出しと `### 変えない振る舞い` の項目を並べる。Workflow モードの Issue の本文は、要点を1行と、パスを出す。全文は貼らない。
 - 承認は AskUserQuestion で取る。差し戻されたら、ファイルを直し、要点とパスを示し直す。slug が変わったときは、新しいパスへ書き、旧パスのドラフトを消す。
 - 承認の前には、stage もコミットもしない。
 - 承認の後は、`proposed` のドラフトの `status` を `approved` に書き換える。`.codiel/runs/` のドラフトは、確定先へ Write してから消す。
 - 中止が選ばれたら、このセッションが新規に作ったドラフトと Issue の本文のファイルだけを消す。既にあった intent 文書は消さない。
-- 承認されないままセッションが終わると、`status: proposed` で `run` の無いドラフトが `docs/intents/` に残る。`capturing-intent` の既存 intent との重なりの確認でそれに当たったら、消すか使うかを人に聞く。`## ASIS` か `## TOBE` に `<!-- codiel:unrecorded -->` がある triage の草案は、残ったドラフトとして扱わない。
+- 承認されないままセッションが終わると、`status: proposed` で `run` の無いドラフトが `docs/intents/` に残る。`capturing-intent` の既存 intent との重なりの確認でそれに当たったら、消すか使うかを人に聞く。`<!-- codiel:unrecorded -->` がある triage の草案は、残ったドラフトとして扱わない。
 
 ## 自前起票
 
