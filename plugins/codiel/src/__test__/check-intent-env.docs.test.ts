@@ -141,7 +141,7 @@ test("ケース 19: frontmatter が壊れた intent 文書は落として続行�
   ])
 })
 
-test("intent 書式 v2: v1 と v2 の intent 文書をどちらも列挙し、それぞれの intent の値を返す", () => {
+test("intent 書式: v1・v2・v3 の intent 文書をすべて列挙し、それぞれの intent の値を返す", () => {
   const dir = gitRepo()
   write(
     dir,
@@ -153,6 +153,11 @@ test("intent 書式 v2: v1 と v2 の intent 文書をどちらも列挙し、�
     "docs/intents/2026-09-20-add-oauth-login.md",
     INTENT_DOC("add-oauth-login", "approved", "", "OAuth ログインを足す", "v2")
   )
+  write(
+    dir,
+    "docs/intents/2026-12-31-add-export.md",
+    INTENT_DOC("add-export", "approved", "", "書き出しを足す", "v3")
+  )
 
   const out = runScript(dir)
   expect(
@@ -162,7 +167,8 @@ test("intent 書式 v2: v1 と v2 の intent 文書をどちらも列挙し、�
     }))
   ).toEqual([
     { file: "2026-08-10-add-cache.md", intent: "v1" },
-    { file: "2026-09-20-add-oauth-login.md", intent: "v2" }
+    { file: "2026-09-20-add-oauth-login.md", intent: "v2" },
+    { file: "2026-12-31-add-export.md", intent: "v3" }
   ])
 })
 

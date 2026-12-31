@@ -7,4 +7,4 @@
 
 - `dev-plan.md` に記載のないファイルの変更が必要なときは、書き込まずに理由を添えて `result: undecided` で返す。
 - `state.mode` が `workflow` の run では、この文書の `dev-plan.md` を、全サブの `<runsDir>/<slug>/<サブ>/dev-plan.md` と読む。サブは `codiel-state subs --slug <slug>` で読む。
-- テストの期待結果が受け入れ基準と食い違うなどテスト側の誤りと判断したときは、`cases.md` やテストコードを書き換えず、修正せずに報告する。
+- テストの期待結果が intent の `## TOBE` と食い違うなどテスト側の誤りと判断したときは、`cases.md` やテストコードを書き換えず、修正せずに報告する。

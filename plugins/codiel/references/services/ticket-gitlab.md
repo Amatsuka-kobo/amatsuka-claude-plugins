@@ -28,7 +28,7 @@
 
 ## 課題を読む
 
-次のコマンドで、タイトル・状態・ラベル・本文・人が書いたコメントを読む。`page_notes` は、システムの記録を含む、そのページのコメントの数である。コメントは20件ずつなので、`page_notes` が20のときは `-p 2` 以降も読む。
+次のコマンドで、タイトル・状態・ラベル・本文・コメントを読む。`page_notes` は、システムの記録を含む、そのページのコメントの数である。コメントは20件ずつなので、`page_notes` が20のときは `-p 2` 以降も読む。
 
 ```bash
 glab issue view <番号> --comments -F json --jq '{title, state, labels, description, page_notes: ((.Notes // []) | length), comments: [(.Notes // [])[] | select(.system | not) | {author: .author.username, created_at, body}]}'

@@ -32,28 +32,31 @@ triage の後の adjust では、何を直したいか、聞きたい点があ�
 - Workflow モードでは、未マージのサブの worktree にコミットしても、`sub-reset` で持ち越せない。サブを直すときは、`sub-reset` でサブを戻し、次の Workflow で直させる。サブを外すときは `references/phase-workflow.md` の「サブを外す」に従う。サブに `awaiting_human` のフェーズがあると `sub-reset`・`sub-drop` は失敗する。先に `resume --slug <slug> --sub <サブ>` で待ちを解いてから呼び直す。
 - 止めるときは、先に `references/stop-cleanup.md` を読む。adjust の途中で止めた run が再開して `adjust-end` を通すまで、その run の作業ツリーでは、どの `git push` と PR の作成も hook が拒み、別の slug の run の `init` と `reopen` も失敗する。止める前に、このことと、再開せずに捨てるときは `reopen --to <adjust 以外のフェーズ>` の後に `stop` で止めることを人へ伝える。
 
-## 原文の追記
+## 要望の反映
 
-ユーザーが足した要望は、adjust に入った後に、intent の原文(`## ASIS`・`## TOBE`)の末尾へ、日付・話者・出所の行つきで追記する。既存の原文は書き換えない。追記の扱いは、`from` と `fromPhaseStatus` で決まる。
+ユーザーが足した要望で成果物の振る舞いが変わるときは、run に含めるかをユーザーに確かめ、次のとおり書く。
 
-| 割り込んだ時点 | 追記の扱い |
+- 含める要望は、intent 文書には書かず、`.codiel/runs/<slug>/intent-drafts/<slug>.md` のドラフトの `## TOBE` と `## 変更履歴` に書く。ドラフトが無ければ、intent 文書の内容で作る。intent 文書へは、「終え方」の手順で承認を得て、`intent` に戻してから反映する。
+- 含めない要望は、intent 文書の `## 非スコープ` と `## 変更履歴` に書く。ドラフトがあれば、同じ内容をドラフトにも書き、その要望の振る舞いをドラフトの `## TOBE` から除く。含める要望が残らなければ、ドラフトを消す。
+
+adjust の間に intent 文書を変えたときは、コミットする時点を、`from` と `fromPhaseStatus` で決める。frontmatter の `language` を書き換えたときも同じである。
+
+| 割り込んだ時点 | コミットする時点 |
 | --- | --- |
-| `from` が `adjust` か `finalize`。または `fromPhaseStatus` が `in_progress` か `awaiting_human` | 追記し、adjust の間にコミットする |
-| `fromPhaseStatus` が `passed`(フェーズの間) | 追記し、コミットせずに残す。`adjust-end --to continue` の後、次のフェーズの `start-phase` の後にコミットする |
+| `from` が `adjust` か `finalize`。または `fromPhaseStatus` が `in_progress` か `awaiting_human` | adjust の間にコミットする |
+| `fromPhaseStatus` が `passed`(フェーズの間) | コミットせずに残す。`adjust-end --to continue` の後、次のフェーズの `start-phase` の後にコミットする |
 
-コード系フェーズの `pass-gate` の後で次の `start-phase` の前にコミットすると、連続性の検査が失敗する。表の扱いは、これを避けるためである。intent の frontmatter の `language` を書き換えたときも、コミットする時点は表に従う。
-
-追記を run に含めるかは、「終え方」の戻り先で決める。含めない追記には、`<plugin-root>/references/intent-format.md` の持ち越しの注記を足す。
+コード系フェーズの `pass-gate` の後で次の `start-phase` の前にコミットすると、連続性の検査が失敗する。表の扱いは、これを避けるためである。
 
 ## 終え方
 
-1. 変えたものを調べる。`state.adjust.startHead` から HEAD までのコミットと、作業ツリーの変更(`git diff --name-only <startHead>..HEAD`、`git status --short`)に、会話で決めたことを合わせる。`docs/chat/` の会話記録は変えたものに数えず、手順4でもコミットも退避もせずに残す。
+1. 変えたものを調べる。`state.adjust.startHead` から HEAD までのコミットと、作業ツリーの変更(`git diff --name-only <startHead>..HEAD`、`git status --short`)に、会話で決めたことを合わせる。`intent-drafts/` のドラフトは git に出ないので、別に確かめ、run に含めると決めた要望として数える。`docs/chat/` の会話記録は変えたものに数えず、手順4でもコミットも退避もせずに残す。
 2. 戻り先を決める。下の「戻り先の表」で、変えたものを最も早く作ったフェーズを選ぶ。変えたものが複数あれば、最も早い戻り先を選ぶ。表に無いものを変えたときは、同じ考え方でフェーズを選び、理由を添える。
    - 割り込みでは、最初の passed でないフェーズ(`SKIPPED` は passed に数える)より後ろへは戻れない。表の戻り先がそれより後ろなら、最初の passed でないフェーズを選ぶ。そのフェーズが `in_progress` なら、作業が最初からになることを人に伝える。
    - triage の後の adjust では、全フェーズが passed なので、この制限は無い。
-3. AskUserQuestion で戻り先を聞く。決めた戻り先を先頭に置いて「(推奨)」を付け、最初の passed でないフェーズ以前の、`mode` に合うフェーズと `continue` から選んでもらう。`finalize` と `adjust` は選択肢に出さない。1問の選択肢は4件までなので、5件以上になるときは推奨と `continue` を含む4件を出し、残りの選べる戻り先を質問文に書いて「その他」で答えてもらう。変えたものが `continue` の行だけのときだけ、`continue` を推奨にする。
+3. AskUserQuestion で戻り先を聞く。決めた戻り先を先頭に置いて「(推奨)」を付け、最初の passed でないフェーズ以前の、`mode` に合うフェーズと `continue` から選んでもらう。`finalize` と `adjust` は選択肢に出さない。1問の選択肢は4件までなので、5件以上になるときは推奨と `continue` を含む4件を出し、残りの選べる戻り先を質問文に書いて「その他」で答えてもらう。変えたものが `continue` の行だけのときだけ、`continue` を推奨にする。含める要望のドラフトがあるのに `intent` 以外が選ばれたときは、その要望が今回の run に入らないことを伝え、「要望の反映」に従って含めない要望として書く。
 4. `adjust-end` の直後は `mark-ask` が使えないので、確認をここで終える。
-   - フェーズ名で戻すときは、コミットしていない変更をコミットするか退避するかを人に聞いて片付ける。未コミットの原文の追記は、コミットする。
+   - フェーズ名で戻すときは、コミットしていない変更をコミットするか退避するかを人に聞いて片付ける。未コミットの intent 文書の変更は、コミットする。
    - 未コミットの E2E のレポートをコミットし、戻すフェーズの単位の worktree とブランチを消す。未マージのサブの worktree とブランチは残す。
    - 戻り先が `intent` のときは、手順5の前に、ドラフトの作成と承認ゲートを済ませる。標準の run は `capturing-intent` の `SKILL.md` の手順3〜4、Workflow モードは `capturing-intent` の `references/workflow-intents.md` の「adjust で intent に戻す」の項目1〜4に従う。ドラフトは `.codiel/runs/<slug>/intent-drafts/` に置き、intent 文書へは書かない。
    - `vcs-<state.vcs>.md` の「PR の状態を読む」が「行わない」でなく、`state.pr.url` が null でないときは、「PR の状態を読む」で PR が開いているかを確かめる。`OPEN` でなく、戻り先が `review` 以降のときは、新しい PR が作られず直した内容が届かないことを人に伝え、`pr` を推奨にして選び直してもらう。戻り先が `pr` 以前なら、`pr` フェーズが新しい PR を作る。
@@ -63,7 +66,7 @@ triage の後の adjust では、何を直したいか、聞きたい点があ�
 | `--to` | 動き |
 | --- | --- |
 | `continue` で、`from` が `adjust` | `references/phase-finalize.md` に従って finalize を進める。`start-phase` は呼ばない |
-| `continue` で、`from` が `adjust` 以外、`fromRunStatus` が `active` | 割り込まれたフェーズの作業に戻る。`fromPhaseStatus` が `passed` なら次のフェーズの `start-phase` から進め、未コミットの追記は `start-phase` の後にコミットする。`fromPhaseStatus` が `in_progress` で、止めた単位や前のセッションの単位が `running` のまま残っているときは、`references/resume.md` の手順6に従って出し直す |
+| `continue` で、`from` が `adjust` 以外、`fromRunStatus` が `active` | 割り込まれたフェーズの作業に戻る。`fromPhaseStatus` が `passed` なら次のフェーズの `start-phase` から進め、未コミットの intent 文書の変更は `start-phase` の後にコミットする。`fromPhaseStatus` が `in_progress` で、止めた単位や前のセッションの単位が `running` のまま残っているときは、`references/resume.md` の手順6に従って出し直す |
 | `continue` で、`from` が `adjust` 以外、`fromRunStatus` が `awaiting_human` | 待っていた問いを AskUserQuestion で聞き直し、回答の後に `resume` を呼ぶ。聞き直す問いは、`references/resume.md` の手順7に従って決める |
 | フェーズ名 | run は `active` になり、そのフェーズが `pending` になる。同じステージのフェーズを含めて `start-phase` で始め(test-spec が `pending` に戻ったときは、その前に `phase-test-spec.md` の「テストを作るかの判定」を行う)、本文 §2 に従って進める。戻り先が `intent` なら、標準の run は `capturing-intent` の `SKILL.md` の手順5の、`adjust-end` で戻った run の項目を、Workflow モードは `workflow-intents.md` の「adjust で intent に戻す」の項目6を続ける |
 
@@ -75,7 +78,7 @@ triage の後の adjust では、何を直したいか、聞きたい点があ�
 
 | adjust で変えたもの | 戻り先 |
 | --- | --- |
-| intent の原文に、run に含める要望を足した | `intent` |
+| `## TOBE` が変わる要望を run に含めると決めた | `intent` |
 | `agenda.md`・`discussion.md` の論点 | `discuss` |
 | サブ intent の分け方(Workflow モード) | `workflow` |
 | `design.md` | `design` |
@@ -88,7 +91,7 @@ triage の後の adjust では、何を直したいか、聞きたい点があ�
 | 持続層の文書(`docs/intents/domains/`・`docs/intents/design/`) | `intent-sync` |
 | run の外の文書だけ(README など) | `pr` |
 | 新しい intent 草案 | `triage` |
-| intent の原文への、run に含めない追記と持ち越しの注記だけ | `continue` |
+| run に含めない要望の、intent 文書への記録だけ | `continue` |
 | intent の frontmatter の `language` だけ | `continue` |
 | ファイルを変えていない(Issue の起票と会話だけ) | `continue` |
 
@@ -107,5 +110,5 @@ triage の後の adjust では、何を直したいか、聞きたい点があ�
 state に `adjust` があるとき(セッションの切れ目や compaction の後)は、`resume` を呼ばずに adjust を続ける。人の判断待ちのフェーズが無い `awaiting_human` の run に `resume` を呼ぶと、失敗する。
 
 1. `codiel-state get --slug <slug>` で `adjust` を読む。
-2. `git log <startHead>..HEAD` と `git status --short` で、会話の間に変えたものを確かめる。`docs/chat/` の会話記録は変えたものに数えない。
+2. `git log <startHead>..HEAD` と `git status --short` で、会話の間に変えたものを確かめる。`.codiel/runs/<slug>/intent-drafts/` のドラフトは git に出ないので、別に確かめ、run に含めると決めた要望として数える。`docs/chat/` の会話記録は変えたものに数えない。
 3. `from` と変えたものを人に示し、AskUserQuestion で「adjust の会話を続ける」「終え方に進む」を聞く。`continue` で戻った後に `running` の単位が残っていれば、「終え方」の手順6の表に従って出し直す。

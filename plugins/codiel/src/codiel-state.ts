@@ -1194,7 +1194,7 @@ function newState(
 
 // workflow フェーズの開始の連続性。直前のゲートの後のコミットは、discuss の文書と intent 文書
 // だけを許す。discuss の文書は直前のゲートの後に必ずコミットされ、intent 文書は discuss の中で
-// 原文が書き足されうる。intent を通した後に、ほかの変更を紛れ込ませない
+// 書き換えられうる。intent を通した後に、ほかの変更を紛れ込ませない
 function workflowStartProblem(
   root: string,
   st: RunState,

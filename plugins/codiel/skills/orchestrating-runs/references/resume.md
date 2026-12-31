@@ -34,7 +34,7 @@ run を再開するときに読む。`active`・`awaiting_human` の run はこ�
    - test-spec の `verdict` が `SKIPPED` で test-code が `pending` なら、`phase-test-spec.md` の「再開」に従う。
    - workflow: `phase-workflow.md` の「サイクル」の手順1から始める。
    - 環境の失敗の実行し直し済み判定: `running`・`reviewing` 要素の `steps/*/report.md`、test-code の `steps/test-code-review/report.md`、implement の `steps/implement-review/report.md`・`steps/merge-test-<g>/report.md`・`steps/merge-fix-<g>/report.md`、test-loop の `steps/test-loop-project/report.md` と最新 `test-run-<n>.md`、fix-loop の最新 `test-run-<n+1>.md` に `## 実行し直し` があれば再実行しない。
-   - intent-sync: `steps/intent-sync/report.md` が無ければ `syncing-intents` の手順1から始める(intent の `## 変更履歴` に未コミット行があれば手順2〜5は飛ばす)。`report.md` に `設計資料:` 行があれば更新完了とする。`設計資料:` 行が無く `domains` が空なら `syncing-intents` の手順7から、空でなければ `persistent-layer.md` の「再開」で未完了領域を取り込んでから手順7へ進む。
+   - intent-sync: `steps/intent-sync/report.md` が無ければ `syncing-intents` の手順1から始める(intent の `## 変更履歴` に未コミット行があれば手順2〜5は飛ばす。adjust で含めないと決めた要望の行は数えない)。`report.md` に `設計資料:` 行があれば更新完了とする。`設計資料:` 行が無く `domains` が空なら `syncing-intents` の手順7から、空でなければ `persistent-layer.md` の「再開」で未完了領域を取り込んでから手順7へ進む。
    - discuss は `facilitating-design-discussions` の「中断再開」に従い、design で `design.md` が既にあれば、`facilitating-design-discussions` の「設計ウォークスルー」の手順1から再開する。
 
 ## 止まった run の再開
@@ -54,7 +54,7 @@ run を再開するときに読む。`active`・`awaiting_human` の run はこ�
 1. 戻り先のフェーズを決める。
    - `branch` が `null` の `completed` の run は、戻り先を聞かず、`intent` にして手順2へ進む(`--to intent` しか受け付けないため)。
    - `awaiting_outcome` の run は、戻り先を聞かず、`adjust` にして手順3へ進む。その前に、再開してよい PR の状態かを確かめる。`vcs-<state.vcs>.md` の「結末を判定する」が `未確定` であることを確かめる。外れたときは、再開せずに終える。当たったときは、AskUserQuestion で「adjust に戻して直す」「戻さない(取り込み済みか却下のときもこちら)」を聞く。「戻さない」なら、取り込み済みか却下と伝えれば `references/outcome-sync.md` の手順3・4で結末を記録すると伝え、何も変えずに終える。
-   - `adjustBaseHead` を持つ run は、`git diff --name-only <adjustBaseHead>..HEAD` を `references/adjust.md` の「戻り先の表」と照らし合わせる。表の戻り先(`continue` の行は無視する)と、最初の passed でないフェーズ(`finalize` は `adjust` と読む)のうち、早い方を推奨にして、次の箇条の問いで聞く。変更が無いときは、最初の passed でないフェーズを推奨にする。
+   - `adjustBaseHead` を持つ run は、`git diff --name-only <adjustBaseHead>..HEAD` を `references/adjust.md` の「戻り先の表」と照らし合わせる。表の戻り先(`continue` の行は無視する)と、最初の passed でないフェーズ(`finalize` は `adjust` と読む)のうち、早い方を推奨にして、次の箇条の問いで聞く。変更が無いときは、最初の passed でないフェーズを推奨にする。`.codiel/runs/<slug>/intent-drafts/` にドラフトがあれば、run に含めると決めた要望なので、`intent` を推奨にし、ドラフトの内容から承認を取る。`intent` 以外が選ばれたときは、その要望が今回の run に入らないことを伝え、`references/adjust.md` の「要望の反映」の含めない要望として、手順5のコミットに入れる。
    - `awaiting_outcome` の run と、`branch` が `null` の `completed` の run 以外は、戻り先のフェーズを AskUserQuestion で人に聞く。選べるのは、最初の passed でないフェーズと、それより前のフェーズだけである。`mode` に合わず SKIPPED になっているフェーズ(`mode` が `workflow` の run の design・test-spec・dev-plan・test-code・implement)は選択肢に出さない。`finalize` は選べず、triage まで済んだ run は、state の `adjustEnabled` が false でも `adjust` に戻る。1問の選択肢は2〜4件なので、選べる戻り先が1件なら聞かずにそれに決め、5件以上なら推奨を含む4件を出し、残りの選べる戻り先を質問文に書いて「その他」で答えてもらう。
    - 推奨が決まらなければ、最初の passed でないフェーズを推奨にする。
 2. 戻り先が `intent` のときの規模は、`capturing-intent` の承認ゲートで選ぶ。標準の run を Workflow モードに変えたいときは、この手順では変えず、`/codiel:run --workflow <intent のパス>` で始め直すよう案内する。
