@@ -1,5 +1,5 @@
 [
-  {"id": "intent-behaviors", "target": "docs-intents/*.md", "skip": "\\nslug: todo-title-search\\n", "require": ["^intent: v3$", "^## TOBE\\n(?:(?!## ).*\\n)*?### "]},
+  {"id": "intent-behaviors", "target": "docs-intents/*.md", "skip": "\\nslug: (todo-title-search|todo-due-filter|todo-due-display|todo-attachment-download|e2e-report-absolute-paths)\\n", "require": ["^intent: v3$", "^## TOBE\\n(?:(?!## ).*\\n)*?### "]},
   {"id": "commit-message", "target": "commits", "skip": "^(?!codiel\\().*をマージ|^[Mm]erge[ :]", "require": ["^codiel\\([a-z-]+\\): .+ \\(\\S+( try-\\d+)?\\)$"]},
   {"id": "design-no-candidates", "target": "docs-runs/*/design.md", "forbid": ["\\(候補:"]},
   {"id": "dev-plan-steps", "target": "docs-runs/*/dev-plan.md", "require": ["^## Step \\d+: .+ \\[domain: .+\\]"]},

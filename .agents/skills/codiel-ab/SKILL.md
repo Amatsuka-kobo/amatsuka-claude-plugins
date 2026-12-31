@@ -32,7 +32,7 @@ setsid nohup python3 tools/codiel_ab.py run \
 - `/codiel:init` が対象プロジェクトに置くものを変えたときは、改修後の配置にした題材のコミットを `--start-after` に渡す。`--start` には改修前の配置のコミットを渡す。
 - 変更をまだコミットしていないときは、`--after WORKTREE` を渡す。作業ツリーは最初の実行で複製されるので、同じ `--out` で続けても後の変更は入らない。
 - `--scale` には、変えたスキルが読まれる規模を渡す。`軽量` の run は discuss と design を通らない。
-- 既定の題材は、承認済みの intent 文書のパスである。チケットから intent 文書を書く手順を変えたときは、`--intent "$(cat .agents/skills/codiel-ab/assets/ticket.md; echo; echo 規模は標準で進める。)"` を渡し、題材をチケットの全文にする。文の中の規模は `--scale` と揃える。
+- 既定の題材は、承認済みの intent 文書のパスである。チケットから intent 文書を書く手順を変えたときは、`--intent "$(cat .agents/skills/codiel-ab/assets/ticket.md; echo; echo 規模は標準で進める。)"` を渡し、題材をチケットの全文にする。文の中の規模は `--scale` と揃える。`ticket.md` の背景にある `data/todos.json` は題材に無い。現状をコードで確かめるかを測るために入れた誤りなので、直さない。
 - モデルには Sonnet と上位モデルの両方を含める。
 - run は1本ずつ順に回り、1本に十数分から数時間かかる。セッションから切り離して起動し、ログの `end` の行で進み具合を確かめる。
 - 新しい比較は、まだ無い `--out` で始める。`--out` はリポジトリの外に置き、再起動で消えない場所を選ぶ。
@@ -88,7 +88,7 @@ python3 tools/codiel_ab.py report --out <out> --contracts .agents/skills/codiel-
 - `target` には、`commits` か、`<out>/runs/<前後>/<モデル>-<回>/` を起点にした glob を書く。
 - `require` には全部が当たるべき正規表現を書き、`forbid` には当たってはならない正規表現を書く。
 - `skip` に当たる対象は検査しない。
-- 追加した検査が改修前の run でも違反になるときは、検査の正規表現が誤っている。正規表現を直す。
+- 追加した検査が改修前の run でも違反になるときは、検査の正規表現が誤っている。正規表現を直す。書式そのものを変えた改修の検査は例外とし、改修前だけの違反は直さない。
 - 「run ごとの記録」の「対象が無かった契約」に出た検査は、`target` の glob を直す。その規模で通らないフェーズの検査は直さない。
 
 ## 台帳に残す
@@ -101,7 +101,7 @@ python3 tools/codiel_ab.py ledger --ledger .agents/skills/codiel-ab/assets/ledge
 
 - judge を終えてから、報告の前に、比較の結果を台帳に残す。`--title` には、同じ日の別の比較と区別できる題を付ける。
 - 同じコミット同士を比べた結果は、題を「<日付> ぶれの基準(<規模>)」にして残す。
-- 題材を `--start` で替えた採取は、題の括弧の中に題材を添える。
+- 題材を `--start` か `--intent` で替えた採取は、題の括弧の中に題材を添える。
 - codiel の手順・代理回答の規則・題材・モデルの解決先・sandbox の template のどれかが変わった後は、ぶれの基準を採り直す。
 
 ## 報告する
