@@ -188,7 +188,7 @@ export function passAdjust(root: string, slug: string): void {
   if (git(root, "branch", "--show-current") !== `codiel/${slug}`)
     git(root, "switch", "-q", "-C", `codiel/${slug}`)
   expect(run(root, ["adjust-start", "--slug", slug]).code).toBe(0)
-  const r = run(root, ["adjust-end", "--slug", slug, "--to", "continue"])
+  const r = run(root, ["adjust-end", "--slug", slug])
   expect(r.code, r.err).toBe(0)
 }
 

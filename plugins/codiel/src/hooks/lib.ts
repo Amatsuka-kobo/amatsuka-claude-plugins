@@ -139,7 +139,11 @@ export function subForPath(
 export const NOTIFY_HUMAN =
   "人に知らせてください(委譲先の担当とサブは、報告で返してください)"
 
-// PR の作成を許すフェーズの検査。guard-bash が PR を作るコマンドに当てる。
+// adjust の間に push と PR の作成を拒む理由と、次の手
+const ADJUST_NO_PUSH =
+  "直しかけの変更を PR へ出さないためです。push と PR は、adjust を終えた後のフェーズが行います。ここでは行わずに直しを続けてください(委譲先の担当とサブは、報告で返してください)"
+
+// PR の作成を許すフェーズの検査。guard-bash が PR を作るコマンドの判定に使う。
 // adjust の間(state が adjust を持つ間)は拒む(1.3 設計書 3.2)。
 // 許すときは null、拒むときは理由を返す。
 export function ghPostPhaseProblem(
@@ -147,7 +151,7 @@ export function ghPostPhaseProblem(
 ): string | null {
   const phase = state.phase
   if (state.adjust)
-    return `adjust の間は PR を作成できません。adjust で入れたコミットを adjust-end の検査の前に PR へ出さないためです。adjust-end は人が行うので、PR が要るなら、${NOTIFY_HUMAN}`
+    return `adjust の間は PR を作成できません。${ADJUST_NO_PUSH}`
   const testLoopPassed = state.phases["test-loop"]?.status === "passed"
   return phase === "pr" && testLoopPassed
     ? null
@@ -163,9 +167,9 @@ const PUSH_FALSE_POSITIVE_HINT =
 export function pushPhaseProblem(
   state: Pick<RunState, "phase" | "phases" | "adjust">
 ): string | null {
-  // adjust で入れたコミットを、adjust-end の検査の前に PR へ出させない(1.3 設計書 3.2)
+  // 直しかけの変更を PR へ出させない
   if (state.adjust)
-    return `adjust の間は push できません。adjust で入れたコミットを adjust-end の検査の前に PR へ出さないためです。adjust-end は人が行うので、push が要るなら、${NOTIFY_HUMAN}。${PUSH_FALSE_POSITIVE_HINT}`
+    return `adjust の間は push できません。${ADJUST_NO_PUSH}。${PUSH_FALSE_POSITIVE_HINT}`
   const phase = state.phase
   return ["pr", "fix-loop", "triage", "finalize"].includes(phase as string) &&
     state.phases["test-loop"]?.status === "passed"

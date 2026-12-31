@@ -253,6 +253,8 @@ var ADJUST_ALLOWED = new Set([
   "sub-update",
   "stop",
   "adjust-end",
+  "wait-add",
+  "wait-done",
   "wait-clear",
   "claim",
   "set-integration",

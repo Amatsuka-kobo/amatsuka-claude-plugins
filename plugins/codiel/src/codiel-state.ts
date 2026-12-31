@@ -10,7 +10,6 @@ import {
   gitHead,
   gitMergeBase,
   gitPrefix,
-  gitTreeFingerprint,
   isAncestor,
   mergesSince,
   ownCommitsSince,
@@ -123,7 +122,8 @@ export interface RunState {
   rebaseHead?: string
   // 動いている委譲の待ち。stop-guard は 1 件以上あると止めずに通す。version は 2 のまま据え置く
   waits?: Wait[]
-  // フェーズを戻した時点で、製品のコードを入れるフェーズを始めていたか。戻した後の test-code が
+  // フェーズを戻した時点で、製品のコードを入れるフェーズを始めていたか。test-code を通す前の adjust で
+  // 製品のコードを変えたときも立てる。その後の test-code が
   // 「残った実装で通る」報告を許すのに使う。一度 true にしたら戻さない(1.3 設計書 2.4)
   implementedBeforeRewind?: boolean
   // adjust の間だけ持つ(1.3 設計書 3.2)。持つかどうかが adjust の間かの判定になる。
@@ -148,8 +148,6 @@ export interface AdjustState {
   fromPhaseStatus: PhaseStatus
   // 始めた時点の HEAD
   startHead: string
-  // 始めた時点の作業ツリーの状態の指紋(intent 文書と codiel の置き場を除く)
-  startTree: string
   at: string
 }
 
@@ -1631,8 +1629,8 @@ const UNCOUNTED_DIRS = [
   "docs/chat/"
 ]
 
-// adjust の間に使えるコマンド(1.3 設計書 3.2)。adjust-start も入れない。ほかは、状態を問わず通すもののほか、
-// adjust の間にサブを作り直す・外すコマンドと、adjust を終えるコマンドに限る
+// adjust の間に使えるコマンド(1.3 設計書 3.2)。adjust-start は入れない。
+// 状態を問わず通すもの、委譲の待ちの記録、サブの作り直しと除外、adjust の終了に限る
 const ADJUST_ALLOWED = new Set([
   "get",
   "subs",
@@ -1641,6 +1639,8 @@ const ADJUST_ALLOWED = new Set([
   "sub-update",
   "stop",
   "adjust-end",
+  "wait-add",
+  "wait-done",
   "wait-clear",
   "claim",
   "set-integration",
@@ -1651,25 +1651,8 @@ const ADJUST_ALLOWED = new Set([
 // adjust の間に使えないコマンドを呼んだときの失敗の文言。使えるなら null
 function adjustProblem(st: RunState, cmd: string): string | null {
   return st.adjust && !ADJUST_ALLOWED.has(cmd)
-    ? `adjust の間は ${cmd} を使えません。codiel-state adjust-end --slug ${st.runId} --to <フェーズ|continue> で adjust を終えてから呼んでください`
+    ? `adjust の間は ${cmd} を使えません。codiel-state adjust-end --slug ${st.runId} で adjust を終えてから呼んでください`
     : null
-}
-
-// run の intent 文書(Workflow モードではサブ intent の文書を含む)。adjust で書き足してよい文書で、
-// 作業ツリーの指紋にも数えない
-function intentDocsOf(st: RunState): Set<string> {
-  return new Set([st.intent, ...(st.subs ?? []).map((e) => e.intent)])
-}
-
-// 作業ツリーの指紋の対象外にするパス。intent 文書と、UNCOUNTED_DIRS の置き場
-// intent 文書のパスは git のルートからの相対、UNCOUNTED_DIRS は .codiel を持つディレクトリからの相対である
-function adjustSkips(
-  st: RunState
-): (relTop: string, relDir: string | null) => boolean {
-  const docs = intentDocsOf(st)
-  return (relTop, relDir) =>
-    docs.has(relTop) ||
-    (relDir !== null && UNCOUNTED_DIRS.some((d) => relDir.startsWith(d)))
 }
 
 // adjust に入る(1.3 設計書 3.2)。triage が passed で adjust が pending なら、ステージとしての adjust に入る。
@@ -1682,14 +1665,11 @@ function beginAdjust(root: string, st: RunState, startHead?: string): void {
   const head = gitHead(root)
   if (!head)
     fail("adjust の起点の HEAD を読めません(git rev-parse HEAD が失敗した)")
-  const tree = gitTreeFingerprint(root, adjustSkips(st))
-  if (tree === null) fail("作業ツリーの状態を読めません(git status が失敗した)")
   st.adjust = {
     from,
     fromRunStatus: st.status === "awaiting_human" ? "awaiting_human" : "active",
     fromPhaseStatus: st.phases[from]?.status ?? "pending",
     startHead: startHead ?? (head as string),
-    startTree: tree as string,
     at: new Date().toISOString()
   }
   if (stage) {
@@ -1699,31 +1679,34 @@ function beginAdjust(root: string, st: RunState, startHead?: string): void {
   st.status = "awaiting_human"
 }
 
-// adjust-end --to continue の検査(1.3 設計書 3.2)。外れたら理由の文を返す
-function adjustContinueProblem(
+// adjust-end の検査。外れたら、理由と次の手の文を返す。adjust で何を変えたかは問わない
+function adjustEndProblem(
   root: string,
   st: RunState,
   adjust: AdjustState
 ): string | null {
-  const head = gitHead(root)
-  if (!head) return "HEAD を読めません(git rev-parse HEAD が失敗した)"
-  if (!isAncestor(root, adjust.startHead, head))
-    return `起点の HEAD(${adjust.startHead})が、今の HEAD(${head})の祖先ではありません`
-  const changed = changedPathsSince(root, adjust.startHead)
-  if (!changed)
-    return `起点の後の変更を読めません(git diff ${adjust.startHead} HEAD が失敗した)`
-  const docs = intentDocsOf(st)
-  const extra = changed.filter((p) => !docs.has(p))
-  if (extra.length > 0)
-    return `起点の後に、intent 文書のほかのファイルのコミットがあります(${adjust.startHead}..${head}: ${extra.join(", ")})`
+  const waits = st.waits ?? []
+  if (waits.length > 0)
+    return `待ちが残っています: ${waits.map((w) => w.id).join(", ")}。返答を waits/<id>.md に書いて wait-done で片付けてから呼んでください`
   if (st.branch !== null) {
     const current = gitCurrentBranch(root)
     if (current !== st.branch)
-      return `今のブランチ(${current ?? "なし"})が run のブランチ(${st.branch})と違います`
+      return `今のブランチ(${current ?? "なし"})が run のブランチ(${st.branch})と違います。git switch ${st.branch} してから呼んでください`
   }
-  if (gitTreeFingerprint(root, adjustSkips(st)) !== adjust.startTree)
-    return "作業ツリーが、起点から intent 文書のほかも変わっています"
+  const head = gitHead(root)
+  if (!head)
+    return "HEAD を読めません(git rev-parse HEAD が失敗した)。git の状態を直してから呼んでください"
+  if (!isAncestor(root, adjust.startHead, head))
+    return `adjust を始めたときの HEAD(${adjust.startHead})が、今の HEAD(${head})の祖先ではありません。履歴の書き換えで消えたコミットを git reflog で探し、${adjust.startHead} を含む履歴に戻してから呼んでください`
   return null
+}
+
+// adjust のコミットの後も、次のフェーズの連続性の検査を通すため、照らす相手を今の HEAD に書き換える。
+// rebaseHead は次の pass-gate で消えるため、新しく記録せず、値があるときだけ書き換える
+function moveGateHeads(st: RunState, head: string): void {
+  for (const ph of Object.values(st.phases))
+    if (ph.status === "passed" && ph.passedHead) ph.passedHead = head
+  if (st.rebaseHead) st.rebaseHead = head
 }
 
 // サブの state を外す。state を archive/dropped.json に移し、進みの表に印を付ける。
@@ -1737,7 +1720,7 @@ function dropSubState(parent: LoadedRun, entry: SubEntry): void {
   entry.dropped = true
 }
 
-// adjust の起点の後に、run の文書・intent 文書・testsDir の外のファイルが変わったか。
+// adjust の起点の後に、run の文書・intent 文書(サブ intent を含む)・testsDir の外のファイルが変わったか。
 // 読めないときは、変わったものとして数える
 function adjustChangedProduct(
   root: string,
@@ -1753,7 +1736,7 @@ function adjustChangedProduct(
   } catch {
     dirs = []
   }
-  const docs = intentDocsOf(st)
+  const docs = new Set([st.intent, ...(st.subs ?? []).map((e) => e.intent)])
   return changed.some(
     (p) =>
       !docs.has(p) &&
@@ -2016,7 +1999,8 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
   }
 
   // Workflow モードの親 run にサブ intent を登録し、サブの state を作る。
-  // discuss の後、workflow フェーズを始める前に、依存先から順に呼ぶ
+  // discuss の後、workflow フェーズを始める前に、依存先から順に呼ぶ。
+  // adjust で加えたサブは、adjust を終えた後の workflow フェーズの途中で登録する
   if (cmd === "sub-add") {
     const parent = loadRun(root, flags)
     const pst = parent.state
@@ -2027,9 +2011,12 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
         `sub-add は mode が workflow の run でだけ使えます(mode: ${modeOf(pst)})`
       )
     if (TERMINAL.has(pst.status)) fail(`すでに終端状態です: ${pst.status}`)
-    if (pst.phases.workflow.status !== "pending")
+    const workflow = pst.phases.workflow.status
+    if (workflow !== "pending" && workflow !== "in_progress")
       fail(
-        `sub-add は workflow フェーズを始める前にだけ使えます(workflow: ${pst.phases.workflow.status})`
+        workflow === "passed"
+          ? "sub-add は workflow フェーズを通した後は使えません。run のブランチで直してください"
+          : `sub-add は workflow が pending か in_progress のときだけ使えます(workflow: ${workflow})`
       )
     const sub = flags.sub
     if (!sub) fail("--sub が必要です")
@@ -2514,12 +2501,8 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     const beforeIntent =
       target === "intent" && st.phases.intent.status !== "passed"
     // adjust へ戻すときは、git の読み取りを rewindRun の前に確かめる。ファイルの移動だけを残さないため
-    if (target === "adjust") {
-      if (!gitHead(root))
-        fail("adjust の起点の HEAD を読めません(git rev-parse HEAD が失敗した)")
-      if (gitTreeFingerprint(root, adjustSkips(st)) === null)
-        fail("作業ツリーの状態を読めません(git status が失敗した)")
-    }
+    if (target === "adjust" && !gitHead(root))
+      fail("adjust の起点の HEAD を読めません(git rev-parse HEAD が失敗した)")
     rewindRun(root, latest, target, {
       allowOffBranch: st.branch === null || beforeIntent,
       ignorePaths: beforeIntent ? [st.intent] : [],
@@ -2527,8 +2510,8 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     })
     ownRun(root, st)
     if (target === "adjust") {
-      // 止めて再開するだけで、adjust で入れたコミットが continue の検査を経ずに finalize で push されないよう、
-      // 止める前の起点を引き継ぐ。PR 待ちから戻すときは、今の HEAD が起点になる
+      // adjust-end が、止める前に入れたコミットも含めて adjust の変更と数えるよう、止める前の起点を引き継ぐ。
+      // PR 待ちから戻すときは、今の HEAD が起点になる
       beginAdjust(root, st, baseHead)
       if (fromOutcome) st.adjustBaseHead = st.adjust?.startHead
     } else delete st.adjustBaseHead
@@ -2585,38 +2568,36 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     return ok({ statePath: latest.statePath, state: st })
   }
 
-  // adjust を終える(1.3 設計書 3.2)。--to continue は割り込みの前の状態か finalize へ、フェーズ名は
-  // そのフェーズから戻す。戻す処理は reopen と同じ rewindRun で、adjust-end の中でだけ呼ぶ
+  // adjust を終え、割り込みの前の状態か finalize へ進める。--to continue は 1.5 までの呼び方で、省略と同じに扱う
   if (cmd === "adjust-end") {
-    const to = flags.to
-    if (!to) fail("--to が必要です(戻り先のフェーズか continue)")
+    if ("to" in flags && flags.to !== "continue")
+      fail(
+        `adjust-end に --to は要りません(${flags.to})。割り込みの前のフェーズへ戻るので、--slug だけで呼んでください。前のフェーズからやり直すと人が決めたときは、stop で止めてから reopen --to <フェーズ> を使います`
+      )
     const latest = load()
     const st = latest.state
-    const adjust = st.adjust
-    if (!adjust) fail(`adjust の間ではありません(status: ${st.status})`)
-    const a = adjust as AdjustState
-    if (to === "continue") {
-      const problem = adjustContinueProblem(root, st, a)
-      if (problem)
-        fail(
-          `${problem}。adjust で変えたものを最も早く作ったフェーズを戻り先として人に確かめ、--to に渡してください`
-        )
-      if (a.from === "adjust") {
-        st.phases.adjust.status = "passed"
-        st.status = "active"
-        st.phase = "finalize"
-      } else st.status = a.fromRunStatus
-    } else {
-      if (to === "adjust")
-        fail(
-          "adjust-end は --to adjust を受けません。adjust を続けるなら adjust-end を呼ばずに会話を続けてください"
-        )
-      rewindRun(root, latest, to, {
-        allowOffBranch: false,
-        ignorePaths: [],
-        adjustStartHead: a.startHead
-      })
+    if (!st.adjust) fail(`adjust の間ではありません(status: ${st.status})`)
+    const adjust = st.adjust as AdjustState
+    const problem = adjustEndProblem(root, st, adjust)
+    if (problem) fail(problem)
+    const head = gitHead(root) as string
+    if (head !== adjust.startHead) {
+      moveGateHeads(st, head)
+      // 戻した後の test-code と同じく、残った実装で最初から通るテストを許す
+      if (
+        st.phases["test-code"].status !== "passed" &&
+        adjustChangedProduct(root, st, adjust.startHead)
+      )
+        st.implementedBeforeRewind = true
     }
+    if (adjust.from === "adjust") {
+      st.phases.adjust.status = "passed"
+      // 問いの間に入ったときも、finalize を最初から行わせる
+      if (st.phases.finalize.status === "awaiting_human")
+        st.phases.finalize.status = "pending"
+      st.status = "active"
+      st.phase = "finalize"
+    } else st.status = adjust.fromRunStatus
     delete st.adjust
     delete st.adjustBaseHead
     writeState(latest.statePath, st)
@@ -2882,7 +2863,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     if (!PHASES.includes(phase)) fail(`不正なフェーズ: ${phase}`)
     if (phase === "adjust")
       fail(
-        `adjust は complete-phase で完了できません。codiel-state adjust-end --slug ${flags.slug ?? "<slug>"} --to continue で終えてください`
+        `adjust は complete-phase で完了できません。codiel-state adjust-end --slug ${flags.slug ?? "<slug>"} で終えてください`
       )
     if (GATED.has(phase))
       fail(`${phase} はゲート対象フェーズです(pass-gate を使用)`)
@@ -3083,7 +3064,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       if (ph.status !== "passed")
         fail(
           name === "adjust"
-            ? `adjust が未完了です(${ph.status})。codiel-state adjust-start --slug ${latest.state.runId} で adjust に入り、人と会話してから codiel-state adjust-end --to continue で終えてください`
+            ? `adjust が未完了です(${ph.status})。codiel-state adjust-start --slug ${latest.state.runId} で adjust に入り、人と会話してから codiel-state adjust-end --slug ${latest.state.runId} で終えてください`
             : `フェーズ ${name} が未完了です(${ph.status})`
         )
     }

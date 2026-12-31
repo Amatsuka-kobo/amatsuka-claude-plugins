@@ -209,7 +209,7 @@ test("テストの保護の理由の文は、フェーズごとに次に取れ�
     return hook(root, "Write", path.join(root, RECORDED))
       ?.permissionDecisionReason
   }
-  expect(reason("intent-sync")).toMatch(/人に知らせてください。どのフェーズ/)
+  expect(reason("intent-sync")).toMatch(/adjust で直してください/)
   expect(reason("pr")).toMatch(/fix-loop の所見として/)
   expect(reason("review")).toMatch(/fix-loop の所見として/)
   expect(reason("triage")).toMatch(/adjust で直してください/)
