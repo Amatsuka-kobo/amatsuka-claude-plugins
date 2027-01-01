@@ -37,6 +37,8 @@
 - Ruling: design の再協議で決まったことも、同じ手順で `## TOBE` に反映する。Workflow モードのサブで起きた再協議は対象外とし、既知の限界として記録する。サブの担当は `docs/intents/` を書き換えられず、人の答えはサブの `ruling.md` に入る。誤りなら、そのサブの `## TOBE` が古いまま残る。
 - Ruling: 未決の論点では、`## TOBE` に書いた振る舞いをそのまま使い、design はそれに沿って決める。design に別の振る舞いを選ばせると、`## TOBE` に反映する場面が無く、レビューが未達と判定する。誤りなら、仮の振る舞いより良い案を design が採れない。
 - Ruling: `reviewing-diffs` は変えない。決定の反映の漏れは、review の前の intent-sync が直す。所見にすると、直す担当が無く、サブでは人への問いになる。誤りなら、intent-sync も見落とした食い違いが残る。
+- Ruling(前後比較の後): 「人に聞かず決定」の行を、論点にするものの列挙と完了の条件に入れる。Sonnet の run で、この行の空白の扱いと知らせ方が論点から漏れた。`id` の採番のような細かい論点が増えることは受け入れる。`## TOBE` の中身をすべて照らして書き出させる案は、論点が16件まで増えたので採らない。誤りなら、discuss の問いが増えるだけになる。
+- Ruling(前後比較の後): 最初の依頼の文は全文を `## 出典` に書く。Sonnet の run で受け入れ条件が省かれた。誤りなら、intent 文書が長くなる。
 - 採らなかった指摘: 「人に聞かず決定」の行と新しい基準の衝突(今もその行は継承せず、論点の候補にする)、テストの変更と「`src/` は変えない」の矛盾(変えないのは製品のコードである)。
 
 ## Review Focus
@@ -74,17 +76,17 @@
 
 **Files:** `plugins/codiel/src/__test__/codiel-state.workflow-mode.test.ts`、`plugins/codiel/README.md`、`README.md`、`plugins/codiel/docs/DESIGN.md`、`plugins/codiel/docs/skill-flowcharts.md`、`plugins/codiel/docs/format-change-checklist.md`
 
-- [ ] `start-phase workflow` が通るテストのコミットに、登録済みのサブ intent を加える。今の動きを固定するテストなので、最初から通る。
-- [ ] 両方の README に、仮に決めた振る舞いを discuss で聞くことと、決定が intent 文書に入ることを書く。
-- [ ] `DESIGN.md` の「19. 1.6 の変更」に `#877` の項を加え、フロー図とチェックリストを追随させる。
-- [ ] `bun run --filter "./plugins/codiel" build`、`bun run lint`、`bun run typecheck`、codiel の全テストを通す。
+- [x] `start-phase workflow` が通るテストのコミットに、登録済みのサブ intent を加える。今の動きを固定するテストなので、最初から通る。
+- [x] 両方の README に、仮に決めた振る舞いを discuss で聞くことと、決定が intent 文書に入ることを書く。
+- [x] `DESIGN.md` の「19. 1.6 の変更」に `#877` の項を加え、フロー図とチェックリストを追随させる。
+- [x] `bun run --filter "./plugins/codiel" build`、`bun run lint`、`bun run typecheck`、codiel の全テストを通す。
 
 ### タスク 4: 前後比較
 
-- [ ] PR のレビューが終わった後のコミットで、標準の Sonnet と Opus を1本ずつ採る。改修前には #876 の改修後(3ebbb5d9)の結果を使う。マージされた d81c6e9b との差は、指示書の2文である。
-- [ ] `judge --reps 2` と `report` を実行する。計画と設計の観点を重点的に読む。
-- [ ] 条件は改修前と揃える。題材は `.agents/skills/codiel-ab/assets/ticket.md`、規模の指定は「規模は標準で進める。」、`--start` は `423a99f`、`answers.json` は変えない。
-- [ ] `stream.jsonl` で、discuss のコミットに intent 文書が含まれることと、`discussion.md` の各決定が、その時点の `## TOBE` と一致することを確かめる。
-- [ ] 改修後が質の判定で負けたら、追加の本数を示して利用者に聞く。同じコミット同士の差は Sonnet にしか無いので、Opus は参考値とする。
+- [x] PR のレビューが終わった後のコミットで、標準の Sonnet と Opus を1本ずつ採る。改修前には #876 の改修後(3ebbb5d9)の結果を使う。マージされた d81c6e9b との差は、指示書の2文である。
+- [x] `judge --reps 2` と `report` を実行する。計画と設計の観点を重点的に読む。
+- [x] 条件は改修前と揃える。題材は `.agents/skills/codiel-ab/assets/ticket.md`、規模の指定は「規模は標準で進める。」、`--start` は `423a99f`、`answers.json` は変えない。
+- [x] `stream.jsonl` で、discuss のコミットに intent 文書が含まれることと、`discussion.md` の各決定が、その時点の `## TOBE` と一致することを確かめる。
+- [x] 改修後が質の判定で負けたら、追加の本数を示して利用者に聞く。総合では負けなかったので、追加していない。同じコミット同士の差は Sonnet にしか無いので、Opus は参考値とする。
 
 答える規則は推奨案を選ぶので、仮の振る舞いを覆す場合と「論点なし」の場合は、この比較では確かめられない。追加の run は承認の範囲外なので、PR 本文に、確かめていない範囲として書く。

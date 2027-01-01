@@ -12,8 +12,8 @@ digraph preparing_design_agendas {
 
   read_issue [label="intent と依頼の文・課題を読む\n(Workflow モードでは全サブも)", shape=box];
   read_code [label="影響しそうな既存コードを Read", shape=box];
-  extract [label="論点を抽出\n(未確定事項/仮に決めた振る舞い/\n実現方法の分岐/スコープの線引き。\n失敗時の振る舞いは利用者に見える\n選択が分かれるものだけ。\n新しい画面が見込めればその名前も)", shape=box];
-  unknowns [label="intent の未確定事項を全件論点化し、\n全振る舞いを依頼と照らしたか?", shape=diamond];
+  extract [label="論点を抽出\n(未確定事項/人に聞かず決定した行/\n仮に決めた振る舞い/実現方法の分岐/スコープの線引き。\n失敗時の振る舞いは利用者に見える\n選択が分かれるものだけ。\n新しい画面が見込めればその名前も)", shape=box];
+  unknowns [label="intent の未確定事項を全件論点化し、\n全振る舞いと人に聞かず決定した行を\n依頼と照らしたか?", shape=diamond];
   options [label="各論点に選択肢2つ以上+\nトレードオフ+推奨を書く", shape=box];
   write [label="agenda.md を出力書式で作成", shape=box];
   selfcheck [label="各論点の根拠を即答できるか?\n漏れた分岐は無いか?", shape=diamond];
