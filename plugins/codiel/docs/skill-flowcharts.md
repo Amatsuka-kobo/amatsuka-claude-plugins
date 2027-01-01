@@ -10,10 +10,10 @@ digraph preparing_design_agendas {
   rankdir=TB;
   node [fontname="sans-serif"];
 
-  read_issue [label="intent を読む\n(TOBE/未確定事項)", shape=box];
+  read_issue [label="intent と依頼の文・課題を読む\n(Workflow モードでは全サブも)", shape=box];
   read_code [label="影響しそうな既存コードを Read", shape=box];
-  extract [label="how の論点を抽出\n(実現方法の分岐/未確定事項。\n失敗時の振る舞いは利用者に見える\n選択が分かれるものだけ。\n新しい画面が見込めればその名前も)", shape=box];
-  unknowns [label="intent の未確定事項を\n全件論点化したか?", shape=diamond];
+  extract [label="論点を抽出\n(未確定事項/仮に決めた振る舞い/\n実現方法の分岐/スコープの線引き。\n失敗時の振る舞いは利用者に見える\n選択が分かれるものだけ。\n新しい画面が見込めればその名前も)", shape=box];
+  unknowns [label="intent の未確定事項を全件論点化し、\n全振る舞いを依頼と照らしたか?", shape=diamond];
   options [label="各論点に選択肢2つ以上+\nトレードオフ+推奨を書く", shape=box];
   write [label="agenda.md を出力書式で作成", shape=box];
   selfcheck [label="各論点の根拠を即答できるか?\n漏れた分岐は無いか?", shape=diamond];
@@ -45,7 +45,8 @@ digraph facilitating_design_discussions {
   more [label="未提示の論点が残る?", shape=diamond];
   bulk [label="残り全論点に推奨案を\n採用として記録", shape=box];
   confirm [label="決定の表(論点/決定/理由)\n+未決の箇条書きを提示\n最終確認", shape=diamond];
-  commit [label="agenda.md/discussion.md をコミット\ncomplete-phase discuss --slug <slug>", shape=ellipse, style=filled, fillcolor="#ccffcc"];
+  reflect [label="決定を intent 文書に反映\n(TOBE/非スコープ/合意済み事項/\n未確定事項/変更履歴)", shape=box];
+  commit [label="agenda.md/discussion.md/intent 文書を\n1つのコミットにまとめる\ncomplete-phase discuss --slug <slug>", shape=ellipse, style=filled, fillcolor="#ccffcc"];
 
   read -> overview -> mode;
   mode -> present [label="個別に議論"];
@@ -56,13 +57,14 @@ digraph facilitating_design_discussions {
   present -> bulk [label="途中で一括推奨を選択", style=dashed];
   bulk -> confirm;
   confirm -> present [label="修正あり(該当論点へ)"];
-  confirm -> commit [label="承認"];
+  confirm -> reflect [label="承認"];
+  reflect -> commit;
 
   review [label="設計ウォークスルー(design フェーズ)\n読み取り単位が design.md を\ndiscussion.md の決定と照らして\n1 回だけレビュー", shape=box];
   adopt [label="採否と理由を\nsteps/design-review/review.md に書き、\n採った指摘を design.md に反映", shape=box];
   show [label="要点を本文に示す\n(回答は待たない)", shape=box];
   conflict [label="再協議事項がある?", shape=diamond];
-  reask [label="ユーザーに聞き\ndiscussion.md と design.md に反映", shape=box];
+  reask [label="ユーザーに聞き、discussion.md →\nintent 文書 → design.md の順に反映", shape=box];
   gate [label="pass-gate design", shape=ellipse, style=filled, fillcolor="#ccffcc"];
 
   commit -> review [label="design.md を書き終えた後", style=dashed];

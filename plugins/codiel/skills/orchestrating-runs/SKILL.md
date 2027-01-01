@@ -236,7 +236,7 @@ state の `waits` が空であるフェーズの境目では、新しいセッ�
   git add <成果物パス>
   git commit -m "codiel(<phase>): <要約> (<slug>)"
   ```
-  - discuss は `complete-phase` の直前にコミットする(`facilitating-design-discussions` のチェックリスト8)。intent は §1 と `capturing-intent` に従う。test-spec と dev-plan は各ゲート通過直後にそれぞれの成果物の文書をコミットしてよい。
+  - discuss は `complete-phase` の直前にコミットする(`facilitating-design-discussions` のチェックリスト9)。design の再協議で直した `discussion.md` と intent 文書は、`design.md` と同じコミットに含める。intent は §1 と `capturing-intent` に従う。test-spec と dev-plan は各ゲート通過直後にそれぞれの成果物の文書をコミットしてよい。
 - workflow フェーズでオーケストレーターが行うコミット(intent の `status` の更新、サブのブランチの取り込み)は、`references/phase-workflow.md` に従う。
 - コード系フェーズ(workflow・test-code・implement・test-loop・fix-loop)では、作業者(オーケストレーター自身の場合を含む)が作業ブランチ(並列は worktree ブランチ、直列は run ブランチ)にコミットする。オーケストレーターが別に行うコミットは worktree の `git merge --no-ff`、E2E レポートのコミット(`references/e2e.md`)、および下の確認義務の補完コミットに限る。`pass-gate` は通した時点の HEAD を `passedHead` に記録するので、コード系フェーズの成果物と E2E レポートは `pass-gate` の前にコミットしておく。run と無関係なファイル(会話記録など)は run ブランチへコミットしない。`pass-gate` 後は次の `start-phase` までコミットしない(`start-phase` が `passedHead` と HEAD の一致を検査する)。adjust の間のコミットは、`adjust-end` が記録を今の HEAD に合わせるので、この制限を受けない。
 - `agenda.md`・`discussion.md`・`design.md`・`dev-plan.md` は `<repoRoot>/<runsDir>/<slug>/` に置き、契約の入出力にはその絶対パスを渡す。戻したフェーズは同じパスを上書きし、前の文書は `git log -p -- <runsDir>/<slug>/<ファイル名>` で読む。

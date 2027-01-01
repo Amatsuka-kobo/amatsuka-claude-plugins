@@ -10,6 +10,7 @@ codiel が定める書式を変更したときに、同じコミットで追随�
 - [ ] `skills/syncing-intents/references/persistent-layer.md` の持続層への取り込み(`## 意図的な制約` の表を読む箇所)
 - [ ] `## 見送った所見` の書式を変えたら、`skills/reviewing-diffs/SKILL.md` の照合(`target`・`finding`・`reason`)と、`skills/orchestrating-runs/references/review-common.md` の「所見の統合と投稿」、`skills/syncing-intents/references/persistent-layer.md` の空のファイルの見出し・改訂と削除・「古い記述の洗い出し」、`skills/orchestrating-runs/references/phase-finalize.md` の手順4(`reason` の写し)
 - [ ] `skills/preparing-design-agendas/SKILL.md` の `## 合意済み事項の継承` と、「論点の抽出と完了の条件」(読むセクションと、論点にしない内容)
+- [ ] `skills/facilitating-design-discussions/SKILL.md` の「intent 文書への反映」(決定を書くセクション)
 - [ ] `skills/reviewing-diffs/SKILL.md` の基準(未達を判定するセクション、サブ intent の分け方、severity の表)と、`references/` の観点ファイル
 - [ ] `skills/orchestrating-runs/references/phase-finalize.md` の手順1〜3(完了判定の単位と `status`)と、判定が読む `skills/orchestrating-runs/references/review-common.md` の先頭段落の項目
 - [ ] `skills/syncing-intents/SKILL.md` の手順1〜4(書き戻すセクション)
