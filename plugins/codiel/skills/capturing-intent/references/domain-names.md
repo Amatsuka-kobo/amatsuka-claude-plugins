@@ -1,8 +1,8 @@
 # 領域名の決定
 
-持続層を読む前に、この intent が属する領域名を決めて frontmatter `domains` に1行のフロー形式(`domains: [frontend, data]`)で記録する(run 作成前のため `mark-ask` は使わない)。
+持続層を読む前に、この intent が属する領域名を人に聞かずに決めて、frontmatter `domains` に1行のフロー形式(`domains: [frontend, data]`)で記録する。
 
-- 引数の intent に `domains` が既にあればそのまま使い、聞き直さない。
-- `projectDocs.domainsReadable` が `true` なら、TOBE で変わるファイルが glob に当たるドメインマップのキーを選び(無ければ空)、手順4のドラフトの frontmatter で示して承認を得る。
-- `domainsReadable` が `false` なら、`## TOBE` と `## ASIS` から英小文字ケバブケースの候補を2〜3個作り、複数選択可・候補外の回答可として AskUserQuestion で聞く。
-- 選んだ名前(ドメインマップのキーを含む)を `../../../references/intent-format.md` の「持続層」の規則で正規化して検査する。空文字になるとき、または `docs/intents/domains/` の別領域の既存ファイルや同じ `domains` 内の他要素とファイル名が衝突するときは、ASCII の別名候補を2〜3個出して AskUserQuestion で決め直す。
+- 引数の intent に `domains` が既にあればそのまま使う。
+- `projectDocs.domainsReadable` が `true` なら、TOBE で変わるファイルが glob に当たるドメインマップのキーを選ぶ(無ければ空)。
+- `domainsReadable` が `false` なら、`docs/intents/domains/` に合う領域があればその名前を使い、無ければ `## TOBE` と `## ASIS` から英小文字ケバブケースの名前を付ける。
+- 選んだ名前(ドメインマップのキーを含む)を `../../../references/intent-format.md` の「持続層」の規則で正規化して検査する。空文字になるとき、または `docs/intents/domains/` の別領域の既存ファイルや同じ `domains` 内の他要素とファイル名が衝突するときは、ASCII の別名に付け直す。

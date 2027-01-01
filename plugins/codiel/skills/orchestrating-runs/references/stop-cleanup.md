@@ -16,4 +16,4 @@ run を止めるとき(人が中止を選んだとき、Workflow モードで始
 
 `mode` が `workflow` の run では、手順5の3つの一覧に、`subs/<サブ>/reports/` の `failure-records.md`・`fix-decisions.md`・`decisions.md` を含める。失敗の記録は、`subs/<サブ>/archive/*/reports/failure-records.md` も含める。
 
-`mode` が `workflow` の run を止めた後に、親 intent の `status` を書き換えるときは、全サブ intent にも同じ値を書く。ただし `dropped` が true のサブの intent は書き換えない。
+`mode` が `workflow` の run を止めた後に、親 intent の `status` を書き換えるときは、全サブ intent にも同じ値を書く。ただし、`dropped` が true のサブの intent と、`status` が `done` か `withdrawn` のサブの intent は書き換えない。

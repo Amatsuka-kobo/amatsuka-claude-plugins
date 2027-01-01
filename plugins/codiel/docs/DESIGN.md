@@ -5,17 +5,17 @@
 それを支える skills / hooks / docs の設計。起点は GitHub Issue に限らず、Issue 番号・
 確定済み intent 文書のパス・省略のいずれからも始められる(§2)。
 
-各フェーズの成果物は、人の承認(intent・discuss)と、design の1回のレビューと、review フェーズの観点別のレビューと
-fix-loop で確かめる。人の承認は、intent・discuss の手順(AskUserQuestion)が担う。
-`pass-gate` が確かめるのはフェーズの状態で、人が承認した証拠は受け取らず、記録もしない。hooks も承認の有無を見ない。
+各フェーズの成果物は、discuss での人との合意と、design の1回のレビューと、review フェーズの観点別のレビューと
+fix-loop で確かめる。intent 文書は承認を取らずに確定し、方向の違いは discuss と adjust で直す(§19)。
+`codiel-state` が確かめるのはフェーズの状態で、人が合意した証拠は受け取らず、記録もしない。hooks も合意の有無を見ない。
 フェーズの遷移は `codiel-state` が機械的に検証し、書き込みと投稿は hooks が止める。
-AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-state` と hooks が抑え、承認を得ずに先へ進むことは手順が抑える(§18)。
+AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-state` と hooks が抑え、discuss の合意を得ずに先へ進むことは手順が抑える(§18)。
 この組み合わせで抑えるハーネスエンジニアリングを行う。
 
 - スキルの記述様式は superpowers を模倣する(チェックリスト・プロセスフローチャート)。HARD-GATE と Red Flags は廃止した(§6 に理由)。
   ただし superpowers への依存はなく、プラグインとして自己完結する。
-- **設計工程は人間と共同で行う**: run が止まらずに進む間の常設の人間参加ポイントは、intent の承認
-  (聞き取りを含む)・discuss(論点の合意)・ベースブランチへのマージの3つである。
+- **設計工程は人間と共同で行う**: run が止まらずに進む間の常設の人間参加ポイントは、discuss(論点の合意)と
+  ベースブランチへのマージの2つである。軽量な run は discuss を skip するので、マージだけになる。
   adjust(人との会話)は既定で無効で、有効にした run(§3)だけ triage の後に加わる。
   このほかに人を待つのは、§2「人への確認」に挙げる種類の確認と、ユーザーの割り込みのときである。
 - **Claude Code 上で完結するプラグインである**(下記「実行環境の制約」)。
@@ -40,9 +40,9 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
 |---|---|
 | 実行環境 | Claude Code 上で完結。Anthropic API 不使用・Python 等の追加ランタイム不使用・ユーザーへの CLI 操作要求なし(§0) |
 | superpowers の扱い | スタイルのみ模倣。依存しない自前スキル群 |
-| 人間の承認ゲート | 常設の人間参加ポイントは、intent の承認・discuss・ベースブランチへのマージの3つ。triage の後の adjust は既定で無効で、有効にした run だけで人を待つ。それ以外は、§2「人への確認」に挙げる種類の確認だけで、自律 |
+| 人間の参加 | 常設の人間参加ポイントは、discuss とベースブランチへのマージの2つ。intent 文書の承認は 1.6 で廃止した(§19)。triage の後の adjust は既定で無効で、有効にした run だけで人を待つ。それ以外は、§2「人への確認」に挙げる種類の確認だけで、自律 |
 | 成果物の置き場 | 対象プロジェクトの `.codiel/` 配下。feature ブランチにコミットする |
-| コマンド構成 | `/codiel:run [--workflow] [<Issue番号> \| <IssueのURL> \| <intentパス> \| <やりたいこと>]`(省略可。オーケストレーター)+ `/codiel:test`(単独テスト実行)。state による再開機能 |
+| コマンド構成 | `/codiel:run [--workflow] [<Issue番号> \| <IssueのURL> \| <intentパス> \| <やりたいこと>] [<規模や起票の指定>]`(省略可。オーケストレーター)+ `/codiel:test`(単独テスト実行)。state による再開機能 |
 | 連携するサービス | 課題を置くサービス(`ticket`)と、コードを置くサービス(`vcs`)を別々に持つ。`none` は、投稿せず記録だけで終える。§0 で `.codiel/config.json` の設定か自動判定から決め、run の間固定する。設定に書かれたサービスを使えないときは、`none` に替えずに止まる(§2) |
 | 実行モデル | メインセッション=オーケストレーター。文書(agenda.md・design.md・dev-plan.md・discussion.md・intent 文書と、持続層の領域ファイル・設計資料)の執筆と、テストコマンドの実行は、オーケストレーターが自分で行う。spec.md / cases.md・テストコード・実装・レビュー・E2E の実行は作業の単位とし、委譲するかは運用方針に任せる(1.1。§7) |
 | テスト仕様書 | run 使い捨てではなく**機能単位の永続資産**。機能更新時に仕様書を更新しテストケースを再生成する |
@@ -61,14 +61,14 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
 順序(決定 73)により、test-code フェーズが test-spec / dev-plan と implement の間に入る。
 
 ```
-/codiel:run [--workflow] [<Issue番号> | <IssueのURL> | <intentパス> | <やりたいこと>]
+/codiel:run [--workflow] [<Issue番号> | <IssueのURL> | <intentパス> | <やりたいこと>] [<規模や起票の指定>]
    │
    ▼
 [intent]       オーケストレーター本体がチケットとプロジェクトを調べて ASIS(現状)を書き、TOBE に
                成果物の振る舞いを定義して、intent 文書 `docs/intents/<slug>.md` に確定する
-               (capturing-intent の手順)。足りないことだけをユーザーに聞く。連携するサービス(`ticket` と `vcs`)は §0 でこのフェーズより前に判定し、run の間
+               (capturing-intent の手順)。規模も自分で決める。連携するサービス(`ticket` と `vcs`)は §0 でこのフェーズより前に判定し、run の間
                固定する。
-               ▶ ユーザーの承認の後に `pass-gate`(承認ゲートで規模・終え方・Issue 起票の 3 項目も決める)
+               ▶ intent 文書のコミットの後に `pass-gate`。振る舞いの一覧と規模を会話に示し、承認は待たない
    ▼
 [discuss]      オーケストレーターが論点リスト agenda.md を作成(選択肢・トレードオフ・推奨案。
                intent の不明点は全件論点化)→ ユーザーとディスカッション
@@ -211,7 +211,7 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
   `GATED`(`pass-gate` で通すフェーズ)は intent / workflow / design / test-spec / dev-plan / test-code /
   implement / test-loop / intent-sync / fix-loop の 10 フェーズである。discuss・pr・review・triage は
   `complete-phase` で、finalize は `codiel-state finalize` で進む。adjust は `adjust-start` と `adjust-end` だけで出入りする。
-  `pass-gate` は成果物の中身を検査しない。成果物は、人の承認(intent・discuss)と、design の1回のレビューと、
+  `pass-gate` は成果物の中身を検査しない。成果物は、discuss での人との合意と、design の1回のレビューと、
   review フェーズの観点別のレビューと fix-loop が確かめる。人が見ない test-spec と dev-plan の誤りは、
   review が `## TOBE` と照らすときに見つかる。
   `pass-gate` は、フェーズが `in_progress` であることを確かめ(workflow は全サブのマージも確かめ)、
@@ -235,13 +235,13 @@ AI の暴走のうち、フェーズ飛ばしとテストの改竄は `codiel-st
   次のフェーズが `pending` の合間で確認するときは、先にそのフェーズを `start-phase` してから `mark-ask` する。
 - 委譲の待ちが 1 件でも残る間は、どのフェーズにも `mark-ask` を呼ばない。`awaiting_human` の間は
   `guard-write` のフェーズ制御が外れるためである。
-- 常設の人間参加ポイントは、intent の承認(intent フェーズの問いを含む)・discuss(design で見つかった
-  discuss の決定や持続層の制約との衝突の再協議を含む)・ベースブランチへのマージである。このほかに残る
-  確認は、次の種類である。
+- 常設の人間参加ポイントは、discuss(design で見つかった discuss の決定や持続層の制約との衝突の再協議を
+  含む)とベースブランチへのマージである。このほかに残る確認は、次の種類である。
 
   | 種類 | 主な場面 |
   | --- | --- |
-  | 再開と復旧 | 再開する run と戻り先のフェーズ、連携するサービスの変更、ほかの未完了の run の終端、`.codiel/worktrees/` の外の worktree の削除 |
+  | 始める対象を決められないとき | 引数が無く会話からも作るものが分からないとき、既存の intent と重なるとき、同じ Issue の run が止まっているか PR の結末を待っているとき、サブ intent のパスを渡されたとき、進行中の標準の run に `--workflow` を付けたとき、親の候補になる intent が複数あるとき |
+  | 再開と復旧 | 再開する run と戻り先のフェーズ、進行中の run を止めて文書だけを直すか、達成済みの intent でもう一度進めるか、連携するサービスの変更、ほかの未完了の run の終端、`.codiel/worktrees/` の外の worktree の削除 |
   | 待ちを捨てて止める操作 | 委譲の完了を待たずに止める `--abandon-waits`、待ちが残る間の adjust への割り込み |
   | run 開始前の未コミットの変更 | コミットしてから始めるか、退避するか、持ち越すか |
   | 読めないドメインマップ | run の開始前か再開時に、担当範囲を持たせずに進めるか、マップを直すか |
@@ -307,7 +307,7 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
   config.json               # testsDir・runsDir のキーを持つ設定(basicDesignDir と、連携するサービスの ticket・vcs・ticketProject・hosts も置ける。キーが無ければ既定値。§4)[git で共有]
   worktrees/<slug>/<名前>/  # 並列実装・test-code・test-loop が作る一時 worktree(マージ後・run 終了時に削除)[.git/info/exclude で外す]
   reports/                  # /codiel:test(単独実行)のレポートと E2E のレポート [.gitignore で外す]
-  runs/<slug>/              # slug は intent フェーズの承認ゲートで決める識別子 [.gitignore で外す]
+  runs/<slug>/              # slug は intent フェーズで決める識別子 [.gitignore で外す]
     state.json              # フェーズ進捗・ゲートを通した時点の HEAD・試行カウンタ(直接編集は hooks で禁止)
     steps/                  # ステップ・仕様のディレクトリ毎の brief.md / report.md
       step-<k>/              # implement の直列グループ・最終ステップ・run ブランチ上の修正
@@ -321,8 +321,6 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
       review-<n>.md         # 各回のレビュー所見
       decisions.md          # 人に聞かず決めた判断(サブの分は subs/<サブ>/reports/)とアドバイザーへの相談
     rewinds/<m>/            # フェーズを戻す前の state と、戻したフェーズの steps・waits(reopen が移す)
-    intent-drafts/          # 承認前の intent のドラフト(既存の intent から始めたとき・昇格・再開。§15)
-    issue-drafts/           # 承認前の Workflow モードの Issue 本文(state.json より先にできる。§15)
     subs/<サブ>/            # Workflow モードのサブごとの state・steps・reports(§13)
 ```
 
@@ -376,7 +374,7 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
 ```jsonc
 {
   "version": 2,
-  "runId": "add-dark-mode-toggle",       // slug。intent フェーズの承認ゲートで決める
+  "runId": "add-dark-mode-toggle",       // slug。intent フェーズで決める
   "issue": null,                          // 課題の番号。Backlog では課題キーの文字列("PROJ-123")。課題が無い run では null
   "intent": "docs/intents/2026-09-27-add-dark-mode-toggle.md",
   "branch": "codiel/add-dark-mode-toggle",   // ブランチは slug ごとに 1 本。止まった run を戻した後も同じブランチを使う
@@ -447,7 +445,7 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
   にトポロジカル順で分け、循環依存は非ゼロで終了する。
 - Edit / Write ツールによる state.json への直接変更は hooks で拒否(§8)。
   これが、state.json を直接書き換えてフェーズの順序や状態を偽る操作への構造的防壁である。
-  `pass-gate` を承認なしに呼ぶ操作は止めない(§18)。
+  discuss の合意を得ずにフェーズを進める操作は止めない(§18)。
 - **adjust の有効・無効**: `init` は、環境変数 `AMATSUKA_CODIEL_ENABLE_ADJUST_PHASE` が `1`・`true`・`on`
   のときに state の `adjustEnabled` を true、それ以外は false にする。以降は環境変数を読まない。false の run は、
   `codiel-state finalize` が pending の adjust を `SKIPPED` で通し、Stop hook は triage の後に finalize を案内する。
@@ -539,7 +537,7 @@ docs/intents/design/        # 持続層の設計資料(種別ごとに 1 ファ�
 
 | フェーズ | 扱い |
 | --- | --- |
-| intent | 読む。関係する領域の制約をユーザーに示す |
+| intent | 読む。関係する領域の制約を intent の `## 意図的な制約` の初稿にする |
 | design(標準)/ test-spec・dev-plan(軽量) | 読む。制約を設計・仕様・手順の前提にする |
 | review | 読む。制約への違反は severity high の所見にする。`## 見送った所見` と同じ対象・内容の指摘は、新しい根拠が無ければ所見に出さない |
 | intent-sync | 書く。取り込みを行う唯一のフェーズ。intent の `## 意図的な制約` の表の行を、確認で取り込まないと答えた行を除いてすべて取り込み、未写しの失敗の記録を写す。今回の変更で古くなった `## 目的`・`## 意図的な制約`・`## 非ゴール`・`## 失敗の記録`・`## 見送った所見` の記述を、人かアドバイザーの承認を得て改訂・削除する |
@@ -791,7 +789,7 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
 | スキル | 内容 |
 |---|---|
 | `orchestrating-runs` | `/codiel:run` の本体プロセス。§0 の冒頭で、Claude が自分で起動した文書だけの依頼を run を作らずに抜ける判定(§15)。state 駆動のフェーズ進行(test-code フェーズを含む)、並列実装(dev-plan のステップを `codiel-state waves` で wave に分け、依存の無いステップを worktree で並列実装してから run ブランチへ順にマージする)の運転、作業の単位と契約(担当スキル名・入出力パスを必ず含める・ARCHITECTURE のパスは review の単位にだけ渡す・返し方と決めずに返したときの受け方)、再開手順、人への確認の取り方(§2)、修正のラウンドの数え方。本文はフェーズ別・共有の手順を `skills/orchestrating-runs/references/`(`phase-<フェーズ名>.md`・`delegation-env.md`・`review-common.md`・`e2e.md`・`resume.md`・`failure-records.md`・`outcome-sync.md`・`adjust.md`・`sub-contract.md`・`stop-cleanup.md`・`undecided.md`・`advisor.md`)へ切り出し、フェーズに入るときに読む。本文の規律:「委譲するかは運用方針に任せる」 |
-| `capturing-intent` | intent フェーズの進行規約。ASIS(現状)の調査、TOBE の振る舞いの定義と不足の聞き取り、分岐の合意、ドラフトのファイルへの書き込みと要点・パスの提示、承認ゲートでの規模・終え方・Issue 起票の決定、`docs/intents/` への保存までの手順 |
+| `capturing-intent` | intent フェーズの進行規約。ASIS(現状)の調査、TOBE の振る舞いの定義と解釈の決定、規模・終え方・Issue 起票の決定、`docs/intents/` への保存、run の作成、会話に示す内容の手順 |
 | `facilitating-design-discussions` | discuss フェーズの進行規約。論点の提示順序、質問の前に本文で示す論点の説明(背景・比較表・推奨案と理由)、AskUserQuestion と自由議論の使い分け、決定の一覧とウォークスルーの要点の表の形、「すべて推奨案で進める」ショートカット、discussion.md の記録書式、design フェーズの設計ウォークスルー手順(design.md のレビューを含む)。本文の規律:「合意の捏造禁止」「アジェンダの改変禁止」 |
 
 ### フェーズ用(各単位の作業者が読む)
@@ -828,7 +826,7 @@ test-loop はテストを書く手順を持たない(決定 73。テストを書
 - `preparing-design-agendas`(合意済みとして継承): 継承の一覧は体験を良くするためのものである。合意した事項は intent 文書の本文に残るので、継承が働かなくても discuss は成り立つ。
 - `implementing`(コミット件名): 件名の末尾の `(<slug>)` は、`orchestrating-runs` が run の diff を辿るときの識別子になる。
 - `filing-followup-issues`(起票済みの除外): `→ フォローアップ: #N` の付いた所見を先に除くのは、triage の途中で再開したときに二重に起票しないための一次防壁である。`gh issue list --search` はキーワードの一致に頼るので、これだけでは防げない(コミット 22eab352)。
-- `filing-followup-issues`(intent 草案。起票する Issue の本文と `ticket` が none の run の文書): 草案の `## ASIS` にはレビューの所見を、`## TOBE` には直した後の振る舞いを書く。起票した Issue から run を始めると、各セクションを初稿として引き継ぐ。課題を起票しない構成の草案だけは、人がまだ承認していない `## TOBE` だと分かるように、見出しの直下に `<!-- codiel:unrecorded -->` を置く。
+- `filing-followup-issues`(intent 草案。起票する Issue の本文と `ticket` が none の run の文書): 草案の `## ASIS` にはレビューの所見を、`## TOBE` には直した後の振る舞いを書く。起票した Issue から run を始めると、各セクションを初稿として引き継ぐ。
 - `syncing-intents`(領域を外したとき): `resume` の後に `domains` から外れた領域の失敗の記録を消しても、手元の記録にはまだ `写し先` の行が付いていないので、後の run が写し直せる。
 - `syncing-intents`(`steps/intent-sync/report.md`): 領域ごとの行を1回の追記で書き、`取り込み:` を末尾に置くのは、途中で止まったときに `取り込み:` の有無だけで全行が揃っているかを判定できるようにするためである。
 - `reviewing-diffs`(application 観点の「スキーマとデータ」。1.2 までは data 観点): 不可逆な操作は、観点ファイルが、design.md に根拠と既存データの移行・切り戻しの手順があるかを確かめる。
@@ -1150,7 +1148,7 @@ plugins/codiel/
 実装は仕様への追従作業であり、そこに人間の判断を挟んでも情報が増えないためである。
 
 数え方の注意として、issue の起票はゲートではない。ゲートはフェーズを進めてよいかの判断点であり、
-起票は数えない。1.5.0 は、intent の承認ゲートで決める起票を除き、起票に人の明示承認を求めない前提を取り、hook も起票をフェーズで拒まない。
+起票は数えない。1.5.0 は、intent フェーズの起票を除き、起票に人の明示承認を求めない前提を取り、hook も起票をフェーズで拒まない。
 
 ### 状態の永続化・中断再開機構を持たない理由
 
@@ -1283,7 +1281,7 @@ GitHub リポジトリを持たないプロジェクトで何も残らない。�
 | マージ | サブの worktree で親ブランチを取り込み、コンフリクトを解消してテストを通してから、親ブランチへ入れる。テスト仕様か記録したテストのコンフリクトは、取り込みを取り消し、サブを fix-loop に戻して修正の担当が解消する。ほかの解消できないコンフリクトは、人に聞かずに、サブを親の新しい HEAD から implement でやり直し、判断の記録に書く。全サブのマージの後に、`workflow` を `pass-gate` で通す | 親ブランチの上で直接解消すると、サブの中でテストを通していない変更が混ざる |
 | ブランチの作り直し | サブを implement か design からやり直すときは、親ブランチの HEAD から新しいブランチを作り、`sub-reset` でサブの state を作り直す | 親ブランチが進んだ後のサブを、古い起点のまま続けない |
 | 後のフェーズ | 全サブのマージの後は、親ブランチで test-loop から finalize までを標準の run と同じに進める。親のレビューは、親と全サブの `## TOBE` を基準にする | サブ PR では見えない結合の問題を拾う |
-| 入口 | `--workflow` と引数の組み合わせで、聞き取り・親 intent のパス・親 Issue の番号から始める。親とサブのドラフトをファイルに書き、要点とパスを示してまとめて承認する | 起票と run の作成の前に、分解の全体を人が確かめる |
+| 入口 | `--workflow` と引数の組み合わせで、依頼・親 intent のパス・親 Issue の番号から始める。分解と取り込むサブ Issue は AI が決め、承認を待たずに始めて会話に示す(1.6。§19) | 方向の違いは、親の discuss と adjust で直せる |
 | 分解の基準 | gh-utility の issue-split の基準の内容を写す | Issue の分解と同じ粒度にそろえる |
 | やり直し | 止めた run は `reopen` で戻し、進みの表と同じサブで続きを進める。未マージのサブは design から作り直すか `sub-drop` で外す。再開の入り口では、サブの追加・起票・選び直しを行わない | やり直しの中でサブの構成を変える作りは、状態の組み合わせが増え、レビューのたびに抜けが見つかった |
 | 外したサブ | `sub-drop` が未マージのサブを外す。進みの表から消さずに `dropped` の印を付け、サブの state は `archive/dropped.json` へ移す。サブ intent の `status` は `withdrawn` にする | 外した slug は `sub-add` で使い直せない。`abandoned` で表すと、止めた run の `abandoned` と見分けが付かず、`reopen` の後の書き戻しが外したサブを戻してしまう |
@@ -1359,9 +1357,11 @@ GitHub リポジトリを持たないプロジェクトで何も残らない。�
 - ユーザーがこの依頼のために `/codiel:run` を入力したとき、Codiel や run を使うよう言葉で頼んだとき、Issue 番号・URL・intent パス・`--workflow` を渡したときは、従来どおり進む。
 - 採らなかった案: `commands/run.md` に `disable-model-invocation: true` を付ける案は、Claude が自分で run を始める動きも止めるので採らない。description に除外を書く案は、除外の列挙で発火を確実に止められる裏付けが無いので採らない(#451)。
 
-### intent のドラフトを先にファイルへ書く
+### intent のドラフトを先にファイルへ書く(1.6 で廃止)
 
-- 承認の前にドラフトをファイルへ書き、会話には目的と TOBE の振る舞いの要点とパスだけを示す。承認は AskUserQuestion で取る。規定の正本は `references/intent-common.md` の「承認前のドラフト」である。
+1.6 で intent の承認を廃止し、ドラフトも書かなくなった(§19)。次は、1.5 までの決まりの記録である。
+
+- 承認の前にドラフトをファイルへ書き、会話には目的と TOBE の振る舞いの要点とパスだけを示した。承認は AskUserQuestion で取った。
 - 置き場は、確定先にファイルが無く run も無いときだけ確定先(`status: proposed`)である。既存の intent から始めたとき・v1 からの昇格・再開は `.codiel/runs/<slug>/intent-drafts/` に書き、既存の intent 文書を承認まで書き換えない。
 - 再開で `.codiel/runs/` を選んだのは、`reopen` の中の rewind が、`.codiel/runs/`・`.codiel/reports/`・`.codiel/worktrees/`・`docs/chat/` の外の未コミットの変更で失敗するためである。
 - 中止のときは、このセッションが新しく作ったドラフトと Issue 本文のファイルだけを消す。1.3 までの「何も書いていない」保証は、「何も残さない」に置き換えた。
@@ -1375,9 +1375,8 @@ GitHub リポジトリを持たないプロジェクトで何も残らない。�
 
 ### 既知の限界
 
-- 承認待ちのままセッションが終わると、`status: proposed` で `run` が空のドラフトが `docs/intents/` に残る。次の聞き取りで既存 intent との重なりの確認に当たったときに、消すか使うかを人に聞く。
 - 自分で起動したかどうかは、ユーザーの `/codiel:run` の入力と言葉での頼みから見分けるので、スキルの文面の解釈に依存する。
-- 標準の run で issue-craft を使えず自前起票に切り替えたときは、Issue 本文を示す手順も承認の手順も無い。本文の大半は intent 文書の写しなので、承認ゲートで開ける intent のドラフトで読める。この抜けは 1.3.1 より前からある。
+- 標準の run で issue-craft を使えず自前起票に切り替えたときは、Issue 本文を示す手順も承認の手順も無い。この抜けは 1.3.1 より前からある。1.6 からは、intent フェーズの起票を依頼で頼まれたときだけに限る。
 
 ## 16. 1.3.2 の変更(GitHub への接続を gh CLI だけにする)
 
@@ -1546,7 +1545,7 @@ hook が run を除くのは、`worktreeRoot` が今の作業ツリーと違い�
 
 ### 既知の限界
 
-- AI が人の承認を得ずに `pass-gate` を呼ぶことは、機械的には止められず、スキルの手順だけが止める。`pass-gate` はフェーズの状態を確かめるだけで、承認の証拠を受け取らず、hooks も承認を見ない。1.3 までは、評価の記録と承認の記録の照合が止めていた。
+- AI が discuss の合意を得ずに `complete-phase` を呼ぶことは、機械的には止められず、スキルの手順だけが止める。`complete-phase` はフェーズの状態を確かめるだけで、合意の証拠を受け取らず、hooks も合意を見ない。1.3 までは、評価の記録と承認の記録の照合が止めていた。
 - `skills/scripting-tests` の整理の制約にある「ファイルの削除はしない」は、禁じる根拠を指示書と実装から確かめられなかった。追加と移動を禁じる根拠は確かめられた(§4)。新しいパスは `spec.md` の `tests` に記録されず、guard-write の保護から外れる。削除に当たる根拠は見つかっていない。
 - security 観点が見るのは、差分の最終形である。run の途中のコミットで入り、後のコミットで消えた秘密情報は検査しない。pr フェーズが review より先に push するので、値はリモートの履歴に残る(#543)。
 - security 観点は、使える値の所見に、値の失効と取り替えを提案として書く。fix-loop には、それを利用者に示す手順が無く、行を消すだけで所見が閉じる(#543)。
@@ -1583,3 +1582,26 @@ hook が run を除くのは、`worktreeRoot` が今の作業ツリーと違い�
 - adjust の間は、テストの書き換えを止める保護が委譲先にも掛からない。直す範囲は契約で伝える。
 - `passedHead` を書き換えるので、割り込む前に `pass-gate` の後へ足されたコミットも、連続性の検査から外れる。
 - adjust の途中で `stop` した run は、割り込む前の状態の記録を失うので、再開するときの戻り先を人が選ぶ。推奨は最初の passed でないフェーズで、再開した後に adjust に入り直し、残る反映とテストを済ませてから続ける。1.5 までは変えたものから戻り先を決める表を `resume.md` に置いていたが、`## TOBE` を変えた run のほとんどで `intent` を勧めることになるので消した。
+
+### intent 文書の承認を廃止した(#876)
+
+1.5 までは、intent 文書のドラフトを書いて人の承認を取り、その場で規模・終え方・Issue 起票も聞いていた。1.6 では、どれも聞かずに文書を確定し、次のフェーズへ進む。方向の違いは discuss で議論するか、adjust で直す。
+
+- 依頼に最も合う解釈で振る舞いを書き、別の解釈が残る点は `## 未確定事項` に残す。標準の run では discuss の論点になる。軽量の run には discuss が無いので、AI が決めて `reports/decisions.md` に理由を残す。
+- 規模は、依頼の指定、止まった run の `state.scale`、`capturing-intent` の手順4の基準の順で決める。
+- intent フェーズの起票・ラベルの作成・文書だけで終えることは、依頼で頼まれたときだけ行う。`CLAUDE.md` などにある起票の決まりは依頼に数えない。取り消しにくい操作を、承認の無い所で増やさないためである。triage の起票は変えていない。
+- 番号・URL・パスの後に指定の文を続けられるようにした。承認のときに選んでいた項目を、依頼で渡すためである。
+- ドラフトは書かず、`docs/intents/` の確定先に直接書く。未承認の印(`<!-- codiel:unrecorded -->`)も置かない。`status: proposed` は、triage の草案だけが使う。
+- 新しい intent の slug が既にある run か文書と重なるときは、付け直す。聞かずに書くので、既存の文書を上書きしないためである。
+- intent フェーズの終わりに、振る舞いの一覧・規模と理由・未確定事項・パスを会話に示す。人が発言で直せる材料にする。
+- Workflow モードの分解と、取り込むサブ Issue も聞かない。サブ Issue は、閉じたもの・別のリポジトリかプロジェクトのもの・依頼で除いたもののほかを、すべて取り込む。サブに残った疑問は親の `## 未確定事項` に書く。discuss は親の文書だけを読む。
+- 残した確認は、ほかの run が進行中か終わっているとき、サブ intent のパスを渡されたとき、進行中の標準の run に `--workflow` を付けたとき、親の候補が複数あるとき、未コミットの変更があるとき、サービスか設定かドメインマップを使えないとき、既存の intent と重なるときである。取り消しにくいか、run を始められない状態に関わる。Issue 番号から始めたときは、同じ Issue の run が止まっているか PR の結末を待っていれば聞く。1.5 までは承認で気付けたが、聞かずに進むと同じ Issue の PR が2本できるためである。
+- run が終わっているか止まっている intent の文書だけを直すときは、run の状態を変えずに文書をコミットする。`reopen` と `close` を通すと、止めた位置の記録が失われ、達成済みの `status` も戻るためである。進行中の run では、止めて直すか、指定を使わずに続けるかを聞く。
+- 依頼で除いたサブ intent は `withdrawn` にする。`abandoned` は run を止めたときに全サブへ書くので、人が外したサブと区別できない。
+- `## 合意済み事項` に記録するのは、依頼と会話で人が決めた論点と、intent のマーカーがある課題の同じ表の行にする。ほかの課題の決定は `## TOBE` か `## 実装方針` に反映する。課題は AI が書いたものもあり、合意済みとして継ぐと discuss の論点から外れるためである。
+- run を作った後に起票した番号は `state.issue` に入らないので、値が null のときは intent の `issue` を使う。
+- 進行中の run を止めて文書だけを直すときの停止の理由を `docs-only` とし、intent の `status` を保つ。
+- intent 文書でない `.md` を渡されたら、元のファイルを書き換えずに材料として読み、新しい intent を作る。確定先へ直接書くようにしたので、渡されたファイルを上書きしないためである。
+- run の記録が無い `done` の intent を渡されたときは、もう一度進めるかを聞く。`.codiel/runs/` は git の管理外なので、別の clone では達成済みの run が見つからない。
+
+既知の限界として、軽量の run では、人が会話に示した一覧を読まなければ、AI の誤解に気付く場所が PR のレビューまで無い。
