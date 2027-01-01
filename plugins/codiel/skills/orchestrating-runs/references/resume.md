@@ -2,6 +2,12 @@
 
 run を再開するときに読む。`active`・`awaiting_human` の run はこの文書の手順1〜8で再開し、止まった run は最後の「止まった run の再開」に従う。
 
+`active`・`awaiting_human` の run を再開する依頼に進め方の指定が付いているときは、手順1で state を読んだ後に次を行う。
+
+- 文書だけ残して終える指定では、AskUserQuestion で「指定を使わずに続きを進める」「run を止めて、文書だけを直す」を聞く。止めるなら、`references/stop-cleanup.md` を経て `stop --slug <slug> --reason docs-only` で止め、「run を動かさずに文書だけを直す」に従う。
+- 規模の指定は使えないことと、run を止めて戻り先を `intent` にすると変えられることを、会話に示してから続ける。
+- ほかの指定は、再開した後に、run の途中で受けた要望として本文 §2.4 に従う。
+
 1. run を特定して `codiel-run codiel-state.mjs get --slug <slug>` で state を読む。
    - intent パスだけが分かっているときは frontmatter `run`、無ければ `state.intent` が一致する run を使う(`state.intent` だけで当たった run は再開前に slug・intent パス・現在フェーズをユーザーに確認する)。
    - `phases` に `test-code` が無い古い state は続行せず、`references/stop-cleanup.md` で `waits` を消してから `stop --slug <slug> --reason migrate` で止めてユーザーに理由を示し、intent を `abandoned` にせず、新しい slug の intent として始め直す(intent のファイル名と frontmatter の `run` を新しい slug に付け直す。本文 §1)。
@@ -49,29 +55,40 @@ run を再開するときに読む。`active`・`awaiting_human` の run はこ�
 | `branch` が `null` でない `completed`、`rejected` | 再開しない。新しい slug の intent で始める |
 | 古い置き場の run(`get --slug` の `statePath` が `try-<n>/` の下にある run) | `reopen` できない。新しい slug の intent で始める |
 
-「新しい slug の intent で始める」は、続きを新しい intent で始めるかをユーザーに確認してから行う。新しい slug を決め、`docs/intents/YYYY-MM-DD-<新しい slug>.md` に同じ内容の intent を書き、frontmatter の `slug` と `run` を新しい slug にして、新しい run として `capturing-intent` の手順2から進める。
+「新しい slug の intent で始める」は、続きを新しい intent で始めるかをユーザーに確認してから行う。新しい slug を決め、`capturing-intent` の手順5の slug の確認を済ませてから、`docs/intents/YYYY-MM-DD-<新しい slug>.md` に同じ内容の intent を書き、frontmatter の `slug` と `run` を新しい slug にして、新しい run として `capturing-intent` の手順2から進める。
 
-依頼で文書だけ残して終えるよう頼まれたときと、`branch` が `null` の `stopped` の run では、手順1〜9の代わりに「止まった run の intent を文書だけ直す」に従う。
+次の場面では、手順1〜9の代わりに、書いてあるセクションに従う。
+
+- 依頼で文書だけ残して終えるよう頼まれた: 「run を動かさずに文書だけを直す」。ただし、`awaiting_outcome` の run では表の動きのままにし、文書だけの指定を使えないことを伝える。
+- `branch` が `null` の `stopped` の run の続きを進める: 「文書だけで終える途中で止まった run の続き」
 
 1. 戻り先のフェーズを決める。
    - `branch` が `null` の `completed` の run は、戻り先を聞かず、`intent` にして手順2へ進む(`--to intent` しか受け付けないため)。
    - `awaiting_outcome` の run は、戻り先を聞かず、`adjust` にして手順3へ進む。その前に、再開してよい PR の状態かを確かめる。`vcs-<state.vcs>.md` の「結末を判定する」が `未確定` であることを確かめる。外れたときは、再開せずに終える。当たったときは、AskUserQuestion で「adjust に戻して直す」「戻さない(取り込み済みか却下のときもこちら)」を聞く。「戻さない」なら、取り込み済みか却下と伝えれば `references/outcome-sync.md` の手順3・4で結末を記録すると伝え、何も変えずに終える。
    - `adjustBaseHead` を持つ run は、`reopen` が消す前に `adjustBaseHead` の値を控え、次の箇条の問いで聞く。どの戻り先でも、再開した後に adjust に入り直し、残る要望の反映とテストを済ませてから続けることを、質問文で伝える。
    - `awaiting_outcome` の run と、`branch` が `null` の `completed` の run 以外は、戻り先のフェーズを AskUserQuestion で人に聞く。選べるのは、最初の passed でないフェーズと、それより前のフェーズだけである。`mode` に合わず SKIPPED になっているフェーズ(`mode` が `workflow` の run の design・test-spec・dev-plan・test-code・implement)は選択肢に出さない。`finalize` は選べず、triage まで済んだ run は、state の `adjustEnabled` が false でも `adjust` に戻る。1問の選択肢は2〜4件なので、選べる戻り先が1件なら聞かずにそれに決め、5件以上なら推奨を含む4件を出し、残りの選べる戻り先を質問文に書いて「その他」で答えてもらう。
-   - 推奨は、最初の passed でないフェーズ(`finalize` は `adjust` と読む)にする。
-2. 戻り先が `intent` のときの規模は、`capturing-intent` の手順4で決める。依頼で指定された規模が `state.scale` と違うときは、手順1の問いの質問文で、規模は戻り先を `intent` にしたときだけ変えられると伝える。標準の run を Workflow モードに変えたいときは、この手順では変えず、`/codiel:run --workflow <intent のパス>` で始め直すよう案内する。
+   - 推奨は、最初の passed でないフェーズ(`finalize` は `adjust` と読む)にする。依頼に、振る舞いの変更か、`state.scale` と違う規模の指定か、Issue の起票の指定があるときは、`intent` を推奨にし、ほかの戻り先では反映されないことを質問文に書く。
+2. 戻り先が `intent` のときの規模は、`capturing-intent` の手順4で決める。標準の run を Workflow モードに変えたいときは、この手順では変えず、`/codiel:run --workflow <intent のパス>` で始め直すよう案内する。
 3. `stop-cleanup.md` の手順2・3に当たる片付けが済んでいなければ行う。未コミットの E2E レポートをコミットし、戻すフェーズの単位の worktree とブランチを消す。未マージのサブの worktree とブランチは、`stop` の片付けで消えている。コミットしていない変更が作業ツリーに残っていると、`reopen` は失敗する。`docs/chat/` の会話記録は数えられないので、コミットも退避もせずに残す。
 4. `state.branch` が `null` でなく、intent のフェーズを通した run は、`git switch <state.branch>` で run ブランチに合わせる。`state.branch` が `null` の run と、intent のフェーズを通す前に止めた run(`commit-failed` など)は、切り替えない。`reopen` が今のブランチを照らさず、ブランチの作成は `capturing-intent` が行う。
-5. intent の `status` が `abandoned` なら、`approved` に戻す。implement か workflow を始めていた run は `in-progress` に戻す。`awaiting_outcome` の run は、finalize で `done` にした intent を `in-progress` に戻す。Workflow モードでは、親と、`dropped` が true でない全サブの intent に同じ値を書く。`workflow-intents.md` の「親 intent のパスから始める」で除いたサブの intent は、書き換えない。変更があれば、`codiel(intent): <要約> (<slug>)` でコミットする。`reopen` は、その後の HEAD を連続性の起点にする。
+5. intent の `status` が `abandoned` なら、`approved` に戻す。implement か workflow を始めていた run は `in-progress` に戻す。`awaiting_outcome` の run は、finalize で `done` にした intent を `in-progress` に戻す。Workflow モードでは、親と、`dropped` が true でない全サブの intent に同じ値を書く。`status` が `withdrawn` のサブと、`workflow-intents.md` の「親 intent のパスから始める」で除いたサブの intent は、書き換えない。intent 文書に変更があれば(利用者がコミットせずに直した分を含む)、`codiel(intent): <要約> (<slug>)` でコミットする。`reopen` は、その後の HEAD を連続性の起点にする。
 6. 戻り先が `intent` のときは、`capturing-intent` の手順2に戻る。`capturing-intent` の手順5が手順7を行うので、ここでは `reopen` を呼ばない。
 7. `codiel-run codiel-state.mjs reopen --slug <slug> --to <フェーズ> [--scale <standard|light>] [--mode <standard|workflow>]` を1回だけ実行する。`--scale` と `--mode` は `--to intent` のときだけ付ける。`--mode` は、`workflow-intents.md` が付けるよう書くときだけ付ける。失敗したときは、標準エラー出力の理由に従って直し、同じ引数で1回だけ呼び直す。戻り先が `adjust` でなければ、続けて「再開手順」の手順4の `ticket`・`vcs` の比較を行う。
 8. 戻り先が `adjust` のときは、`reopen` が adjust に入っているので、`start-phase` を呼ばず、`references/adjust.md` の「会話の間」から進める。adjust の途中で止めた run を `adjust` 以外のフェーズへ戻したときは、先に `adjust-start --slug <slug>` を呼ぶ。`references/adjust.md` に従い、手順1で控えた `adjustBaseHead` から HEAD までの変更について、残る反映とテストを済ませて `adjust-end` を呼び、次の手順に進む。それ以外は、戻り先で `start-phase` を呼び(test-spec が `pending` に戻ったときは、その前に `phase-test-spec.md` の「テストを作るかの判定」を行う)、本文 §2 の手順ファイルに従って進める。
 9. `mode` が `workflow` の run を `workflow` 以前へ戻したときは、`start-phase workflow` の後に、`phase-workflow.md` の「サイクル」の手順1が、未マージのサブを親ブランチの HEAD から作り直す。具体的には、「ブランチの作り直し」の手順で新しいブランチと worktree を作り、`sub-update --worktree --branch --base` で付け直してから、`sub-reset --from design` で作り直す。マージ済みのサブは、そのまま残る。
 
-### 止まった run の intent を文書だけ直す
+### run を動かさずに文書だけを直す
 
-- `completed` の run と、`branch` が `null` でない `stopped` の run: `init`・`reopen`・`close` を呼ばず、run の状態を変えない。`capturing-intent` の手順2〜4で文書の内容を決め、手順5の (1)・(3)・(2)・(5) を順に行う。今のブランチで `git commit -m "codiel(intent): <要約> (<slug>)" -- <intent パス>` を実行し、「会話に示すもの」を示して終える。
-- `branch` が `null` の `stopped` の run(文書だけで終える途中で止まった run): `capturing-intent` の手順2〜4の後、手順5を止まった run の再開の順で、(6) は「終える」として行う。`reopen` には `--to intent` を付ける。依頼が文書だけで終えることでなければ、終えた後に、上の表の `branch` が `null` の `completed` の行から続きを始める。
+`init`・`reopen`・`close` を呼ばず、run の状態を変えない。
+
+1. 直すブランチに合わせる。`branch` が `null` でない `stopped` の run は、`state.branch` があればそこで直す。ほかの run はベースブランチで直す。ベースブランチに文書が無いときは、run の変更がまだ取り込まれていないことを伝えて終える。
+2. `capturing-intent` の手順2〜4で内容を決め、手順5の (2) と (1) をこの順に行う。frontmatter の `status` と `run` は書き換えない。intent のほかの未コミットの変更には触れない。
+3. `git add -- <intent パス>` の後、`git commit -m "codiel(intent): <要約> (<slug>)" -- <intent パス>` を実行する。失敗したら、出力と文書のパスを示して終える。
+4. `capturing-intent` の「会話に示すもの」を示して終える。`branch` が `null` でない `stopped` の run の振る舞いを変えたときは、run を再開するときに戻り先を `intent` にしないと、設計とテストに反映されないことも伝える。
+
+### 文書だけで終える途中で止まった run の続き
+
+`capturing-intent` の手順2〜4の後、手順5を止まった run の再開の順で行う。(3) は `uncommitted-changes.md` の「続行するとき」に従い、`reopen` には `--to intent` を付け、(6) は「終える」を行う。終えた後に、上の表の `branch` が `null` の `completed` の行から続きを始める。
 
 ### 戻した run の記録
 

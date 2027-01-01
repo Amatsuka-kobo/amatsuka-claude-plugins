@@ -1,6 +1,6 @@
 # 持続層への取り込み
 
-intent の `domains` が空でないときに、承認済みの intent から領域ファイル(`docs/intents/domains/<領域>.md`)へ制約を取り込み、今回の変更で古くなった記述を承認のもと改訂・削除する。書式は `<plugin-root>/references/intent-format.md` の「持続層」セクションに従う。
+intent の `domains` が空でないときに、その intent から領域ファイル(`docs/intents/domains/<領域>.md`)へ制約を取り込み、今回の変更で古くなった記述を承認のもと改訂・削除する。書式は `<plugin-root>/references/intent-format.md` の「持続層」セクションに従う。
 
 ## 手順
 

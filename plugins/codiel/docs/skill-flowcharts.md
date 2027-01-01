@@ -531,7 +531,7 @@ digraph codiel_run {
   rankdir=TB;
   node [fontname="sans-serif"];
 
-  start [label="/codiel:run [--workflow]\n[<Issue番号> | <IssueのURL> | <intentパス> | <やりたいこと>]", shape=ellipse];
+  start [label="/codiel:run [--workflow]\n[<Issue番号> | <IssueのURL> | <intentパス> | <やりたいこと>]\n[<規模や起票の指定>]", shape=ellipse];
   docexit [label="ユーザーの入力や頼みが無く\nClaude の判断で起動し、\n引数が無いか自由記述で、\n依頼が文書だけ?", shape=diamond];
   docdone [label="run を作らずに抜け、\n文書を直接直す", shape=ellipse];
   precheck [label="前提チェック\nC + D / check-intent-env", shape=box];

@@ -25,6 +25,8 @@ description: Codiel の intent フェーズで、オーケストレーター本�
 
 ## 1. 前提確認とベースブランチの最新化
 
+この手順以降で `/codiel:run` のやり直しを案内するときは、どの手順書でも、引数の後に最初の依頼の指定(文書だけで終えるか、起票、規模、除くサブなど)を続けたコマンドを示す。
+
 1. `orchestrating-runs` §0 を経て起動されたときは、そこで得た `check-intent-env.mjs` の出力と判定結果(`ticket`・`vcs`・`imageUpload`・実行モード)をそのまま使う(経ていなければ `orchestrating-runs` §0 をここで行う)。`configWarnings` が空でなければ、警告の全文をユーザーに示し、読めた文書だけで進める。
 2. ベースブランチ名を (a) 同じ intent の run の `state.baseBranch` → (b) `git symbolic-ref --short refs/remotes/origin/HEAD` から `origin/` を除いた名前 → (c) ローカルに `main` と `master` の片方だけがあるときのその名前、の順で解決し、決まらなければ AskUserQuestion で聞く(`init --base-branch` に渡す)。
 3. intent を書く「開始時のブランチ」を上から順に当てはめて決める(intent パスの入口では `codiel-state get --slug <slug>` と `git rev-parse --verify --quiet refs/heads/codiel/<slug>` を先に確かめる)。
@@ -39,7 +41,7 @@ description: Codiel の intent フェーズで、オーケストレーター本�
 
 - `references/workflow-intents.md` の「入口の判定」がセクションを指したときは、次の項目の代わりに、そのセクションに従う。その次の、既存 intent との重なりの確認は、「依頼から始める」の項目1の後にだけ行い、ほかのセクションでは行わない。
 - 引数が Issue 番号または intent パス(前の書式を含む)のときは `references/entry-branches.md` を読んで従う。省略時は、会話から作るものを読み取り、分からないときだけ「何を達成したいか」を聞く。自由記述のときと省略時は、最初の依頼の文を `## 出典` に書く。URL は、`orchestrating-runs` §1 で Issue 番号に直っている。
-- §0 の `check-intent-env` 出力の `existingIntents` のタイトル一覧と今回の TOBE を照らし、意味が重なる既存 intent があれば既存更新か新規作成かをユーザーに確認する。既存更新が選ばれたら、その intent の frontmatter の `parent`、run の `mode`、引数の `--workflow` を確かめる。`parent` があるか、`mode` が `workflow` か、`--workflow` があるときは、先へ進まずに、依頼から読み取った振る舞いを応答の本文に示す。その intent の文書を直してから `/codiel:run <その intent のパス>` で始めるよう案内して終える。Workflow モードで進めるときは `--workflow` を付けるよう添える。
+- §0 の `check-intent-env` 出力の `existingIntents` のタイトル一覧と今回の TOBE を照らし、意味が重なる既存 intent があれば既存更新か新規作成かをユーザーに確認する。既存更新が選ばれたら、その intent の frontmatter の `parent`、run の `mode`、引数の `--workflow` を確かめる。`parent` があるか、`mode` が `workflow` か、`--workflow` があるときは、先へ進まずに、依頼から読み取った振る舞いを応答の本文に示す。その intent の文書を直してから `/codiel:run <その intent のパス>` で始めるよう案内して終える。Workflow モードで進めるときは `--workflow` を付けるよう添える。ほかで、その intent に run があるときは、入口をその intent のパスに替え、最初の依頼の振る舞いと指定を引き継いで、手順0からやり直す。
 
 ## 3. 現状の調査と振る舞いの定義
 
@@ -69,8 +71,8 @@ run の途中でユーザーが要望を足したときは、`orchestrating-runs
 | 項目 | 決め方 | 決めた後の動き |
 | --- | --- | --- |
 | 規模 | 依頼に指定があれば従う。指定が無ければ、止まった run の再開では `state.scale` のままにし、ほかは下の基準で決める | `codiel-state init --scale`(再開では `reopen --scale`)に渡す |
-| 文書だけ残して終えるか | 依頼で頼まれたときだけ終える。run が既にあるときは、`orchestrating-runs` の `references/resume.md` の「止まった run の intent を文書だけ直す」に従う | 終えるときは `--intent-only` で `init` し、intent の `pass-gate` 後に `close` で `completed` にする(run ブランチは作らない) |
-| Issue 起票 | 依頼で頼まれ、「課題を起票する」が課題を起票するサービスで、入力に Issue が無いときだけ起票する | 手順5の (2) で起票する |
+| 文書だけ残して終えるか | 依頼で頼まれたときだけ終える。run が既にあるときは、`orchestrating-runs` の `references/resume.md` に従う | 終えるときは `--intent-only` で `init` し、intent の `pass-gate` 後に `close` で `completed` にする(run ブランチは作らない) |
+| Issue 起票 | 依頼で頼まれ、「課題を起票する」が課題を起票するサービスで、入力にも intent の `issue` にも Issue が無いときだけ起票する | 手順5の (2) で起票する |
 
 規模は、次のどれかに当たれば標準、どれにも当たらなければ軽量にする。
 
@@ -86,22 +88,19 @@ run の途中でユーザーが要望を足したときは、`orchestrating-runs
 
 ## 5. run の作成と保存
 
-`references/workflow-intents.md` を読んでいないときは、(1) の前に slug の重なりを確かめる。止まった run を再開するときは、この確認を行わない。
-
-- 新しく作る intent: `codiel-run codiel-state.mjs get --slug <slug>` で run が無いことと、`docs/intents/` に同じ slug の文書が無いことを確かめる。どちらかがあれば、slug を付け直して確かめ直す。
-- 既にある intent(`resume.md` に従って、このセッションで新しい slug で書いた文書を含む): 同じコマンドで run が無いことを確かめる。あれば、文書を書き換えず、`/codiel:run <その intent のパス>` でやり直すよう案内して終える。
+新しい slug の intent 文書を書く前に、slug の重なりを確かめる。`references/workflow-intents.md` を読んでいるときは、その「共通の決まり」で確かめる。`codiel-run codiel-state.mjs get --slug <slug>` で run が無いことと、`docs/intents/` に同じ slug の文書が無いことを確かめ、どちらかがあれば、slug を付け直して確かめ直す。
 
 `orchestrating-runs` の `references/resume.md` の「止まった run の再開」で戻り先が `intent` になった run は、`init` を呼ばず、次の順で進める。`reopen` は作業ツリーのコミットしていない変更で失敗し、呼んだ後は active run になるので、人への確認・中止・起票の失敗の分岐は `reopen` の前に済ませる。戻り先が `intent` 以外の run は、`resume.md` が再開するので、この手順に入らない。
 
 1. (3) を行う。
 2. (2) を行う。起票した番号は、まだ書かずに控える。
-3. (4) の `reopen` を1回だけ呼ぶ。
+3. (4) の `reopen` を1回だけ呼ぶ。失敗して終えるときは、控えた起票番号を frontmatter `issue` に入れ、その文書だけをコミットしてから終える。
 4. (1) を行う。控えた起票番号を frontmatter `issue` に入れる。
 5. (5) と (6) の「続行する」を行う。
 
 `reopen` の後に (1) の Write が失敗したときは、人に聞かず、`references/commit-failure.md` の手順1と同じに `codiel-state stop --slug <slug> --reason commit-failed` で止める。失敗の出力と、同じ intent のパスで `/codiel:run` を再実行できることを伝えて終える。
 
-(1)〜(6) を順に行う。ただし、(3) の確認は (2) のラベルの付与と起票より先に済ませる。ユーザー確認は run 作成前の (1)〜(3) までに済ませ(`mark-ask` 不要。止まった run の再開では、上の順の (2)〜(3) まで)、(4) の `init` から (6) の `start-phase intent` までは `phase: null` の active run になって `stop-guard` が停止を阻むため、ユーザー確認を挟まず一気に進める(それ以降のフェーズ途中での確認は `mark-ask <phase> --slug <slug>` と `resume` を使う)。
+(1)〜(6) を順に行う。ただし、(3) の確認は (2) のラベルの付与と起票より先に済ませる。ユーザー確認は run 作成前の (1)〜(3) までに済ませ(`mark-ask` 不要。止まった run の再開では、`reopen` の前まで)、(4) の `init` から (6) の `start-phase intent` までは `phase: null` の active run になって `stop-guard` が停止を阻むため、ユーザー確認を挟まず一気に進める(それ以降のフェーズ途中での確認は `mark-ask <phase> --slug <slug>` と `resume` を使う)。
 
 (1) 開始時のブランチの作業ツリーに intent 文書を書く。
 - `../../references/intent-format.md` の書式(`## 実装方針` を含む全セクションと命名規則)で、`docs/intents/` の確定先に直接書く。既にある intent と再開する run の intent は、同じパスに書く。v3 に直さない前の書式の intent は、元の書式のままにする。
@@ -143,6 +142,7 @@ codiel-run codiel-state.mjs init --slug <slug> --intent <パス> --ticket <githu
 - 規模と、そう決めた理由
 - `## 未確定事項` の項目。軽量では、手順4で自分が決めた項目と、その決定
 - intent 文書のパス
+- 依頼の指定のうち従わなかったものと、その理由
 - 続行するときは、違う点があれば run の途中の発言で直せること
 - Workflow モードでは、サブごとの slug・受け持つ振る舞い・規模・依存先と、取り込まなかったサブ Issue かサブ intent とその理由
 - 畳んだ経路があれば、`../../references/intent-common.md` の「畳んだことの報告」の1行

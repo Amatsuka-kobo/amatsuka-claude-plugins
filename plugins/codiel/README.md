@@ -224,7 +224,7 @@ run が止まらずに進む間に人が関わるのは、discuss とベース�
 | 種類 | 主な場面 |
 | --- | --- |
 | 始める対象を決められないとき | 引数が無く会話からも作るものが分からないとき、既存の intent と重なるとき、同じ Issue の run が止まっているか PR の結末を待っているとき、サブ intent のパスを渡されたとき、進行中の標準の run に `--workflow` を付けたとき、親の候補になる intent が複数あるとき |
-| 再開と復旧 | 再開する run と戻り先のフェーズ、連携するサービスの変更、ほかの未完了の run の終端、`.codiel/worktrees/` の外の worktree の削除 |
+| 再開と復旧 | 再開する run と戻り先のフェーズ、進行中の run を止めて文書だけを直すか、達成済みの intent でもう一度進めるか、連携するサービスの変更、ほかの未完了の run の終端、`.codiel/worktrees/` の外の worktree の削除 |
 | 待ちを捨てて止める操作 | 委譲の完了を待たずに止める `--abandon-waits`、待ちが残る間の adjust への割り込み |
 | run 開始前の未コミットの変更 | コミットしてから始めるか、退避するか、持ち越すか |
 | 読めないドメインマップ | run の開始前か再開時に、担当範囲を持たせずに進めるか、マップを直すか |
@@ -251,7 +251,7 @@ run の途中でフェーズを止めて聞く場面では、オーケストレ�
 
 #### 止まった run の再開(`reopen`)
 
-1つの run は `.codiel/runs/<slug>/state.json` を1つだけ持ちます。1.2 までの try(`try-<n>/`)は廃止しました。再開できるのは、`stopped` の run と、finalize の後で PR の結末を待つ `awaiting_outcome` の run です。止まった run には `/codiel:run` が `codiel-state reopen` を呼び、同じ state のまま戻り先のフェーズから再開します。`awaiting_outcome` の run は、PR が開いている間(PR の無い run では、git の履歴から取り込みを確かめられない間)だけ、adjust に戻します。`completed` と `rejected` の run は、新しい slug の intent で始めてください。例外は、intent だけを残して終えた run です。同じ intent から本来の run を始められます。
+1つの run は `.codiel/runs/<slug>/state.json` を1つだけ持ちます。1.2 までの try(`try-<n>/`)は廃止しました。再開できるのは、`stopped` の run と、finalize の後で PR の結末を待つ `awaiting_outcome` の run です。止まった run には `/codiel:run` が `codiel-state reopen` を呼び、同じ state のまま戻り先のフェーズから再開します。`awaiting_outcome` の run は、PR が開いている間(PR の無い run では、git の履歴から取り込みを確かめられない間)だけ、adjust に戻します。`completed` と `rejected` の run は、新しい slug の intent で始めてください。例外は、intent だけを残して終えた run です。同じ intent から本来の run を始められます。文書だけを直したいときは、intent のパスの後に「文書だけ直して」と書いてください。PR の結末を待つ run を除き、run の状態を変えずに文書を直します。
 
 - フェーズを戻すと、戻す前の state と戻したフェーズの記録は `rewinds/<m>/` へ移り、`reports/` のファイルの番号は続きから数えます。
 - 戻した後は、戻した時点の HEAD を、連続性の検査の起点にします。ブランチに残ったコードのコミットは、検査の対象にしません。残ったコードには、adjust で直したコードも含みます。
@@ -394,7 +394,7 @@ Workflow の中のエージェントは、利用者と対話できません。�
 
 1.6 から、intent 文書の書式が変わりました。進行中の run は、前の書式のまま続けられます。更新の前にレビューを終えた run では、テストの無い振る舞いを確認した記録が残っていないので、finalize がその振る舞いを「要確認」と判定し、intent の `status` を `done` にしません。確認できたら、`status` を自分で `done` に直してください。
 
-1.6 から、intent 文書の承認を求めなくなりました。規模も Claude が決めます。前のように規模を選びたいとき、intent フェーズで Issue を起票したいとき、文書だけで終えたいときは、依頼に書いてください。更新の前に承認を待っていたドラフトは、`docs/intents/` に `status: proposed` で残っています。そのパスを `/codiel:run` に渡すと、続きから始められます。Workflow モードのドラフトなら、`--workflow` を付けて親のパスを渡してください。既にある文書の書き直しを待っていたドラフトは、`.codiel/runs/<slug>/intent-drafts/` に残ります。1.6 は読まないので、使うときは元の文書に写してから始めてください。
+1.6 から、intent 文書の承認を求めなくなりました。規模も Claude が決めます。前のように規模を選びたいとき、intent フェーズで Issue を起票したいとき、文書だけで終えたいときは、依頼に書いてください。更新の前に承認を待っていたドラフトは、`docs/intents/` に `status: proposed` で残っています。そのパスを `/codiel:run` に渡すと、続きから始められます。Workflow モードのドラフトなら、`--workflow` を付けて親のパスを渡してください。既にある文書の書き直しを待っていたドラフトは、`.codiel/runs/<slug>/intent-drafts/` に残ります。1.6 は読まないので、使うときは元の文書に写してから始めてください。`status` を `abandoned` にして外していたサブ intent は、親も `abandoned` だと、やり直したときに取り込まれます。外したままにするサブは `withdrawn` に直してください。
 
 1.6 から、adjust を終えるときに戻り先のフェーズを選ばなくなりました。途中で出した要望は adjust の中で反映し、割り込む前の続きから再開します。前のフェーズからやり直すときは、run を止めて再開してください。更新の前に adjust に入っていた run では、`.codiel/runs/<slug>/intent-drafts/` に下書きした要望が反映されずに残ります。更新の前に adjust を終えるか、更新した後の adjust で下書きの要望を伝え直してください。
 
