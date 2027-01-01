@@ -143,6 +143,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 - 入口の intent パスに対応する未終端の run(frontmatter `run` または `state.intent` が一致する run)が見つかったときは、`references/resume.md` に従って `state.phase` から再開する。`state.intent` だけで当たった run は、再開前に slug・intent パス・現在フェーズを示してユーザーに確認する。
 - 入口の intent パスの run が止まっているとき(`stopped`・`awaiting_outcome`・`completed`・`rejected`、または古い置き場の run)は、`capturing-intent` の手順1が `references/carry-over-intent.md` で判定し、`references/resume.md` の「止まった run の再開」に従う。
 - 依頼が文書だけ残して終えること(intent-only)なら `close` で `completed` にして終える(run が既にあるときは `references/resume.md` に従う)。ほかは intent を `passed` にして、人の返答を待たずに discuss 以降を進める。
+- run を作った後に起票した番号は state に入らない。どの手順書の `state.issue` も、値が null で intent の frontmatter に `issue` があれば、その番号として読む。
 
 ## 2. フェーズ進行表
 

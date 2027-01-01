@@ -62,7 +62,7 @@ run の途中でユーザーが要望を足したときは、`orchestrating-runs
 
 ### 3-3. 人が決めたことの記録
 
-依頼・会話・課題で人が決めた論点は、`## 合意済み事項` に `| 論点 | 決定 | 理由 |` の表の1行として記録する。
+依頼と会話で人が決めた論点は、`## 合意済み事項` に `| 論点 | 決定 | 理由 |` の表の1行として記録する。課題に書かれた決定は、`## TOBE` か `## 実装方針` に反映する。
 
 ## 4. 規模と終え方の決定
 
@@ -88,7 +88,7 @@ run の途中でユーザーが要望を足したときは、`orchestrating-runs
 
 ## 5. run の作成と保存
 
-新しい slug の intent 文書を書く前に、slug の重なりを確かめる。`references/workflow-intents.md` を読んでいるときは、その「共通の決まり」で確かめる。`codiel-run codiel-state.mjs get --slug <slug>` で run が無いことと、`docs/intents/` に同じ slug の文書が無いことを確かめ、どちらかがあれば、slug を付け直して確かめ直す。
+新しい slug の intent 文書を書く前に、slug の重なりを確かめる。`references/workflow-intents.md` を読んでいるときは、その「共通の決まり」で確かめる。`codiel-run codiel-state.mjs get --slug <slug>` で run が無いことと、`docs/intents/` に同じ slug の文書が無いことと、`codiel/<slug>` ブランチが無いことを確かめ、どれかがあれば、slug を付け直して確かめ直す。
 
 `orchestrating-runs` の `references/resume.md` の「止まった run の再開」で戻り先が `intent` になった run は、`init` を呼ばず、次の順で進める。`reopen` は作業ツリーのコミットしていない変更で失敗し、呼んだ後は active run になるので、人への確認・中止・起票の失敗の分岐は `reopen` の前に済ませる。戻り先が `intent` 以外の run は、`resume.md` が再開するので、この手順に入らない。
 
@@ -144,5 +144,5 @@ codiel-run codiel-state.mjs init --slug <slug> --intent <パス> --ticket <githu
 - intent 文書のパス
 - 依頼の指定のうち従わなかったものと、その理由
 - 続行するときは、違う点があれば run の途中の発言で直せること
-- Workflow モードでは、サブごとの slug・受け持つ振る舞い・規模・依存先と、取り込まなかったサブ Issue かサブ intent とその理由
+- Workflow モードでは、サブごとの slug・受け持つ振る舞い・規模・依存先と、取り込まなかったサブ Issue かサブ intent とその理由。`status` を `withdrawn` にしたサブ intent は、次からも取り込まれないことと、戻すには `status` を `approved` に直すことも示す
 - 畳んだ経路があれば、`../../references/intent-common.md` の「畳んだことの報告」の1行

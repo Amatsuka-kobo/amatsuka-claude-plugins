@@ -36,7 +36,7 @@
 | `approved` | run が振る舞いを確定した状態(文書だけで終えた run もこの値のまま残る) | intent フェーズ |
 | `in-progress` | run が implement に入った状態。Workflow モードでは、親とすべてのサブ intent を同時にこの値にし、finalize でまとめて `done` にする | implement の開始時。Workflow モードでは `workflow` フェーズの開始時 |
 | `done` | finalize の判定で `## TOBE` の振る舞いがすべて達成された状態 | finalize |
-| `abandoned` | run を止め、この intent を続けない状態(`commit-failed`・`migrate`・`restart-workflow` の停止では `abandoned` にせず元の値を保つ。`restart-workflow` は Workflow モードで始め直すための停止である) | `stop` の後にオーケストレーターが更新する |
+| `abandoned` | run を止め、この intent を続けない状態(`commit-failed`・`migrate`・`restart-workflow`・`docs-only` の停止では `abandoned` にせず元の値を保つ。`restart-workflow` は Workflow モードで始め直すための停止である) | `stop` の後にオーケストレーターが更新する |
 | `withdrawn` | Workflow モードで `sub-drop` か `reopen --mode standard` により外したサブ intent と、依頼で取り込みから除いたサブ intent の状態。`sub-drop` で外したサブの slug は使い直せず、`reopen` の後も `approved` に戻さない | 外した後にオーケストレーターが更新する |
 
 ## 本文のセクション
@@ -67,7 +67,7 @@
 | `## TOBE` | 成果物の振る舞い。書き方は「TOBE の書き方」に従う |
 | `## 実装方針` | どの層をどう変えるかの影響範囲と想定手順(設計書は書かない)。軽量の run と、`scale` が `light` のサブ intent では、利用者に見える失敗とデータを失う失敗が起きたときの振る舞いも書く |
 | `## 意図的な制約` | 制約と理由の表(無ければ表を置かず「なし」) |
-| `## 合意済み事項` | 依頼・会話・課題で人が決めた論点と、run の中で人に聞かず決めた判断の論点・決定・理由の表(無ければ「なし」) |
+| `## 合意済み事項` | 依頼と会話で人が決めた論点と、run の中で人に聞かず決めた判断の論点・決定・理由の表(無ければ「なし」) |
 | `## 非スコープ` | 今回扱わない範囲。run の途中で「今回は含めない」と決まった要望も書く |
 | `## 未確定事項` | 別の解釈でも依頼を満たせる振る舞いと、選択肢が割れる実装方針についての疑問(無ければ「なし」) |
 | `## 変更履歴` | 日付・変更したセクション・変更内容・きっかけ(discuss、adjust、ユーザーへの確認など)を1行ずつ追記する(初回保存時は「なし」) |
