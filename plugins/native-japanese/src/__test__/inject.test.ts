@@ -575,7 +575,7 @@ test.each([
     fs.rmSync(data, { recursive: true, force: true })
   }
 
-  // 2 回目は、friendly で除く言い換え表の 6 行と「修正する」の項目のほかは、未設定と同じ文になる
+  // 2 回目は、friendly で除く言い換え表の 6 行と使い分けの 2 項目のほかは、未設定と同じ文になる
   for (const event of ["SessionStart", "SubagentStart"]) {
     const words = injectWithMode(event, mode, SCRIPT, {}, ["words"])
     const removed = additionalContext(event, ["words"])
@@ -590,7 +590,8 @@ test.each([
             "| 変える",
             "| 分ける",
             "| 選ぶ",
-            "- コード"
+            "- コード",
+            "- 作業・"
           ]
         : []
     )

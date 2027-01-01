@@ -73,7 +73,7 @@ var FILES = {
 var MODES = ["business", "friendly"];
 var WORD_SECTIONS = ["翻訳調の言い換え", "避ける言葉"];
 var WORDS = process.argv[2] === "words";
-var FRIENDLY_ROWS = /^(?:\| (?:直す|消す|移す|変える|分ける|選ぶ) \||- .*「修正する」「修正方法」).*\r?\n/gm;
+var FRIENDLY_ROWS = /^(?:\| (?:直す|消す|移す|変える|分ける|選ぶ) \||- .*(?:「修正する」「修正方法」|「分割する」、)).*\r?\n/gm;
 var DOCUMENT = /\.(?:md|mdx|markdown|txt|rst|adoc)$/i;
 var MARKER_DAYS = 7;
 var event;
