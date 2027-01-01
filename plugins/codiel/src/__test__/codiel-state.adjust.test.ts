@@ -512,12 +512,16 @@ test("test-code を通した後の adjust で製品のコードを変えても�
   expect(r.out.state.implementedBeforeRewind).toBeUndefined()
 })
 
-test("adjust で intent 文書と run の文書だけを変えても、implementedBeforeRewind を立てない", () => {
+test("adjust で intent 文書・run の文書・領域ファイルだけを変えても、implementedBeforeRewind を立てない", () => {
   const root = branchRun()
   passThrough(root, "demo", ["intent", "discuss"])
   expect(startPhase(root, "design").code).toBe(0)
   expect(start(root).code).toBe(0)
-  commitFiles(root, [INTENT, "docs/codiel/runs/demo/design.md"], "docs")
+  commitFiles(
+    root,
+    [INTENT, "docs/codiel/runs/demo/design.md", "docs/intents/domains/impl.md"],
+    "docs"
+  )
   const r = end(root)
   expect(r.code, r.err).toBe(0)
   expect(r.out.state.implementedBeforeRewind).toBeUndefined()

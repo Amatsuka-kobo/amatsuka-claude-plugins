@@ -1290,15 +1290,10 @@ function adjustChangedProduct(root, st, startHead) {
   const changed = changedPathsSince(root, startHead);
   if (!changed)
     return true;
-  let dirs = [];
-  try {
-    const cfg = readCodielDirs(root);
-    dirs = [cfg.runsDir, cfg.testsDir];
-  } catch {
-    dirs = [];
-  }
-  const docs = new Set([st.intent, ...(st.subs ?? []).map((e) => e.intent)]);
-  return changed.some((p) => !docs.has(p) && !INTENT_PATH_RE.test(p) && !dirs.some((d) => d === "." || p === d || p.startsWith(`${d}/`)));
+  const isDoc = docPhasePaths(root, st);
+  if (typeof isDoc === "string")
+    return true;
+  return changed.some((p) => !isDoc(p) && !INTENT_PATH_RE.test(p));
 }
 function rewindRun(root, run, to, opts) {
   const st = run.state;
@@ -1473,7 +1468,7 @@ function main(argv, root = process.cwd()) {
       fail(`すでに終端状態です: ${pst.status}`);
     const workflow = pst.phases.workflow.status;
     if (workflow !== "pending" && workflow !== "in_progress")
-      fail(workflow === "passed" ? "sub-add は workflow フェーズを通した後は使えません。run のブランチで直してください" : `sub-add は workflow が pending か in_progress のときだけ使えます(workflow: ${workflow})`);
+      fail(workflow === "passed" ? "sub-add は workflow フェーズを通した後は使えません。run のブランチで直してください" : `sub-add は workflow が pending か in_progress のときだけ使えます(workflow: ${workflow})。人の答えを受けてから resume --slug ${pst.runId} で待ちを解いて呼んでください`);
     const sub = flags.sub;
     if (!sub)
       fail("--sub が必要です");

@@ -621,8 +621,8 @@ export function findActiveRun(root: string): ActiveRun | null {
 }
 
 // adjust の途中で止めた run(stopped で adjustBaseHead を持つもの)すべて。この run があるうちは、
-// adjust で入れたコミットを adjust-end の検査の前に出させないため、hook が、その run の作業ツリーの
-// push と PR の作成を拒み、init と別の slug の reopen も失敗する(#438)
+// hook がその run の作業ツリーの push と PR の作成を拒み、init と別の slug の reopen も失敗する(#438)。
+// 未完成の変更は PR に入れない
 // state を読めない run は、止めた adjust の run かを確かめられないので、安全側に倒して数える(#440)
 // hook は hereOnly を渡し、別の作業ツリーの run を除く。init と reopen は、リンクで共有する run をすべて数える
 export function stoppedAdjustRuns(
@@ -1720,7 +1720,7 @@ function dropSubState(parent: LoadedRun, entry: SubEntry): void {
   entry.dropped = true
 }
 
-// adjust の起点の後に、run の文書・intent 文書(サブ intent を含む)・testsDir の外のファイルが変わったか。
+// adjust の起点の後に、文書のフェーズの成果物と intent 文書の外のファイルが変わったか。
 // 読めないときは、変わったものとして数える
 function adjustChangedProduct(
   root: string,
@@ -1729,20 +1729,9 @@ function adjustChangedProduct(
 ): boolean {
   const changed = changedPathsSince(root, startHead)
   if (!changed) return true
-  let dirs: string[] = []
-  try {
-    const cfg = readCodielDirs(root)
-    dirs = [cfg.runsDir, cfg.testsDir]
-  } catch {
-    dirs = []
-  }
-  const docs = new Set([st.intent, ...(st.subs ?? []).map((e) => e.intent)])
-  return changed.some(
-    (p) =>
-      !docs.has(p) &&
-      !INTENT_PATH_RE.test(p) &&
-      !dirs.some((d) => d === "." || p === d || p.startsWith(`${d}/`))
-  )
+  const isDoc = docPhasePaths(root, st)
+  if (typeof isDoc === "string") return true
+  return changed.some((p) => !isDoc(p) && !INTENT_PATH_RE.test(p))
 }
 
 // フェーズを戻す処理(1.3 設計書 2.4)。CLI に出さず、reopen の中でだけ行う。
@@ -2016,7 +2005,7 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       fail(
         workflow === "passed"
           ? "sub-add は workflow フェーズを通した後は使えません。run のブランチで直してください"
-          : `sub-add は workflow が pending か in_progress のときだけ使えます(workflow: ${workflow})`
+          : `sub-add は workflow が pending か in_progress のときだけ使えます(workflow: ${workflow})。人の答えを受けてから resume --slug ${pst.runId} で待ちを解いて呼んでください`
       )
     const sub = flags.sub
     if (!sub) fail("--sub が必要です")

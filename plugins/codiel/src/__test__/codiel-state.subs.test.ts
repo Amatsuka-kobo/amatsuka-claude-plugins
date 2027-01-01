@@ -181,6 +181,10 @@ test("sub-add は、workflow フェーズの途中でも使え、通した後は
   expect(run(root, ["start-phase", "workflow", "--slug", "demo"]).code).toBe(0)
   const during = subAdd(root, "sub-b", ["--depends", "sub-a"])
   expect(during.code, during.err).toBe(0)
+  expect(run(root, ["mark-ask", "workflow", "--slug", "demo"]).code).toBe(0)
+  const asking = subAdd(root, "sub-c")
+  expect(asking.code).toBe(1)
+  expect(asking.err).toContain("resume --slug demo")
   const st = readParent(root)
   st.phases.workflow.status = "passed"
   fs.writeFileSync(statePath(root, "demo"), JSON.stringify(st))

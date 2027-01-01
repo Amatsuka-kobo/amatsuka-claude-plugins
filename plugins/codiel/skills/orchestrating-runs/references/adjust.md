@@ -8,6 +8,7 @@ adjust は、run の規則に縛られずに人と会話し、途中で出た要
 - triage が `passed` で adjust が `pending` の run を再開したときは、`adjust-start --slug <slug>` を呼ぶ。state の `adjustEnabled` が false の run では呼ばず、`references/phase-finalize.md` に従う。
 - 本文 §2.4 の割り込みの合図を受けたときは、`state.waits` が空であることを確かめて、`adjust-start --slug <slug>` を1回呼ぶ。
 - `waits` が残るときは、`mark-ask` を挟まずに AskUserQuestion だけで、「完了を待ってから adjust に入る」「`TaskStop` で止めて待ちを片付けてから入る」を聞く。割り込みの前の状態を変えないためである。前者は、本文 §3 に従って全件の待ちが消えるまで完了通知を待ってから `adjust-start` を呼ぶ。後者は、`references/stop-cleanup.md` の手順1で待ちを片付けてから `adjust-start` を呼ぶ。どちらも `stop` は呼ばない。
+- Workflow の完了を待ったときは、`adjust-start` の前に、`references/phase-workflow.md` の「戻り値の扱い」を済ませる。
 - `reopen --to adjust` で戻った run は、`reopen` が `adjust-start` と同じ処理まで済ませている。`adjust-start` も `start-phase` も呼ばない。
 - Workflow モードの Workflow の中のサブは、人と話さないので adjust に入らない。サブを直すときは、親の adjust の中で「要望の反映」の「Workflow モード」に従う。
 
@@ -43,10 +44,11 @@ adjust は、run の規則に縛られずに人と会話し、途中で出た要
 | `spec.md`・`cases.md` とテスト | 変わる振る舞いのケースとテストを直す |
 | 製品のコード | 下の表の通すテストが通るまで直す |
 | 領域ファイルと設計資料 | intent-sync が取り込んだ箇所を直す |
-| PR の本文 | adjust では直さない。pr フェーズの途中で割り込んだときは、再開した後に `references/phase-pr.md` の手順3から行い直す。pr フェーズを通した後なら、finalize が push と一緒に直す |
+| PR の本文 | adjust では直さない。pr フェーズの途中で割り込んだときは、再開した後に `references/phase-pr.md` の手順3から行い直す。pr フェーズを通した後に `## TOBE` を変えたときは、finalize が push と一緒に直す |
 
 - 人が製品のコードの変更を直接頼んだときは、implement を始める前でも変えてよい。
 - test-spec を飛ばした run で仕様が必要になったら、`writing-test-specs` に従って `spec.md` と `cases.md` を作る。test-code を通す前なら、テストは test-code フェーズで書く。通した後なら、テストも adjust で書き、そのテストを `dev-plan.md` の通すテストに加える。
+- `dev-plan.md` の `## 生成物` が方式 b で、`final` ステップがマージ済みのときは、製品のコードを直した後、テストを通す前に生成コマンドを実行し直し、生成物も adjust でコミットする。
 - レビューは、人が頼んだときだけ、変えた範囲について行う。
 
 adjust を終える前に、割り込んだ時点に応じて次のテストを通す。文書だけを変えたときは実行しない。
@@ -64,7 +66,7 @@ adjust を終える前に、割り込んだ時点に応じて次のテストを�
   1. サブ intent を直し、run ブランチにコミットする。
   2. 直す内容を `<サブの置き場>/ruling.md` に書く。
   3. `references/phase-workflow.md` の「ブランチの作り直し」を design から行い、`--ruling` に `ruling.md` のパスを渡す。
-- 着手していないサブは、サブ intent だけを直してコミットする。
+- 着手していないサブは、サブ intent だけを直してコミットする。`scale` か `depends` が変わるときは、そのサブを外し、別の slug で新しいサブ intent を書く。進みの表は、登録した後の変更を読まない。
 - サブを外すときは、`references/phase-workflow.md` の「サブを外す」に従う。
 - `sub-reset`・`sub-drop` は、サブに `awaiting_human` のフェーズがあると失敗する。先に `resume --slug <slug> --sub <サブ>` で待ちを解く。
 - workflow フェーズを通す前に新しいサブが必要になったら、サブ intent を `<plugin-root>/references/intent-format.md` の書式で書き、frontmatter の `parent` と `run` に親の slug、`status` に `in-progress` を入れてコミットする。登録は、adjust を終えた後の workflow フェーズが行う。
@@ -98,7 +100,7 @@ adjust を終えた直後に、test-code の仕様のディレクトリ、implem
 - 影響を受けない単位は、そのまま続ける。止めた単位か前のセッションの単位が `running` のまま残るときは、`references/resume.md` の手順6に従って出し直す。
 - 要望で増えたステップは、adjust で `dev-plan.md` に書き、再開した後に `step-add` で登録する。`waves` を取り直して続きを進める。
 - test-code の途中で、要望で増えた仕様のディレクトリは、再開した後に `step-add --kind test-code` で登録する。
-- `dev-plan.md` の `## 生成物` が方式 b で、`final` ステップがマージ済みのときは、ソースを変えた後に生成コマンドを実行し直し、生成物を run ブランチにコミットする。
+- `final` ステップがマージ済みのときは、増えたステップをマージした後に生成コマンドを実行し直し、生成物を run ブランチにコミットする。
 - 要望で不要になったステップは、adjust で `dev-plan.md` に「作業なし」と書き、変更を加えずに `merged` まで進める。
 - マージ済みの単位の成果は、adjust の中で run ブランチの上で直す。
 
