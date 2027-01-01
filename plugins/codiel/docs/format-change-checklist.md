@@ -17,7 +17,7 @@ codiel が定める書式を変更したときに、同じコミットで追随�
 - [ ] `references/intent-common.md` の「承認前のドラフト」(`status: proposed` の意味と置き場)
 - [ ] `skills/capturing-intent/SKILL.md` の `## 意図的な制約` と `## 合意済み事項` の書き方と、`skills/capturing-intent/references/entry-branches.md` の「intent-issue の本文」「v2 と v1 の読み方」への参照
 - [ ] `references/intent-common.md` の「親 Issue とサブ Issue の起票とつなぎ」(ラベル・依存の書き方・マーカー)と、`references/services/` の課題のサービスのファイルの「課題を起票する」「親子をつなぐ」(つなぎのコマンド)
-- [ ] `skills/orchestrating-runs/references/adjust.md` の「要望の反映」(要望を書くセクションとコミットする時点)と、`skills/orchestrating-runs/SKILL.md` §2.4 の割り込みの規則を揃える。`intent-format.md` の `status` の表にある `abandoned` の例外(`commit-failed`・`migrate`・`restart-workflow` など、元の値を保つ停止の理由)が、その一覧の正本である。`stop --reason` に元の値を保つ理由を足したら、この注記を揃える
+- [ ] `skills/orchestrating-runs/references/adjust.md` の「要望の反映」(要望を書くセクションと直す範囲)と、`skills/orchestrating-runs/SKILL.md` §2.4 の割り込みの規則を揃える。`intent-format.md` の `status` の表にある `abandoned` の例外(`commit-failed`・`migrate`・`restart-workflow` など、元の値を保つ停止の理由)が、その一覧の正本である。`stop --reason` に元の値を保つ理由を足したら、この注記を揃える
 
 Workflow モードの起票は codiel が自分で行い、issue-craft を呼ばない。他のプラグインのファイルと、リポジトリの `harness-docs/design/` の確定済みの設計書は、この項目の追随先に含めない。書式の変更の記録は `docs/DESIGN.md` に書く。
 

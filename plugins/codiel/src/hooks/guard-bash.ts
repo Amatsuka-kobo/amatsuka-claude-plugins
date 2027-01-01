@@ -2489,7 +2489,7 @@ try {
       )
     }
     // adjust の間は、割り込んだフェーズが何であっても push を拒む。
-    // adjust で入れたコミットを、adjust-end の検査の前に PR へ出させないため(1.3 設計書 3.2)
+    // 直しかけの変更を PR へ出させないため
     if (run.state.adjust && (pushLike || strictPush))
       emit("deny", pushPhaseProblem(run.state) ?? "")
     if (guarded && strict) {

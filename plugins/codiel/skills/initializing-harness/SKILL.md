@@ -179,7 +179,7 @@ bash <plugin-root>/scripts/install-harness.sh
 - 連携するサービスの設定(書いた値、断られて書かなかったこと、直さずに残した不正な値)
 - ドメインマップの結果(書いた値、断られたか、コードが無くて書かなかったこと、直さずに残した誤った値)
 - `ARCHITECTURE.md` に残る `metatron:domains` のブロックは、Codiel が読まないので消してよいこと(マップを写したときだけ)
-- run が active・awaiting_human のため残した `raguel` キーと、書かなかったサービスの設定・ドメインマップ。ドメインマップは、書く JSON と、run の間も利用者が自分で書けること、書いた変更は run が終わるまでコミットせずに残すこと、adjust の間は `adjust-end` の後に書くことを添える
+- run が active・awaiting_human のため残した `raguel` キーと、書かなかったサービスの設定・ドメインマップ。ドメインマップは、書く JSON と、run の間も利用者が自分で書けること、書いた変更は run が終わるまでコミットせずに残すことを添える
 - 承認されず残した `CLAUDE.md` の旧セクションと `.claude/rules/codiel.md`(残っていても run を始められる旨)
 - `codiel`・`story`・`subtask` ラベルの結果(未作成や失敗エラーと、作成する時点)
 - 変更ファイル(run 外のファイル)をコミットしたか利用者に任せたか

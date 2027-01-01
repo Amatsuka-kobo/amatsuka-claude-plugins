@@ -58,6 +58,16 @@ test("P-4: test-code では cases.md も記録されたテストも通す", () =
   expect(decision(root, RECORDED)).toBe(null)
 })
 
+test("implement の途中で入った adjust の間は、cases.md も記録されたテストも通す", () => {
+  const root = setupProtectedRun("implement")
+  patchState(root, (s) => {
+    s.status = "awaiting_human"
+    s.adjust = { from: "implement" } as never
+  })
+  expect(decision(root, CASES)).toBe(null)
+  expect(decision(root, RECORDED)).toBe(null)
+})
+
 test("P-5: fix-loop で testEdit が無ければ cases.md は deny", () => {
   const root = setupProtectedRun("fix-loop")
   expect(decision(root, CASES)).toBe("deny")

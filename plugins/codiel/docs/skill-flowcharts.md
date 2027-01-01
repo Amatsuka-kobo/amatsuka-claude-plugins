@@ -557,7 +557,7 @@ digraph codiel_run {
   review [label="[review]\napplication+doc/security の観点で\nレビューの単位(並列に進めてよい)\n(PR か課題にも1件のコメントで投稿)", shape=box];
   fixloop [label="[fix-loop]\n修正・再レビューは作業の単位、回帰は\nunits/ を自分で・e2e/ は実行の単位", shape=box];
   triage [label="[triage]\nfix-loop で不採用にした medium/low を、\nfiling-followup-issues が基準で起票か見送りか決める\n(Issue 起票 / ticket が none なら intent 草案)", shape=box];
-  adjust [label="[adjust]\n人と AI が run の規則に縛られずに会話し、\n修正や Issue の起票をする。\n人が終わりを告げるまで待つ\n(adjust-start で入り adjust-end で出る)", shape=box, style=filled, fillcolor="#fff2cc"];
+  adjust [label="[adjust]\n人と AI が run の規則に縛られずに会話し、\n修正や Issue の起票をする。\ntriage の後は人が終わりを告げるまで待つ。\n割り込みでは作成済みの成果物を直し終えたら戻る\n(adjust-start で入り adjust-end で出る)", shape=box, style=filled, fillcolor="#fff2cc"];
   finalize [label="[finalize]\nTOBE の振る舞いごとに達成/未達/要確認を\n判定し status を決める", shape=box];
 
   human [label="人の判断待ち(awaiting_human)\n決めずに返った単位などは先にアドバイザーへ\n相談し、記録に無い問いだけを聞く\nmark-ask <フェーズ> の後に AskUserQuestion\n(選択肢に「中止」を入れる)", shape=box, style=filled, fillcolor="#fff2cc"];
@@ -601,8 +601,8 @@ digraph codiel_run {
   fixloop -> triage [label="採用した所見がすべて直り、\n未決の critical/high なし\npass-gate fix-loop"];
   triage -> adjust [label="adjust-start\n(adjustEnabled が false の run を除く)"];
   triage -> finalize [label="adjustEnabled が false"];
-  adjust -> finalize [label="adjust-end --to continue"];
-  adjust -> intent [label="adjust-end --to <フェーズ>\n(戻り先のフェーズから継続)", style=dashed];
+  adjust -> finalize [label="triage の後の adjust\nadjust-end"];
+  adjust -> { intent discuss workflow design testspec devplan testcode implement testloop intentsync pr review fixloop triage } [label="割り込みの adjust\nadjust-end で割り込む前の続きへ", style=dashed];
   finalize -> outcome;
   outcome -> adjust [label="PR が開いている間\nreopen --to adjust", style=dashed];
   { intent discuss workflow design testspec devplan testcode implement testloop intentsync pr review fixloop triage } -> adjust [label="ユーザーの発言で割り込み\n(adjust-start)", style=dashed];

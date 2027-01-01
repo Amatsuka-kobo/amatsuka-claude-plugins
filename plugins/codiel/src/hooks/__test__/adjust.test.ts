@@ -55,7 +55,7 @@ test("adjust を終えると、割り込みで拒んだ push は pr フェーズ
   git(root, "switch", "-q", "-c", "codiel/demo")
   cli(root, ["adjust-start", "--slug", SLUG])
   expect(hook(root, PUSH)?.permissionDecision).toBe("deny")
-  cli(root, ["adjust-end", "--slug", SLUG, "--to", "continue"])
+  cli(root, ["adjust-end", "--slug", SLUG])
   expect(hook(root, PUSH)).toBe(null)
 })
 

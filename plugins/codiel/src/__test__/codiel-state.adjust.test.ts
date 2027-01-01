@@ -8,15 +8,16 @@ import {
   STAGES,
   stoppedAdjustRuns
 } from "../codiel-state.js"
-import { gitTreeFingerprint } from "../git.js"
 import {
   commitFiles,
   git,
   init,
   latestState,
+  passGate,
   passThrough,
   run,
   statePath,
+  stepAdd,
   tmpProject,
   UNTIL_FINALIZE,
   UNTIL_PR,
@@ -51,8 +52,11 @@ function adjustRun(): string {
 }
 
 const start = (root: string) => run(root, ["adjust-start", "--slug", "demo"])
-const end = (root: string, to: string, ...extra: string[]) =>
-  run(root, ["adjust-end", "--slug", "demo", "--to", to, ...extra])
+const end = (root: string, ...extra: string[]) =>
+  run(root, ["adjust-end", "--slug", "demo", ...extra])
+const startPhase = (root: string, phase: string) =>
+  run(root, ["start-phase", phase, "--slug", "demo"])
+const headOf = (root: string) => git(root, "rev-parse", "HEAD")
 const reopen = (root: string, ...args: string[]) =>
   run(root, ["reopen", "--slug", "demo", ...args])
 
@@ -101,7 +105,7 @@ test("adjust-start は triage の後の adjust に入り、run を awaiting_huma
     fromPhaseStatus: "pending",
     startHead: head
   })
-  expect(typeof st.adjust.startTree).toBe("string")
+  expect(st.adjust.startTree).toBeUndefined()
   expect(typeof st.adjust.at).toBe("string")
   const again = start(root)
   expect(again.code).toBe(1)
@@ -150,7 +154,6 @@ test("adjust の間は、使えるコマンド以外を adjust-end を案内し�
     ["mark-ask", "triage"],
     ["resume"],
     ["record-attempt", "pr"],
-    ["wait-add", "--id", "w1", "--purpose", "p"],
     ["step-add", "--id", "a", "--files", '["a"]', "--deps", "[]"],
     ["waves"],
     ["finalize"],
@@ -170,7 +173,7 @@ test("adjust の間は、使えるコマンド以外を adjust-end を案内し�
 
 test("adjust-end continue は、triage の後の adjust を通して finalize へ進める", () => {
   const root = adjustRun()
-  const r = end(root, "continue")
+  const r = end(root)
   expect(r.code, r.err).toBe(0)
   const st = r.out.state
   expect(st.adjust).toBeUndefined()
@@ -214,40 +217,206 @@ test("adjust が無効の run でも adjust-start は使え、adjust の間の f
   const root = withAdjustEnv(undefined, triageRun)
   expect(start(root).code).toBe(0)
   expect(run(root, ["finalize", "--slug", "demo"]).code).toBe(1)
-  expect(end(root, "continue").code).toBe(0)
+  expect(end(root).code).toBe(0)
   expect(latestState(root, "demo").phases.adjust.verdict).toBeNull()
   expect(run(root, ["finalize", "--slug", "demo"]).code).toBe(0)
 })
 
-test("adjust-end continue は、intent 文書の変更だけを許し、intent 文書の書きかけも許す", () => {
-  const root = adjustRun()
-  commitFiles(root, [INTENT], "intent")
-  fs.writeFileSync(path.join(root, INTENT), "# edited\n")
-  const r = end(root, "continue")
+test("adjust-end は --to continue を省略と同じに扱う", () => {
+  const r = end(adjustRun(), "--to", "continue")
   expect(r.code, r.err).toBe(0)
+  expect(r.out.state.phase).toBe("finalize")
 })
 
-test("adjust-end continue は、起点の後に intent 文書以外のコミットがあると失敗する", () => {
+test("adjust-end は戻り先のフェーズを受けず、--to が要らないことと reopen を案内する", () => {
   const root = adjustRun()
-  commitFiles(root, ["src/a.ts"], "fix")
-  const r = end(root, "continue")
-  expect(r.code).toBe(1)
-  expect(r.err).toContain("src/a.ts")
-  expect(r.err).toContain("--to")
+  for (const to of ["design", "adjust", "bogus"]) {
+    const r = end(root, "--to", to)
+    expect(r.code, to).toBe(1)
+    expect(r.err, to).toContain("--to は要りません")
+    expect(r.err, to).toContain("reopen")
+  }
   expect(latestState(root, "demo").adjust).toBeDefined()
 })
 
-test("adjust-end continue は、起点の作業ツリーから変わっていると失敗し、起点の前からの書きかけは許す", () => {
+test("フェーズの間の割り込みで製品のコードをコミットしても、次のコード系フェーズを始められる", () => {
+  const root = branchRun()
+  passThrough(root, "demo", UNTIL_PR.slice(0, 6))
+  expect(start(root).code).toBe(0)
+  commitFiles(root, ["src/a.ts"], "fix")
+  const r = end(root)
+  expect(r.code, r.err).toBe(0)
+  const next = startPhase(root, "implement")
+  expect(next.code, next.err).toBe(0)
+})
+
+test("割り込みの後に文書のフェーズを通しても、その次のコード系フェーズを始められる", () => {
+  const root = branchRun()
+  passThrough(root, "demo", ["intent", "discuss", "design"])
+  expect(start(root).code).toBe(0)
+  commitFiles(root, ["src/a.ts"], "fix")
+  expect(end(root).code).toBe(0)
+  passThrough(root, "demo", ["test-spec", "dev-plan"])
+  const next = startPhase(root, "test-code")
+  expect(next.code, next.err).toBe(0)
+})
+
+test("implement の途中の割り込みは、コミットして終えても steps を変えずに続きへ戻る", () => {
+  const root = branchRun()
+  passThrough(root, "demo", UNTIL_PR.slice(0, 6))
+  expect(startPhase(root, "implement").code).toBe(0)
+  expect(stepAdd(root, "a", ["src/a.ts"]).code).toBe(0)
+  const before = latestState(root, "demo").implement
+  expect(start(root).code).toBe(0)
+  commitFiles(root, ["src/b.ts"], "fix")
+  const r = end(root)
+  expect(r.code, r.err).toBe(0)
+  expect(r.out.state.phase).toBe("implement")
+  expect(r.out.state.phases.implement.status).toBe("in_progress")
+  expect(r.out.state.implement).toEqual(before)
+})
+
+test("adjust-end は、通したフェーズの passedHead だけを今の HEAD に書き換える", () => {
+  const root = branchRun()
+  passThrough(root, "demo", ["intent", "discuss", "design"])
+  for (const ph of ["test-spec", "dev-plan"])
+    expect(startPhase(root, ph).code).toBe(0)
+  expect(passGate(root, "test-spec").code).toBe(0)
+  expect(start(root).code).toBe(0)
+  commitFiles(root, ["src/a.ts"], "fix")
+  const r = end(root)
+  expect(r.code, r.err).toBe(0)
+  expect(r.out.state.phases["test-spec"].passedHead).toBe(headOf(root))
+  expect(r.out.state.phases["dev-plan"].status).toBe("in_progress")
+  expect(r.out.state.phases["dev-plan"].passedHead).toBeUndefined()
+  expect(r.out.state.rebaseHead).toBeUndefined()
+})
+
+test("並列の test-spec の途中に dev-plan を通した後で割り込んでも、続きから test-code へ進める", () => {
+  const root = branchRun()
+  passThrough(root, "demo", ["intent", "discuss", "design"])
+  for (const ph of ["test-spec", "dev-plan"])
+    expect(startPhase(root, ph).code).toBe(0)
+  expect(passGate(root, "dev-plan").code).toBe(0)
+  expect(start(root).code).toBe(0)
+  commitFiles(root, ["src/a.ts"], "fix")
+  const r = end(root)
+  expect(r.code, r.err).toBe(0)
+  expect(r.out.state.phases["test-spec"].status).toBe("in_progress")
+  expect(passGate(root, "test-spec").code).toBe(0)
+  const next = startPhase(root, "test-code")
+  expect(next.code, next.err).toBe(0)
+})
+
+test("adjust-end は、HEAD が動いたときだけ、値を持つ rebaseHead を今の HEAD に書き換える", () => {
+  const root = branchRun()
+  passThrough(root, "demo", UNTIL_PR)
+  expect(run(root, ["stop", "--slug", "demo", "--reason", "x"]).code).toBe(0)
+  expect(reopen(root, "--to", "implement").code).toBe(0)
+  const before = latestState(root, "demo")
+  expect(before.rebaseHead).toBe(headOf(root))
+  expect(start(root).code).toBe(0)
+  const same = end(root)
+  expect(same.code, same.err).toBe(0)
+  expect(same.out.state.rebaseHead).toBe(before.rebaseHead)
+  expect(same.out.state.phases).toEqual(before.phases)
+  expect(start(root).code).toBe(0)
+  commitFiles(root, ["src/a.ts"], "fix")
+  const moved = end(root)
+  expect(moved.code, moved.err).toBe(0)
+  expect(moved.out.state.rebaseHead).toBe(headOf(root))
+  expect(startPhase(root, "implement").code).toBe(0)
+})
+
+test("adjust-end は、飛ばして通した passedHead の無いフェーズに passedHead を作らない", () => {
+  const root = branchRun({ scale: "light" })
+  passThrough(root, "demo", ["intent"])
+  for (const ph of ["discuss", "design"])
+    expect(
+      run(root, ["skip-phase", ph, "--slug", "demo", "--reason", "x"]).code
+    ).toBe(0)
+  expect(start(root).code).toBe(0)
+  commitFiles(root, ["src/a.ts"], "fix")
+  const r = end(root)
+  expect(r.code, r.err).toBe(0)
+  expect(r.out.state.phases.design.status).toBe("passed")
+  expect(r.out.state.phases.design.passedHead).toBeUndefined()
+})
+
+test("adjust-end は、起点の前後どちらの書きかけも、古い state の startTree も問わない", () => {
   const root = triageRun()
   fs.writeFileSync(path.join(root, "wip.txt"), "before")
   expect(start(root).code).toBe(0)
-  expect(end(root, "continue").code).toBe(0)
-  const root2 = triageRun()
-  expect(start(root2).code).toBe(0)
-  fs.writeFileSync(path.join(root2, "wip.txt"), "x")
-  const r = end(root2, "continue")
+  fs.writeFileSync(path.join(root, "wip2.txt"), "after")
+  const p = statePath(root, "demo")
+  const st = JSON.parse(fs.readFileSync(p, "utf8"))
+  st.adjust.startTree = "old"
+  fs.writeFileSync(p, JSON.stringify(st))
+  const r = end(root)
+  expect(r.code, r.err).toBe(0)
+})
+
+test("adjust-end は、履歴の書き換えで起点が消えていると、起点と git reflog を示して失敗する", () => {
+  const root = branchRun()
+  passThrough(root, "demo", ["intent", "discuss", "design"])
+  commitFiles(root, ["src/a.ts"], "a")
+  const base = headOf(root)
+  expect(start(root).code).toBe(0)
+  git(root, "reset", "-q", "--hard", "HEAD~1")
+  const r = end(root)
   expect(r.code).toBe(1)
-  expect(r.err).toContain("--to")
+  expect(r.err).toContain(base)
+  expect(r.err).toContain("git reflog")
+  expect(latestState(root, "demo").adjust.startHead).toBe(base)
+})
+
+test("adjust の間は待ちを記録でき、待ちが残る間の adjust-end は wait-done を示して失敗する", () => {
+  const root = adjustRun()
+  const add = run(root, [
+    "wait-add",
+    "--slug",
+    "demo",
+    "--id",
+    "w1",
+    "--purpose",
+    "p"
+  ])
+  expect(add.code, add.err).toBe(0)
+  const waiting = end(root)
+  expect(waiting.code).toBe(1)
+  expect(waiting.err).toContain("w1")
+  expect(waiting.err).toContain("wait-done")
+  const waits = path.join(path.dirname(statePath(root, "demo")), "waits")
+  fs.mkdirSync(waits, { recursive: true })
+  fs.writeFileSync(path.join(waits, "w1.md"), "done\n")
+  const done = run(root, ["wait-done", "--slug", "demo", "--id", "w1"])
+  expect(done.code, done.err).toBe(0)
+  expect(end(root).code).toBe(0)
+})
+
+test("finalize の問いの間に入った triage の後の adjust は、finalize を pending に戻して終える", () => {
+  const root = withAdjustEnv(undefined, triageRun)
+  expect(run(root, ["mark-ask", "finalize", "--slug", "demo"]).code).toBe(0)
+  expect(start(root).code).toBe(0)
+  const r = end(root)
+  expect(r.code, r.err).toBe(0)
+  expect(r.out.state.status).toBe("active")
+  expect(r.out.state.phases.finalize.status).toBe("pending")
+  expect(run(root, ["finalize", "--slug", "demo"]).code).toBe(0)
+})
+
+test("adjust を終えた後の finalize の問いに割り込んだときも、finalize を pending、run を active に戻す", () => {
+  const root = adjustRun()
+  expect(end(root).code).toBe(0)
+  expect(run(root, ["mark-ask", "finalize", "--slug", "demo"]).code).toBe(0)
+  expect(start(root).code).toBe(0)
+  const r = end(root)
+  expect(r.code, r.err).toBe(0)
+  expect(r.out.state.status).toBe("active")
+  expect(r.out.state.phase).toBe("finalize")
+  expect(r.out.state.phases.adjust.status).toBe("passed")
+  expect(r.out.state.phases.finalize.status).toBe("pending")
+  expect(run(root, ["finalize", "--slug", "demo"]).code).toBe(0)
 })
 
 // docs/chat/ に、追跡している記録の変更と、未追跡の記録を作る
@@ -266,49 +435,41 @@ function chatRun(): string {
   return root
 }
 
-for (const to of ["continue", "test-loop"]) {
-  test(`adjust-end --to ${to} は、docs/chat/ の会話記録の変更を数えず、docs/chat/ の外の変更は拒む(#755)`, () => {
-    const root = chatRun()
-    // 名前の始まりが同じだけのパスは数える
-    const other = path.join(root, "docs/chat-notes.md")
-    fs.writeFileSync(other, "x")
-    expect(end(root, to).code).toBe(1)
-    fs.rmSync(other)
-    const r = end(root, to)
-    expect(r.code, r.err).toBe(0)
-  })
-
-  test(`git のルートより下に .codiel がある構成でも、adjust-end --to ${to} は docs/chat/ の会話記録を数えない(#755)`, () => {
-    const top = tmpProject()
-    const root = path.join(top, "sub")
-    fs.mkdirSync(path.join(root, ".codiel"), { recursive: true })
-    fs.writeFileSync(path.join(top, ".gitignore"), ".codiel/\n")
-    git(top, "add", ".gitignore")
-    git(top, "commit", "-q", "-m", "ignore")
-    expect(init(root, "demo", {}).code).toBe(0)
-    git(top, "switch", "-q", "-c", "codiel/demo")
-    passThrough(root, "demo", UNTIL_FINALIZE)
-    expect(start(root).code).toBe(0)
-    fs.mkdirSync(path.join(root, "docs/chat"), { recursive: true })
-    fs.writeFileSync(path.join(root, "docs/chat/a.md"), "chat")
-    const r = end(root, to)
-    expect(r.code, r.err).toBe(0)
-  })
-}
-
-test("reopen は、docs/chat/ の会話記録の変更を数えない(#755)", () => {
+test("reopen は、docs/chat/ の会話記録の変更を数えず、docs/chat/ の外の変更は拒む(#755)", () => {
   const root = chatRun()
+  expect(run(root, ["stop", "--slug", "demo", "--reason", "x"]).code).toBe(0)
+  // 名前の始まりが同じだけのパスは数える
+  const other = path.join(root, "docs/chat-notes.md")
+  fs.writeFileSync(other, "x")
+  expect(reopen(root, "--to", "test-loop").code).toBe(1)
+  fs.rmSync(other)
+  const r = reopen(root, "--to", "test-loop")
+  expect(r.code, r.err).toBe(0)
+})
+
+test("git のルートより下に .codiel がある構成でも、reopen は docs/chat/ の会話記録を数えない(#755)", () => {
+  const top = tmpProject()
+  const root = path.join(top, "sub")
+  fs.mkdirSync(path.join(root, ".codiel"), { recursive: true })
+  fs.writeFileSync(path.join(top, ".gitignore"), ".codiel/\n")
+  git(top, "add", ".gitignore")
+  git(top, "commit", "-q", "-m", "ignore")
+  expect(init(root, "demo", {}).code).toBe(0)
+  git(top, "switch", "-q", "-c", "codiel/demo")
+  passThrough(root, "demo", UNTIL_FINALIZE)
+  fs.mkdirSync(path.join(root, "docs/chat"), { recursive: true })
+  fs.writeFileSync(path.join(root, "docs/chat/a.md"), "chat")
   expect(run(root, ["stop", "--slug", "demo", "--reason", "x"]).code).toBe(0)
   const r = reopen(root, "--to", "test-loop")
   expect(r.code, r.err).toBe(0)
 })
 
-test("adjust-end continue は、今のブランチが run のブランチでないと失敗する", () => {
+test("adjust-end は、今のブランチが run のブランチでないと失敗する", () => {
   const root = adjustRun()
   git(root, "switch", "-q", "-c", "other")
-  const r = end(root, "continue")
+  const r = end(root)
   expect(r.code).toBe(1)
-  expect(r.err).toContain("codiel/demo")
+  expect(r.err).toContain("git switch codiel/demo")
 })
 
 test("割り込みの continue は、割り込む前の run の status とフェーズの status に戻す", () => {
@@ -316,7 +477,7 @@ test("割り込みの continue は、割り込む前の run の status とフェ
   passThrough(root, "demo", UNTIL_PR)
   expect(run(root, ["start-phase", "pr", "--slug", "demo"]).code).toBe(0)
   expect(start(root).code).toBe(0)
-  const a = end(root, "continue")
+  const a = end(root)
   expect(a.code, a.err).toBe(0)
   expect(a.out.state.status).toBe("active")
   expect(a.out.state.phase).toBe("pr")
@@ -324,68 +485,44 @@ test("割り込みの continue は、割り込む前の run の status とフェ
   // 人の答えを待っていた問いは、awaiting_human のまま戻す
   expect(run(root, ["mark-ask", "pr", "--slug", "demo"]).code).toBe(0)
   expect(start(root).code).toBe(0)
-  const b = end(root, "continue")
+  const b = end(root)
   expect(b.code, b.err).toBe(0)
   expect(b.out.state.status).toBe("awaiting_human")
   expect(b.out.state.phases.pr.status).toBe("awaiting_human")
 })
 
-test("adjust-end にフェーズ名を渡すと、そのフェーズから戻し、adjust を消して控えを rewinds/ に残す", () => {
-  const root = branchRun()
-  passThrough(root, "demo", UNTIL_PR)
-  expect(run(root, ["start-phase", "pr", "--slug", "demo"]).code).toBe(0)
-  expect(start(root).code).toBe(0)
-  const head = git(root, "rev-parse", "HEAD")
-  const r = end(root, "intent-sync")
-  expect(r.code, r.err).toBe(0)
-  const st = r.out.state
-  expect(st.adjust).toBeUndefined()
-  expect(st.adjustBaseHead).toBeUndefined()
-  expect(st.status).toBe("active")
-  expect(st.phase).toBe("intent-sync")
-  expect(st.phases["intent-sync"].status).toBe("pending")
-  expect(st.phases.pr.status).toBe("pending")
-  expect(st.phases["test-loop"].status).toBe("passed")
-  expect(st.rebaseHead).toBe(head)
-  const saved = JSON.parse(
-    fs.readFileSync(
-      path.join(root, ".codiel/runs/demo/rewinds/1/state.json"),
-      "utf8"
-    )
-  )
-  expect(saved.adjust).toBeDefined()
-})
-
-test("adjust-end は adjust と finalize を --to に取らず、コミットしていない変更があるフェーズ名の戻しを拒む", () => {
-  const root = adjustRun()
-  for (const to of ["adjust", "finalize", "bogus"])
-    expect(end(root, to).code, to).toBe(1)
-  expect(run(root, ["adjust-end", "--slug", "demo"]).code).toBe(1)
-  fs.writeFileSync(path.join(root, "wip.txt"), "x")
-  const dirty = end(root, "pr")
-  expect(dirty.code).toBe(1)
-  expect(dirty.err).toContain("wip.txt")
-  expect(latestState(root, "demo").adjust).toBeDefined()
-})
-
-test("adjust で製品のコードを変えて戻すと、implementedBeforeRewind を立てる", () => {
+test("test-code を通す前の adjust で製品のコードを変えると、implementedBeforeRewind を立てる", () => {
   const root = branchRun()
   passThrough(root, "demo", ["intent", "discuss"])
-  expect(run(root, ["start-phase", "design", "--slug", "demo"]).code).toBe(0)
+  expect(startPhase(root, "design").code).toBe(0)
   expect(start(root).code).toBe(0)
   commitFiles(root, ["src/a.ts"], "fix")
-  const r = end(root, "design")
+  const r = end(root)
   expect(r.code, r.err).toBe(0)
   expect(r.out.state.implementedBeforeRewind).toBe(true)
 })
 
-test("adjust で intent 文書と run の文書だけを変えて戻しても、implementedBeforeRewind を立てない", () => {
+test("test-code を通した後の adjust で製品のコードを変えても、implementedBeforeRewind を立てない", () => {
+  const root = branchRun()
+  passThrough(root, "demo", UNTIL_PR.slice(0, 6))
+  expect(start(root).code).toBe(0)
+  commitFiles(root, ["src/a.ts"], "fix")
+  const r = end(root)
+  expect(r.code, r.err).toBe(0)
+  expect(r.out.state.implementedBeforeRewind).toBeUndefined()
+})
+
+test("adjust で intent 文書・run の文書・領域ファイルだけを変えても、implementedBeforeRewind を立てない", () => {
   const root = branchRun()
   passThrough(root, "demo", ["intent", "discuss"])
-  expect(run(root, ["start-phase", "design", "--slug", "demo"]).code).toBe(0)
+  expect(startPhase(root, "design").code).toBe(0)
   expect(start(root).code).toBe(0)
-  commitFiles(root, [INTENT, "docs/codiel/runs/demo/design.md"], "docs")
-  const r = end(root, "design")
+  commitFiles(
+    root,
+    [INTENT, "docs/codiel/runs/demo/design.md", "docs/intents/domains/impl.md"],
+    "docs"
+  )
+  const r = end(root)
   expect(r.code, r.err).toBe(0)
   expect(r.out.state.implementedBeforeRewind).toBeUndefined()
 })
@@ -408,8 +545,10 @@ test("stop は adjust を消して起点を adjustBaseHead に残し、reopen �
   expect(r.out.state.phases.adjust.status).toBe("in_progress")
   expect(r.out.state.adjust.startHead).toBe(base)
   expect(r.out.state.adjust.from).toBe("adjust")
-  // 止めて再開するだけで、adjust で入れたコミットを continue の検査から外せない
-  expect(end(root, "continue").code).toBe(1)
+  // 起点は止める前のままなので、adjust で入れたコミットに合わせて passedHead を書き換える
+  const done = end(root)
+  expect(done.code, done.err).toBe(0)
+  expect(done.out.state.phases["fix-loop"].passedHead).toBe(headOf(root))
 })
 
 test("adjust 以外へ戻す reopen は、adjustBaseHead を消す", () => {
@@ -437,7 +576,7 @@ test("triage まで通して止めた run は、reopen で adjust に戻る", ()
 
 test("adjust を通して止めた run は、reopen で adjust に戻り、finalize を pending に戻す", () => {
   const root = adjustRun()
-  expect(end(root, "continue").code).toBe(0)
+  expect(end(root).code).toBe(0)
   expect(run(root, ["stop", "--slug", "demo", "--reason", "user"]).code).toBe(0)
   const r = reopen(root)
   expect(r.code, r.err).toBe(0)
@@ -448,7 +587,7 @@ test("adjust を通して止めた run は、reopen で adjust に戻り、final
 
 test("reopen は PR 待ちの run を --to adjust だけで受け、その時点の HEAD を起点にする", () => {
   const root = adjustRun()
-  expect(end(root, "continue").code).toBe(0)
+  expect(end(root).code).toBe(0)
   expect(run(root, ["finalize", "--slug", "demo"]).code).toBe(0)
   for (const args of [[], ["--to", "pr"], ["--to", "intent"]]) {
     const r = reopen(root, ...args)
@@ -467,7 +606,7 @@ test("reopen は PR 待ちの run を --to adjust だけで受け、その時点
   expect(st.adjustBaseHead).toBe(head)
   expect(st.adjust.startHead).toBe(head)
   // 戻した後の adjust は continue で finalize へ戻れる
-  expect(end(root, "continue").code).toBe(0)
+  expect(end(root).code).toBe(0)
   expect(statePath(root, "demo")).toBeTruthy()
 })
 
@@ -539,6 +678,14 @@ test("親が adjust の間は、サブの state を進めるコマンドと sub-
   expect(add("sub-c").code).toBe(1)
   const dropped = run(root, ["sub-drop", "--slug", "demo", "--sub", "sub-b"])
   expect(dropped.code, dropped.err).toBe(0)
+  // 書き換えるのは親の state だけで、サブの passedHead は sub-reset とマージの判定のために残す
+  const subState = path.join(path.dirname(p), "subs", "sub-a", "state.json")
+  const beforeSub = fs.readFileSync(subState, "utf8")
+  commitFiles(root, ["src/a.ts"], "fix")
+  const ended = end(root)
+  expect(ended.code, ended.err).toBe(0)
+  expect(ended.out.state.phases.intent.passedHead).toBe(headOf(root))
+  expect(fs.readFileSync(subState, "utf8")).toBe(beforeSub)
 })
 
 test("adjust の間は、サブの待ちを resume --sub で解いてから sub-drop できる。親の resume は拒む", () => {
@@ -582,7 +729,7 @@ test("adjust の間は、サブの待ちを resume --sub で解いてから sub-
 
 test("adjust を持たない finalize 通過済みの state は、SKIPPED で補い、reopen --to adjust で戻せる", () => {
   const root = adjustRun()
-  expect(end(root, "continue").code).toBe(0)
+  expect(end(root).code).toBe(0)
   expect(run(root, ["finalize", "--slug", "demo"]).code).toBe(0)
   const p = statePath(root, "demo")
   const st = JSON.parse(fs.readFileSync(p, "utf8"))
@@ -595,7 +742,7 @@ test("adjust を持たない finalize 通過済みの state は、SKIPPED で補
   expect(r.out.state.phases.adjust.status).toBe("in_progress")
 })
 
-test("implement の steps に reviewing の単位があっても、adjust を通して implement へ戻せる", () => {
+test("implement の steps に reviewing の単位があっても adjust を終えられ、steps を残す", () => {
   const root = branchRun()
   passThrough(root, "demo", UNTIL_PR.slice(0, 6))
   expect(run(root, ["start-phase", "implement", "--slug", "demo"]).code).toBe(0)
@@ -619,10 +766,10 @@ test("implement の steps に reviewing の単位があっても、adjust を通
   }
   fs.writeFileSync(p, JSON.stringify(st))
   expect(start(root).code).toBe(0)
-  const r = end(root, "implement")
+  const r = end(root)
   expect(r.code, r.err).toBe(0)
-  expect(r.out.state.implement).toBeUndefined()
-  expect(r.out.state.phases.implement.status).toBe("pending")
+  expect(r.out.state.implement.steps.a.status).toBe("reviewing")
+  expect(r.out.state.phases.implement.status).toBe("in_progress")
 })
 
 test("adjust-start は branch が null の run を拒む", () => {
@@ -632,38 +779,6 @@ test("adjust-start は branch が null の run を拒む", () => {
   const r = start(root)
   expect(r.code).toBe(1)
   expect(r.err).toContain("branch")
-})
-
-test("gitTreeFingerprint は、git のルートより下のディレクトリからでも変更の中身を読む", () => {
-  const root = tmpProject()
-  const app = path.join(root, "app")
-  fs.mkdirSync(path.join(app, ".codiel/runs"), { recursive: true })
-  const skip = (_top: string, rel: string | null) =>
-    rel?.startsWith(".codiel/runs/") ?? false
-  fs.writeFileSync(path.join(app, "f.txt"), "one")
-  const a = gitTreeFingerprint(app, skip)
-  fs.writeFileSync(path.join(app, "f.txt"), "two")
-  const b = gitTreeFingerprint(app, skip)
-  expect(a).not.toBe(b)
-  // 数えない置き場の変更は、git のルートからの相対パスがずれていても指紋に出ない
-  fs.writeFileSync(path.join(app, ".codiel/runs/state.json"), "x")
-  expect(gitTreeFingerprint(app, skip)).toBe(b)
-})
-
-test("gitTreeFingerprint は、index だけを差し替えた変更(MM)も指紋に出す", () => {
-  const root = tmpProject()
-  fs.writeFileSync(path.join(root, "f.txt"), "base")
-  git(root, "add", "f.txt")
-  git(root, "commit", "-q", "-m", "f")
-  const skip = () => false
-  fs.writeFileSync(path.join(root, "f.txt"), "one")
-  git(root, "add", "f.txt")
-  fs.writeFileSync(path.join(root, "f.txt"), "two")
-  const a = gitTreeFingerprint(root, skip)
-  fs.writeFileSync(path.join(root, "f.txt"), "three")
-  git(root, "add", "f.txt")
-  fs.writeFileSync(path.join(root, "f.txt"), "two")
-  expect(gitTreeFingerprint(root, skip)).not.toBe(a)
 })
 
 test("adjust の途中で止めた run があるうちは、別の slug の init と reopen を拒み、その run の reopen を案内する(#438)", () => {

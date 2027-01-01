@@ -2,7 +2,7 @@
 
 `start-phase implement` の直後に読む。worktree と単位の並べ方は `references/delegation-env.md` に従う。`codiel-state` はオーケストレーターだけが呼び、単位の作業の中では呼ばない。
 
-test-spec を飛ばした run では、`brief.md` と契約の通すテストを「なし」とし、ステップの検証コマンドを実行することを書く。手順7では、グループの各ステップの検証コマンドを実行し、test コマンドの全体は最後のグループの後に1回だけ実行する。
+test-spec を飛ばし、adjust でも仕様を作っていない run では、`brief.md` と契約の通すテストを「なし」とし、ステップの検証コマンドを実行することを書く。手順7では、グループの各ステップの検証コマンドを実行し、test コマンドの全体は最後のグループの後に1回だけ実行する。
 
 `dev-plan.md` のステップが0件の run では、下の手順を行わず `pass-gate implement` へ進む。
 
