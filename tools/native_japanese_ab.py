@@ -47,9 +47,13 @@ def repo_root():
     return Path(out.stdout.strip())
 
 
+# 祖先の .claude は、rules が --setting-sources project でも読まれる。ホームの下に置くとユーザーのルールが混ざる
+INSTRUCTIONS = (".git", ".claude", "CLAUDE.md", "CLAUDE.local.md", "AGENTS.md")
+
+
 def instructions_above(out):
     """out かその祖先にある、採取に混ざるものを返す。別の作業ツリーから実行しても見つかるように、祖先をたどる"""
-    return next((p / n for p in (out, *out.parents) for n in (".git", "CLAUDE.md") if (p / n).exists()), None)
+    return next((p / n for p in (out, *out.parents) for n in INSTRUCTIONS if (p / n).exists()), None)
 
 
 def resolve(ref):
@@ -242,7 +246,7 @@ def check_ids(items, what):
 def run(args):
     out = Path(args.out).resolve()
     if found := instructions_above(out):
-        sys.exit(f"--out は {found} のあるディレクトリの外に置く。中に置くと、採取がリポジトリの CLAUDE.md と設定を読む")
+        sys.exit(f"--out は {found} のあるディレクトリの外に置く。中に置くと、採取がその場所の指示書とルールを読む。/var/tmp の下なら混ざらない")
     prompts = json.loads(Path(args.prompts).read_text())
     models = args.models.split(",")
     check_ids([{"id": m} for m in models], "モデル")
@@ -666,6 +670,8 @@ def self_check():
         (root / "doc" / "CLAUDE.md").touch()
         assert instructions_above(root / "repo" / "private" / "ab") == root / "repo" / ".git"
         assert instructions_above(root / "doc" / "ab") == root / "doc" / "CLAUDE.md"
+        (root / "home" / ".claude").mkdir(parents=True)
+        assert instructions_above(root / "home" / "data" / "ab") == root / "home" / ".claude"
         assert instructions_above(root / "ab") is None
         assert plant_reply(session, "前の版です。")
         # 空になった応答のイベントは取り除き、空の本文のブロックを残さない。鎖は取り除いたイベントの親につなぎ直す

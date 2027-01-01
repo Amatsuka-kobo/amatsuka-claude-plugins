@@ -90,7 +90,7 @@ python3 tools/native_japanese_ab.py run \
   --prompts .agents/skills/native-japanese-ab/assets/prompts.json \
   --patterns .agents/skills/native-japanese-ab/assets/patterns.json \
   --targets .agents/skills/native-japanese-ab/assets/targets.json \
-  --out <scratchpad のディレクトリ> --models opus,sonnet --runs 3
+  --out /var/tmp/native-japanese-ab/<測定の名前> --models opus,sonnet --runs 3
 ```
 
 - `--before` には規律を変えた最初のコミットの親を、`--after` には最後のコミットを渡す。
@@ -101,11 +101,11 @@ python3 tools/native_japanese_ab.py run \
   - 目安は通常モードの値で決めてあるので、ほかのモードの合否には使わない。会話の題材と、ドキュメント・コメント・コミットメッセージの題材に分けて、型の件数と本文を読む。
   - 題材を絞るときは、除いた題材の id を、`--patterns` と `--targets` のファイルの `prompts` と `exclude` からも削る。残すとエラーで止まる。`prompts` が空になる型と目安は丸ごと削る。空のまま残すと全題材が対象になる。
 - 採取は Bash の `run_in_background` で実行し、完了の通知が届いてから結果を読む。本数は題材 × モデル × 回数 × 2(`--bare` を付けると × 3)で、所要時間は 120 本あたり 5 分ほどである。
-- 新しい比較は、リポジトリの外の、空かまだ無い `--out` で始める。一覧に題材を足した後の採取も、新しい `--out` にする。`--after WORKTREE` で採った後に作業ツリーを編集したときも、新しい `--out` にする。同じ `--out` では初回の複製が使われる。
+- 新しい比較は、空かまだ無い `--out` で始める。一覧に題材を足した後の採取も、新しい `--out` にする。`--after WORKTREE` で採った後に作業ツリーを編集したときも、新しい `--out` にする。同じ `--out` では初回の複製が使われる。
 - 終了時に `timeout` か `error` が出たら、同じ引数と同じ `--out` でもう一度実行する。保存済みの応答は採り直されない。
 - すべての応答が `error` になるときは、`--out` の `raw/` で SessionStart の hook の `stderr` を読む。`mise` が `bun` のバージョンを決められないと出ていたら、`MISE_BUN_VERSION` に `mise.toml` のバージョンを指定して実行し直す。
 - 2 回実行しても「採れなかった本数」が残るときは、その本数を報告に書き、残りで比べる。
-- 採取は `--out` の下の空のディレクトリで動き、ユーザーの設定とこのリポジトリの CLAUDE.md を読まない。`--out` は、祖先のディレクトリに `.git` も CLAUDE.md も無い場所に置く。再起動で消える `/tmp` は避ける。
+- 採取は `--out` の下の空のディレクトリで動き、ユーザーの設定を読まない。祖先のディレクトリの指示書と `.claude/rules` は読むので、`--out` はリポジトリとホームの外に置く。再起動で消える `/tmp` にせず、`/var/tmp` の下に置く。
 
 ## 結果を読む
 
