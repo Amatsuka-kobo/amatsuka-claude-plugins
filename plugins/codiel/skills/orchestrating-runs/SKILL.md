@@ -5,7 +5,7 @@ description: Codiel の run で、メインセッション自身がオーケス�
 
 # Codiel run オーケストレーション
 
-`/codiel:run [--workflow] [<Issue番号> | <Issue の URL> | <intent パス> | <やりたいこと> | 省略]` でメインセッション自身がオーケストレーターとなり、intent → discuss → workflow → design → test-spec/dev-plan → test-code → implement → test-loop → intent-sync → pr → review → fix-loop → triage → adjust → finalize の全フェーズを進行させる。
+`/codiel:run [--workflow] [<Issue番号> | <Issue の URL> | <intent パス> | <やりたいこと> | 省略] [<規模や起票の指定>]` でメインセッション自身がオーケストレーターとなり、intent → discuss → workflow → design → test-spec/dev-plan → test-code → implement → test-loop → intent-sync → pr → review → fix-loop → triage → adjust → finalize の全フェーズを進行させる。
 
 会話は、進行の報告・質問・結果の報告とも、ユーザーが使っている言語で書く。コマンドの引数の文もユーザーの言葉とみなす。ユーザーの言葉がまだ無いセッションでは、最初の発話の前に `<plugin-root>/references/output-language.md` の「決め方」に従って言語を決める。
 
@@ -125,7 +125,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 - 同時に active にできる run は1つに限る。既存の `active`・`awaiting_human` の run のうち今回再開するかは `capturing-intent` の手順0で判定し、再開しないものは `finalize`(全フェーズ完了時)か、`references/stop-cleanup.md` で待ちを片付けた後の `codiel-state stop --slug <slug> --reason <理由>` で終端にする。
 - `mode` が `workflow` の run を始める前と、再開する前に、自分の使えるツールの一覧に Workflow があるかを確かめる。`--workflow` の無い呼び出しでも確かめる。手順書に名前があることは数えない。無ければ、利用者の設定で無効になっているかもしれないことを添えて報告し、run を作らず、再開もせずに終える。
 - `--workflow` は `capturing-intent` に渡す。Workflow モードに入るかどうかと、親 intent・サブ intent の確定は、`capturing-intent` の `references/workflow-intents.md` に従う。`--workflow` が無いときも、入口の intent が frontmatter に `parent` を持つか、run の `mode` が `workflow` なら、同じ手順に従う。この手順の「入口の判定」は、下の、未終端の run を再開する項目より先に行う。
-- `--workflow` は、引数の先頭のトークンのときだけフラグとして外す。自由記述の途中の `--workflow` は原文のまま残す。残りの引数は、次の表を上から当てはめて入口を決め、以降は決めた入口で扱う。
+- `--workflow` は、引数の先頭のトークンのときだけフラグとして外す。自由記述の途中の `--workflow` は原文のまま残す。残りの引数から、後ろに続く進め方の指定を分けた後、次の表を上から当てはめて入口を決め、以降は決めた入口で扱う。進め方の指定は、規模、Issue の起票、文書だけで終えるか、除くサブ Issue などを述べた文であり、依頼の指定として `capturing-intent` に渡す。例: `123 軽量で` は、Issue 番号 `123` と指定に分ける。作るものを述べた「README.md を直して」は、分けずに自由記述とする。
 
 | 引数 | 入口 |
 | --- | --- |
@@ -135,7 +135,6 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 | `.md` で終わり、空白を含まないトークン1つ | intent パス |
 | それ以外 | 自由記述 |
 
-  - 番号・URL・intent パスの後に、run の進め方の指定だけが続くときは、先頭のトークンで入口を決める。進め方の指定は、規模、Issue の起票、文書だけで終えるか、除くサブ Issue などであり、依頼の指定として `capturing-intent` に渡す。例: `123 軽量で`。「README.md を直して」のように作るものを述べた文は、自由記述である。
   - URL から Issue 番号を読む条件も、同じ見出しに従う。
   - 上の条件を満たさない URL(PR の URL、別のリポジトリ、別のホスト、環境判定で remote が分からないとき)は、理由を示し、何も書かずに終える。URL らしい入力を自由記述にしない。
   - intent パスのファイルの有無は、`capturing-intent` の `references/entry-branches.md` と `references/carry-over-intent.md` が確かめる。

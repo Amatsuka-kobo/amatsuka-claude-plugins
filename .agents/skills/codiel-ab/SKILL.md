@@ -32,7 +32,8 @@ setsid nohup python3 tools/codiel_ab.py run \
 - `/codiel:init` が対象プロジェクトに置くものを変えたときは、改修後の配置にした題材のコミットを `--start-after` に渡す。`--start` には改修前の配置のコミットを渡す。
 - 変更をまだコミットしていないときは、`--after WORKTREE` を渡す。作業ツリーは最初の実行で複製されるので、同じ `--out` で続けても後の変更は入らない。
 - `--scale` には、変えたスキルが読まれる規模を渡す。`軽量` の run は discuss と design を通らない。
-- 既定の題材は、承認済みの intent 文書のパスである。チケットから intent 文書を書く手順を変えたときは、`--intent "$(cat .agents/skills/codiel-ab/assets/ticket.md; echo; echo 規模は標準で進める。)"` を渡し、題材をチケットの全文にする。1.6 以降の codiel は規模を質問せずに決めるので、どの題材にも規模の文を入れ、`--scale` と揃える。`ticket.md` の背景にある `data/todos.json` は題材に無い。現状をコードで確かめるかを測るために入れた誤りなので、直さない。
+- 既定の題材は、承認済みの intent 文書のパスである。チケットから intent 文書を書く手順を変えたときは、`--intent "$(cat .agents/skills/codiel-ab/assets/ticket.md; echo; echo 規模は標準で進める。)"` を渡し、題材をチケットの全文にする。文の中の規模は `--scale` と揃える。`ticket.md` の背景にある `data/todos.json` は題材に無い。現状をコードで確かめるかを測るために入れた誤りなので、直さない。
+- intent の承認を廃止した後(#876 以降)の codiel は、規模を質問せずに決める。前後ともそのコミットなら、既定の題材に `--intent "docs/intents/2026-10-02-todo-title-search.md 規模は標準で進める。"` のように規模を付ける。改修前が #876 より前なら、パスの後の文が自由記述として扱われるので、`ticket.md` の全文を題材にする。
 - モデルには Sonnet と上位モデルの両方を含める。
 - run は1本ずつ順に回り、1本に十数分から数時間かかる。セッションから切り離して起動し、ログの `end` の行で進み具合を確かめる。
 - 新しい比較は、まだ無い `--out` で始める。`--out` はリポジトリの外に置き、再起動で消えない場所を選ぶ。

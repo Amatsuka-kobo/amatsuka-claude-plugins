@@ -4,6 +4,8 @@
 
 ## Issue 番号
 
+Issue を読む前に、`.codiel/runs/*/state.json` から、`issue` がこの番号で、`status` が `stopped` か `awaiting_outcome` の run を探す。あれば、slug・`status`・intent のパスを示し、AskUserQuestion で「その run の続きを進める」「新しい run を始める」を聞く。続きを進めるなら、入口をその intent のパスに替えて、`SKILL.md` の手順1からやり直す。
+
 `../../../references/services/ticket-<ticket>.md` の「課題を読む」で本文とコメントを取得し、`../../../references/intent-format.md` の「intent-issue の本文」に従って初稿と材料にする。Issue の URL を `## 出典` に書く。
 
 ## intent パス

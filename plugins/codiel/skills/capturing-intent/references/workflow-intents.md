@@ -32,10 +32,11 @@ Workflow モードでは、親 intent を複数のサブ intent に分け、親 
 - 「依頼から始める」「親 intent のパスから始める」「再開」「親 Issue の番号から始める」のどれに従うときも、調査と intent 文書の作成より前に、`orchestrating-runs` の本文の §1 に従って Workflow ツールを確かめる。使えなければ、何も書かずに終える。
 - `<親>` が決まっているセクションの始めと、決まっていないセクションでは slug が決まった時点で、`.codiel/runs/<親>/intent-backup/` にファイルが残っているかを確かめる。残っていれば、その一覧を示し、AskUserQuestion で「退避した本文を使う」「捨てる」を聞く。使うなら、その場で、今のブランチの同じパスへ Write で書き戻す。どちらでも、退避したファイルを、1つずつパスを指定して消す。
 - 新しく付けた slug は、intent 文書を書く前に確かめる。親の slug は `get --slug <親>` で run が無いことを、親とサブの slug は `docs/intents/` に同じ slug の文書が無いことを確かめる。どれかがあれば、slug を付け直す。
-- 親の規模は標準とし、`init` に `--scale standard` を渡す。サブの規模は、サブごとに `SKILL.md` の手順4の基準で決める。`--mode workflow` は、「確定と run の開始」の `init` に付ける。
+- 親の規模は標準とし、`init` に `--scale standard` を渡す。サブの規模は、サブごとに `SKILL.md` の手順4で決める。依頼に規模の指定があれば、サブの規模に使い、親は標準のままになることを会話に示す。`--mode workflow` は、「確定と run の開始」の `init` に付ける。
 - サブの振る舞いに残った疑問は、サブの文書でなく、親の `## 未確定事項` に `<サブ>: <疑問>` で書く。discuss で読むのは親の文書だけである。
 - 文書だけ残して終えるかと Issue を起票するかは、`SKILL.md` の手順4の条件で決める。起票を頼まれたときは、課題を起票するサービスで、`issue` を持たない親とサブをすべて起票する。課題の操作は、`../../../references/services/ticket-<ticket>.md` の見出しの名前で呼ぶ。
 - サブ intent の書式は `../../../references/intent-format.md` に従う。frontmatter の `parent` に `<親>`、`run` に `<親>`、`scale` にサブの規模、`depends` に依存先のサブの slug を書く。親 intent の `run` にも `<親>` を書く。既にある intent 文書の `run` が空のときも書く。
+- 「入口の判定」で run を止めた後に、新しい run を始めずに終えるときは、run を止めたことと、同じパスで `/codiel:run` をやり直せることを伝える。
 - サブの登録(`sub-add`)は行わない。`workflow` フェーズの始め方が行う。
 - 新しく作る親 intent の frontmatter の `language` は、`SKILL.md` の手順5の (1) と同じに書く。サブ intent には親と同じ値を書き、親に無ければ書かない。
 
@@ -52,9 +53,9 @@ Workflow モードでは、親 intent を複数のサブ intent に分け、親 
    - 全サブの `## TOBE` を合わせると、親の `## TOBE` を覆う。
    - 親のスコープの外のタスクが混ざっていない。
    - サブの作業時間は、人間の開発者が AI を使わずに1人で作業したときの時間で見積もる。調査・実装・テスト・レビューの指摘への修正を含める。8時間を超えそうなサブは、分けた後の各サブが1つのタスクとしてまとまり、作業の内容が重ならないときだけ分ける。分けられないサブは、8時間を超えても残す。8時間を下回るサブを、時間を理由にまとめない。
-4. 分解の案が1件に収まったときは、サブ intent を作らず、標準の run として進める。規模は `SKILL.md` の手順4で決める。「確定と run の開始」(文書だけ残して終えるときは「文書だけ残して終えるとき」)を、次の点だけを変えて行う。Workflow モードで進めない理由を、「会話に示すもの」に添える。
-   - 項目1の代わりに、`SKILL.md` の手順5の (2) を行う。
-   - 項目4の `init` と `reopen` には、`--mode standard` と、決めた規模の `--scale` を付ける。
+4. 分解の案が1件に収まったときは、サブ intent を作らず、標準の run として進める。規模は `SKILL.md` の手順4で決め、Workflow モードで進めない理由を「会話に示すもの」に添える。`<親>` の標準の run が既にあり、intent のフェーズを通しているときは、`orchestrating-runs` の `references/resume.md` の「止まった run の再開」の手順1から進める。ほかは、「確定と run の開始」(文書だけ残して終えるときは「文書だけ残して終えるとき」)を、次の点だけを変えて行う。
+   - 「確定と run の開始」の項目1の代わりに、`SKILL.md` の手順5の (2) を行う。
+   - どちらのセクションの `init` と `reopen` にも、`--mode standard` と、決めた規模の `--scale` を付ける。
 5. 全サブ intent の内容を決める。`## TOBE` には、親の振る舞いのうち受け持つものを、サブだけで判定できる文にして書く。ほかのセクションは、`SKILL.md` の手順3の決まりで書く。`domains` は、`references/domain-names.md` に従い、そのサブが変更する領域にする。
 6. 「確定と run の開始」へ進む。文書だけ残して終えるときは、「文書だけ残して終えるとき」へ進む。
 
@@ -62,16 +63,16 @@ Workflow モードでは、親 intent を複数のサブ intent に分け、親 
 
 項目4の `init` から項目7の `start-phase intent` までは、ユーザーへの確認を挟まない。
 
-1. 起票を頼まれたときだけ、`../../../references/intent-common.md` の「親 Issue とサブ Issue の起票とつなぎ」に従う。頼まれていなければ、つなぎも含めて行わない。
+1. 先に項目3の確認を済ませる。起票を頼まれたときだけ、`../../../references/intent-common.md` の「親 Issue とサブ Issue の起票とつなぎ」に従う。頼まれていなければ、つなぎも含めて行わない。
    - 本文は、`../../../references/intent-format.md` の「intent-issue の本文」の形で組み立て、`<!-- codiel:generated -->` を含める。
    - 親が `issue` を持たないときは、親から起票する。サブは、依存先から順に起票し、本文の依存の行に、起票済みの番号を書く。
    - 起票した番号は、その intent の frontmatter の `issue` に入れる。
    - サブは、起票のたびに親へつなぐ。
    - つなぎの確認として、親が `issue` を持つときは、「子の課題と依存を読む」で親のサブ Issue の一覧を読み、`issue` を持つサブのうち一覧に無いものを、「親子をつなぐ」でつなぐ。
-   - 起票かつなぎが途中で失敗したときは、項目2で intent 文書を書いてから、作成済みの Issue とつなぎ済みの組を報告して止まる。`init`(止まった run の再開では `reopen`)は呼ばない。やり直すときは `/codiel:run --workflow <親 intent のパス> 残りの Issue も起票して` を使うと伝える。
+   - 起票かつなぎが途中で失敗したときは、項目2で intent 文書を書いてから、作成済みの Issue とつなぎ済みの組を報告して止まる。`init`(止まった run の再開では `reopen`)は呼ばない。やり直すときは `/codiel:run --workflow <親 intent のパス> 残りの Issue も起票して` の後に、最初の依頼のほかの指定(文書だけで終えるか、規模、除くサブなど)を続けて使うと伝える。
 2. 開始時のブランチの作業ツリーに、親と全サブの intent 文書を書く。新しい文書は、`docs/intents/` の確定先に直接書く。どの文書も `status` を `approved`、`run` を `<親>` にする。既にある文書は、このセッションで内容を変えたとき以外は、`status`・`issue`・`run` のうち変わる値だけを書き換える。
 3. intent のほかの未コミットの変更があれば、`references/uncommitted-changes.md` に従う。
-4. `SKILL.md` の手順5の (4) の `init` を、親 intent について `--mode workflow --scale standard` を付けて呼ぶ。親が `issue` を持てば `--issue` に渡す。親の run が `stopped` か、`branch` が `null` の `completed` のときは、`orchestrating-runs` の `references/resume.md` の「止まった run の再開」の手順3〜5を先に行い、`init` の代わりに、手順7の `reopen` を `--to intent --scale standard --mode workflow` を付けて1回だけ呼ぶ。`reopen` は作業ツリーのコミットしていない変更で失敗し、呼んだ後は active run になるので、項目1と項目3を先に行い、項目2の前に呼ぶ。項目4の後は、項目2、項目5〜7の順に進める。`init` か `reopen` の直後に、人に聞かずに決めたこと(分解、サブの規模と依存、領域名、除いたサブなど)を、`SKILL.md` の手順5の (4) と同じに書く。
+4. `SKILL.md` の手順5の (4) の `init` を、親 intent について `--mode workflow --scale standard` を付けて呼ぶ。親が `issue` を持てば `--issue` に渡す。親の run が `stopped` か、`branch` が `null` の `completed` のときは、`orchestrating-runs` の `references/resume.md` の「止まった run の再開」の手順3〜5を先に行い、`init` の代わりに、手順7の `reopen` を `--to intent --scale standard --mode workflow` を付けて1回だけ呼ぶ。`reopen` は作業ツリーのコミットしていない変更で失敗し、呼んだ後は active run になるので、項目1と項目3を先に行い、項目2の前に呼ぶ。コミットしていない intent 文書が残っていれば、「intent を持ってブランチを移る」の項目1と項目2で退避してから `reopen` を呼び、直後に同じセクションの項目4と項目5で書き戻す。項目4の後は、項目2、項目5〜7の順に進める。`init` か `reopen` の直後に、人に聞かずに決めたこと(分解、サブの規模と依存、領域名、除いたサブなど)を、`SKILL.md` の手順5の (4) と同じに書く。
 5. 親ブランチ `codiel/<親>` へ移る。`init` の前には作らない。
    - 親ブランチが無いときは、`git switch -c codiel/<親>` で作る。
    - 開始時のブランチが親ブランチのときは、そのまま進む。
@@ -91,6 +92,8 @@ Workflow モードでは、親 intent を複数のサブ intent に分け、親 
 
 ## 文書だけ残して終えるとき
 
+`<親>` の run が `completed` か、`branch` が `null` でない `stopped` のときは、項目2・項目3・項目5を行わず、run の状態を変えない。
+
 1. 「確定と run の開始」の項目1〜3を行う。人に聞かずに決めたことは、`SKILL.md` の手順5の (4) の、文書だけ残して終えるときの形で親 intent に書く。
 2. `SKILL.md` の手順5の (4) の `init` を、`--intent-only --scale standard --mode standard` を付けて呼ぶ。
 3. 開始時のブランチが `codiel/<親>` のときは、「intent を持ってブランチを移る」でベースブランチへ移る。
@@ -103,7 +106,7 @@ Workflow モードでは、親 intent を複数のサブ intent に分け、親 
 ## 親 intent のパスから始める
 
 1. 親 intent の読み込みは、`references/entry-branches.md` の「intent パス」に従う。未終端の run の再開は、「入口の判定」が済ませている。親 intent の `status` が `done` か `abandoned` のときは、そのことを示し、AskUserQuestion で「この intent でもう一度進める」「やめる」を聞く。
-2. `docs/intents/` から、frontmatter の `parent` が `<親>` の intent を集める。`status` が `done`・`abandoned`・`withdrawn` のどれかのものは除く。ただし、親 intent の `status` も `abandoned` のときは、run を止めたときに全サブへ同じ値を書いているので、`abandoned` のサブも集める。除いたサブは `status` を書き換えず、「会話に示すもの」で示す。集めたサブの `depends` が、除いたサブを指すときは、その組を示し、`depends` か `status` を直してからやり直すよう伝えて終える。集めたサブの `depends` が循環するときと、集めたサブに無い slug を指すときも、同じに扱う。
+2. `docs/intents/` から、frontmatter の `parent` が `<親>` の intent を集める。`status` が `done`・`abandoned`・`withdrawn` のどれかのものは除く。ただし、親 intent の `status` も `abandoned` のときは、run を止めたときに全サブへ同じ値を書いているので、`abandoned` のサブも集める。依頼で除くよう指定されたサブ(slug か Issue 番号で照らす)も除き、`status` を `withdrawn` に書き換えて、親とサブの intent と一緒にコミットする。ほかの除いたサブは `status` を書き換えない。除いたサブは「会話に示すもの」で示す。集めたサブの `depends` が、除いたサブを指すときは、その組を示し、`depends` か `status` を直してからやり直すよう伝えて終える。集めたサブの `depends` が循環するときと、集めたサブに無い slug を指すときも、同じに扱う。
 3. サブ intent が1件も無ければ、親 intent の `## TOBE` を書くのに足りないことがあるときは「依頼から始める」の項目1から、無いときは項目2から進める。親 Issue の番号から来て、親 Issue にサブ Issue があるときは、「親 Issue の番号から始める」の項目3へ進む。
 4. サブ intent があれば、「確定と run の開始」か「文書だけ残して終えるとき」に従う。
 5. run が `stopped` か、文書だけ残して終えた `completed` で、`mode` が `workflow` でないときも、「確定と run の開始」の `reopen` に `--mode workflow` を付ける。
@@ -116,7 +119,7 @@ run が `stopped` で、`mode` が `workflow` で、進みの表にサブが1件
 2. 次のどれかに当たるときは、当たった intent と直し方を示し、直してからやり直すよう伝えて終える。
    - 進みの表のサブの intent 文書が、進みの表の `intent` のパスに無い。直し方は、文書をそのパスに戻すことである。
    - 進みの表のサブの intent の `parent` が `<親>` でない。直し方は、`parent` を `<親>` に戻すことである。
-   - frontmatter の `parent` が `<親>` で、`status` が `done`・`abandoned`・`withdrawn` のどれでもない intent に、進みの表に無いものがある。`codiel(adjust):` のコミットで加えられた intent は、再開した後の workflow フェーズが登録するので、これに数えない。この再開ではサブを足さない。直し方は、その intent の `parent` を外すか、`status` を `abandoned` にすることである。
+   - frontmatter の `parent` が `<親>` で、`status` が `done`・`abandoned`・`withdrawn` のどれでもない intent に、進みの表に無いものがある。`codiel(adjust):` のコミットで加えられた intent は、再開した後の workflow フェーズが登録するので、これに数えない。この再開ではサブを足さない。直し方は、その intent の `parent` を外すか、`status` を `withdrawn` にすることである。
    - 進みの表のサブの `depends` が、進みの表に無い slug を指すか、循環する。直し方は、`depends` を直すことである。
 3. run の `status` と `stopReason`、進みの表のサブの一覧とマージ済みかどうかを示し、AskUserQuestion で「再開する」「やめる」を聞く。「やめる」なら、何もせずに終える。
 4. `orchestrating-runs` の `references/resume.md` の「止まった run の再開」の手順1・3〜5に従って、戻り先を決めて片付ける。`mode` は `workflow` のままにする。
