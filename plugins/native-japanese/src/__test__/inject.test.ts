@@ -575,15 +575,23 @@ test.each([
     fs.rmSync(data, { recursive: true, force: true })
   }
 
-  // 2 回目は、friendly で言い換え表から除く 6 行のほかは、未設定と同じ文になる
+  // 2 回目は、friendly で除く言い換え表の 6 行と「修正する」の項目のほかは、未設定と同じ文になる
   for (const event of ["SessionStart", "SubagentStart"]) {
     const words = injectWithMode(event, mode, SCRIPT, {}, ["words"])
     const removed = additionalContext(event, ["words"])
       .split("\n")
       .filter((line) => !words.split("\n").includes(line))
-    expect(removed.map((line) => line.split(" | ")[0])).toEqual(
+    expect(removed.map((line) => line.split(" | ")[0].slice(0, 5))).toEqual(
       mode === "friendly"
-        ? ["| 移す", "| 直す", "| 消す", "| 変える", "| 分ける", "| 選ぶ"]
+        ? [
+            "| 移す",
+            "| 直す",
+            "| 消す",
+            "| 変える",
+            "| 分ける",
+            "| 選ぶ",
+            "- コード"
+          ]
         : []
     )
     expect(words.length).toBeLessThanOrEqual(10000)
