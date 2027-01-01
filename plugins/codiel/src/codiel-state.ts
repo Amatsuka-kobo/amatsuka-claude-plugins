@@ -2426,10 +2426,10 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
     const baseHead = st.adjustBaseHead
     const fromOutcome = st.status === "awaiting_outcome"
     if (st.status === "stopped") {
-      // adjust の途中で止めた run は、adjustBaseHead..HEAD の変更に合わせて戻り先を人に確かめる
+      // adjust の途中で止めた run は、割り込む前の状態の記録が無いので、戻り先を人に確かめる
       if (baseHead && !to)
         fail(
-          `adjust の途中で止めた run の reopen には --to が必要です。adjustBaseHead(${baseHead})..HEAD の変更に、adjust で変えたものを最も早く作ったフェーズを戻り先として、人に確かめてください`
+          "adjust の途中で止めた run の reopen には --to が必要です。最初の passed でないフェーズ(finalize なら adjust)を推奨の戻り先として、人に確かめてください"
         )
       if (!to) {
         const open = PHASES.find((ph) => st.phases[ph].status !== "passed")
@@ -2590,11 +2590,11 @@ export function main(argv: string[], root: string = process.cwd()): undefined {
       )
         st.implementedBeforeRewind = true
     }
-    if (adjust.from === "adjust") {
-      st.phases.adjust.status = "passed"
-      // 問いの間に入ったときも、finalize を最初から行わせる
-      if (st.phases.finalize.status === "awaiting_human")
-        st.phases.finalize.status = "pending"
+    if (adjust.from === "adjust") st.phases.adjust.status = "passed"
+    // finalize の問いの間に入ったときも、finalize を最初から行わせる
+    const asking = st.phases.finalize.status === "awaiting_human"
+    if (asking) st.phases.finalize.status = "pending"
+    if (adjust.from === "adjust" || asking) {
       st.status = "active"
       st.phase = "finalize"
     } else st.status = adjust.fromRunStatus

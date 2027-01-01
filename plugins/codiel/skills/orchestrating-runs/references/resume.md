@@ -54,9 +54,9 @@ run を再開するときに読む。`active`・`awaiting_human` の run はこ�
 1. 戻り先のフェーズを決める。
    - `branch` が `null` の `completed` の run は、戻り先を聞かず、`intent` にして手順2へ進む(`--to intent` しか受け付けないため)。
    - `awaiting_outcome` の run は、戻り先を聞かず、`adjust` にして手順3へ進む。その前に、再開してよい PR の状態かを確かめる。`vcs-<state.vcs>.md` の「結末を判定する」が `未確定` であることを確かめる。外れたときは、再開せずに終える。当たったときは、AskUserQuestion で「adjust に戻して直す」「戻さない(取り込み済みか却下のときもこちら)」を聞く。「戻さない」なら、取り込み済みか却下と伝えれば `references/outcome-sync.md` の手順3・4で結末を記録すると伝え、何も変えずに終える。
-   - `adjustBaseHead` を持つ run は、`git diff --name-only <adjustBaseHead>..HEAD` を下の「戻り先の表」と照らし合わせる。表の戻り先と、最初の passed でないフェーズ(`finalize` は `adjust` と読む)のうち、早い方を推奨にして、次の箇条の問いで聞く。変更が無いときは、最初の passed でないフェーズを推奨にする。反映しかけの要望が残るときは、再開した後に `adjust-start` で adjust に入り直して続けることを、質問文で伝える。
+   - `adjustBaseHead` を持つ run は、次の箇条の問いで聞く。反映しかけの要望が残るときは、再開した後に `adjust-start` で adjust に入り直して続けることを、質問文で伝える。
    - `awaiting_outcome` の run と、`branch` が `null` の `completed` の run 以外は、戻り先のフェーズを AskUserQuestion で人に聞く。選べるのは、最初の passed でないフェーズと、それより前のフェーズだけである。`mode` に合わず SKIPPED になっているフェーズ(`mode` が `workflow` の run の design・test-spec・dev-plan・test-code・implement)は選択肢に出さない。`finalize` は選べず、triage まで済んだ run は、state の `adjustEnabled` が false でも `adjust` に戻る。1問の選択肢は2〜4件なので、選べる戻り先が1件なら聞かずにそれに決め、5件以上なら推奨を含む4件を出し、残りの選べる戻り先を質問文に書いて「その他」で答えてもらう。
-   - 推奨が決まらなければ、最初の passed でないフェーズを推奨にする。
+   - 推奨は、最初の passed でないフェーズ(`finalize` は `adjust` と読む)にする。
 2. 戻り先が `intent` のときの規模は、`capturing-intent` の承認ゲートで選ぶ。標準の run を Workflow モードに変えたいときは、この手順では変えず、`/codiel:run --workflow <intent のパス>` で始め直すよう案内する。
 3. `stop-cleanup.md` の手順2・3に当たる片付けが済んでいなければ行う。未コミットの E2E レポートをコミットし、戻すフェーズの単位の worktree とブランチを消す。未マージのサブの worktree とブランチは、`stop` の片付けで消えている。コミットしていない変更が作業ツリーに残っていると、`reopen` は失敗する。`docs/chat/` の会話記録は数えられないので、コミットも退避もせずに残す。
 4. `state.branch` が `null` でなく、intent のフェーズを通した run は、`git switch <state.branch>` で run ブランチに合わせる。`state.branch` が `null` の run と、intent のフェーズを通す前に止めた run(`commit-failed` など)は、切り替えない。`reopen` が今のブランチを照らさず、ブランチの作成は `capturing-intent` が行う。
@@ -69,23 +69,3 @@ run を再開するときに読む。`active`・`awaiting_human` の run はこ�
 戻した後の最初の test-code では、ブランチに残った実装でテストが通ることがある。`state.implementedBeforeRewind` が true の run では、本文 §3 の契約の前提に、戻す前の実装が残っていることを書く。
 
 戻した run の `reports/` のファイル(`review-<m>.md`・`test-run-<n>.md` など)は、番号を続きから数え、前のファイルを上書きしない。`waits/` は丸ごと `rewinds/<m>/` へ移り、`steps/` は戻したフェーズの分だけが移って、番号が 1 から始まる。
-
-## 戻り先の表
-
-adjust の途中で止めた run を再開するときに、手順1で使う。表は目安である。
-
-| adjust で変えたもの | 戻り先 |
-| --- | --- |
-| `## TOBE` | `intent` |
-| `agenda.md`・`discussion.md` の論点 | `discuss` |
-| サブ intent の分け方(Workflow モード) | `workflow` |
-| `design.md` | `design` |
-| `spec.md`・`cases.md` | `test-spec` |
-| `dev-plan.md` | `dev-plan` |
-| テストのコード | `test-code` |
-| 製品のコード。振る舞いの変更に合わせて直した `spec.md`・`cases.md` とテストを含む | `test-loop` |
-| Workflow モードの親で、マージ済みのサブの成果物(設計書・テスト仕様・テスト・製品のコード) | `test-loop`。親は design〜implement をモードに合わないフェーズとして通しているので、そこへは戻れない |
-| Workflow モードの親で、サブを作り直したい | `workflow`。直したい内容は新しいサブ intent にし、`sub-add` で足す。マージ済みのサブは作り直せない |
-| 持続層の文書(`docs/intents/domains/`・`docs/intents/design/`) | `intent-sync` |
-| run の外の文書だけ(README など) | `pr` |
-| 新しい intent 草案 | `triage` |

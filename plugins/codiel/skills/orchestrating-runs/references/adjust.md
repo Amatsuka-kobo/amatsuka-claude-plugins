@@ -42,8 +42,8 @@ adjust は、run の規則に縛られずに人と会話し、途中で出た要
 | `discussion.md`・`design.md`・`dev-plan.md` | 要望で変わる箇所を直す |
 | `spec.md`・`cases.md` とテスト | 変わる振る舞いのケースとテストを直す |
 | 製品のコード | 下の表の通すテストが通るまで直す |
-| 領域ファイルと設計資料 | intent-sync を通した後なら直す |
-| PR の本文 | 振る舞いが変わったら、finalize が push と一緒に直す。adjust では直さない |
+| 領域ファイルと設計資料 | intent-sync が取り込んだ箇所を直す |
+| PR の本文 | adjust では直さない。pr フェーズの途中で割り込んだときは、再開した後に `references/phase-pr.md` の手順3から行い直す。pr フェーズを通した後なら、finalize が push と一緒に直す |
 
 - 人が製品のコードの変更を直接頼んだときは、implement を始める前でも変えてよい。
 - test-spec を飛ばした run で仕様が必要になったら、`writing-test-specs` に従って `spec.md` と `cases.md` を作る。test-code を通す前なら、テストは test-code フェーズで書く。通した後なら、テストも adjust で書き、そのテストを `dev-plan.md` の通すテストに加える。
@@ -97,6 +97,8 @@ adjust を終えた直後に、test-code の仕様のディレクトリ、implem
 - 要望の影響を受ける単位は、新しい HEAD から作り直す。`running` か `reviewing` の単位は、`step-update` で `failed`、`pending` の順に戻し、worktree とブランチを消す。`dev-plan.md` で触るファイルか前提ステップが変わったステップは、`step-add` で登録し直す。
 - 影響を受けない単位は、そのまま続ける。止めた単位か前のセッションの単位が `running` のまま残るときは、`references/resume.md` の手順6に従って出し直す。
 - 要望で増えたステップは、adjust で `dev-plan.md` に書き、再開した後に `step-add` で登録する。`waves` を取り直して続きを進める。
+- test-code の途中で、要望で増えた仕様のディレクトリは、再開した後に `step-add --kind test-code` で登録する。
+- `dev-plan.md` の `## 生成物` が方式 b で、`final` ステップがマージ済みのときは、ソースを変えた後に生成コマンドを実行し直し、生成物を run ブランチにコミットする。
 - 要望で不要になったステップは、adjust で `dev-plan.md` に「作業なし」と書き、変更を加えずに `merged` まで進める。
 - マージ済みの単位の成果は、adjust の中で run ブランチの上で直す。
 

@@ -1781,7 +1781,7 @@ function main(argv, root = process.cwd()) {
     const fromOutcome = st.status === "awaiting_outcome";
     if (st.status === "stopped") {
       if (baseHead && !to)
-        fail(`adjust の途中で止めた run の reopen には --to が必要です。adjustBaseHead(${baseHead})..HEAD の変更に、adjust で変えたものを最も早く作ったフェーズを戻り先として、人に確かめてください`);
+        fail("adjust の途中で止めた run の reopen には --to が必要です。最初の passed でないフェーズ(finalize なら adjust)を推奨の戻り先として、人に確かめてください");
       if (!to) {
         const open = PHASES.find((ph) => st.phases[ph].status !== "passed");
         to = open === undefined || open === "finalize" ? "adjust" : open;
@@ -1893,10 +1893,12 @@ function main(argv, root = process.cwd()) {
       if (st.phases["test-code"].status !== "passed" && adjustChangedProduct(root, st, adjust.startHead))
         st.implementedBeforeRewind = true;
     }
-    if (adjust.from === "adjust") {
+    if (adjust.from === "adjust")
       st.phases.adjust.status = "passed";
-      if (st.phases.finalize.status === "awaiting_human")
-        st.phases.finalize.status = "pending";
+    const asking = st.phases.finalize.status === "awaiting_human";
+    if (asking)
+      st.phases.finalize.status = "pending";
+    if (adjust.from === "adjust" || asking) {
       st.status = "active";
       st.phase = "finalize";
     } else

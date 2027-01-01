@@ -405,6 +405,20 @@ test("finalize の問いの間に入った triage の後の adjust は、finaliz
   expect(run(root, ["finalize", "--slug", "demo"]).code).toBe(0)
 })
 
+test("adjust を終えた後の finalize の問いに割り込んだときも、finalize を pending、run を active に戻す", () => {
+  const root = adjustRun()
+  expect(end(root).code).toBe(0)
+  expect(run(root, ["mark-ask", "finalize", "--slug", "demo"]).code).toBe(0)
+  expect(start(root).code).toBe(0)
+  const r = end(root)
+  expect(r.code, r.err).toBe(0)
+  expect(r.out.state.status).toBe("active")
+  expect(r.out.state.phase).toBe("finalize")
+  expect(r.out.state.phases.adjust.status).toBe("passed")
+  expect(r.out.state.phases.finalize.status).toBe("pending")
+  expect(run(root, ["finalize", "--slug", "demo"]).code).toBe(0)
+})
+
 // docs/chat/ に、追跡している記録の変更と、未追跡の記録を作る
 function writeChat(root: string): void {
   fs.appendFileSync(path.join(root, "docs/chat/INDEX.md"), "added\n")
