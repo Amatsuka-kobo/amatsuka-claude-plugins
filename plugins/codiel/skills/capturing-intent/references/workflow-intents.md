@@ -33,7 +33,7 @@ Workflow モードでは、親 intent を複数のサブ intent に分け、親 
 - `<親>` が決まっているセクションの始めと、決まっていないセクションでは slug が決まった時点で、`.codiel/runs/<親>/intent-backup/` にファイルが残っているかを確かめる。残っていれば、その一覧を示し、AskUserQuestion で「退避した本文を使う」「捨てる」を聞く。使うなら、その場で、今のブランチの同じパスへ Write で書き戻す。どちらでも、退避したファイルを、1つずつパスを指定して消す。
 - 新しく付けた slug は、intent 文書を書く前に確かめる。親の slug は `get --slug <親>` で run が無いことと、`codiel/<親>` ブランチが無いことを、親とサブの slug は `docs/intents/` に同じ slug の文書が無いことを確かめる。どれかがあれば、slug を付け直す。
 - 親の規模は標準とし、`init` に `--scale standard` を渡す。サブの規模は、サブごとに `SKILL.md` の手順4で決める。依頼に規模の指定があれば、サブの規模に使い、親は標準のままになることを会話に示す。`--mode workflow` は、「確定と run の開始」の `init` に付ける。
-- サブの振る舞いに残った疑問は、サブの文書でなく、親の `## 未確定事項` に `<サブ>: <疑問>` で書く。サブが軽量でも、自分で決めずに親に書く。discuss で読むのは親の文書だけである。
+- サブの振る舞いに残った疑問は、サブの文書でなく、親の `## 未確定事項` に `<サブ>: <疑問>` で書く。サブが軽量でも、自分で決めずに親に書く。
 - 文書だけ残して終えるかと Issue を起票するかは、`SKILL.md` の手順4の条件で決める。起票を頼まれたときは、課題を起票するサービスで、`issue` を持たない親とサブをすべて起票する。課題の操作は、`../../../references/services/ticket-<ticket>.md` の見出しの名前で呼ぶ。
 - サブ intent の書式は `../../../references/intent-format.md` に従う。frontmatter の `parent` に `<親>`、`run` に `<親>`、`scale` にサブの規模、`depends` に依存先のサブの slug を書く。親 intent の `run` にも `<親>` を書く。既にある intent 文書の `run` が空のときも書く。
 - 「入口の判定」で run を止めた後に、新しい run を始めずに終えるときは、run を止めたことと、同じパスで `/codiel:run` をやり直せることを伝える。
@@ -119,7 +119,7 @@ run が `stopped` で、`mode` が `workflow` で、進みの表にサブが1件
 2. 次のどれかに当たるときは、当たった intent と直し方を示し、直してからやり直すよう伝えて終える。
    - 進みの表のサブの intent 文書が、進みの表の `intent` のパスに無い。直し方は、文書をそのパスに戻すことである。
    - 進みの表のサブの intent の `parent` が `<親>` でない。直し方は、`parent` を `<親>` に戻すことである。
-   - frontmatter の `parent` が `<親>` で、`status` が `done`・`abandoned`・`withdrawn` のどれでもない intent に、進みの表に無いものがある。`codiel(adjust):` のコミットで加えられた intent は、再開した後の workflow フェーズが登録するので、これに数えない。この再開ではサブを足さない。直し方は、その intent の `parent` を外すか、`status` を `withdrawn` にすることである。
+   - frontmatter の `parent` が `<親>` で、`status` が `done`・`abandoned`・`withdrawn` のどれでもない intent に、進みの表に無いものがある。`codiel(adjust):` か `codiel(discuss):` のコミットで加えられた intent は、再開した後の workflow フェーズが登録するので、これに数えない。この再開ではサブを足さない。直し方は、その intent の `parent` を外すか、`status` を `withdrawn` にすることである。
    - 進みの表のサブの `depends` が、進みの表に無い slug を指すか、循環する。直し方は、`depends` を直すことである。
 3. run の `status` と `stopReason`、進みの表のサブの一覧とマージ済みかどうかを示し、AskUserQuestion で「再開する」「やめる」を聞く。「やめる」なら、何もせずに終える。依頼で除くよう指定されたサブは、再開した後に `orchestrating-runs` の `references/phase-workflow.md` の「サブを外す」で外す。マージ済みで外せないサブ、この再開で使えない指定、取り込まれないサブ Issue があれば、質問文に書く。
 4. `orchestrating-runs` の `references/resume.md` の「止まった run の再開」の手順1・3〜5に従って、戻り先を決めて片付ける。`mode` は `workflow` のままにする。

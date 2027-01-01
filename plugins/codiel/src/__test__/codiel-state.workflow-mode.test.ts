@@ -116,7 +116,8 @@ test("start-phase workflow は、intent のゲートの後のコミットが dis
     [
       "docs/codiel/runs/demo/agenda.md",
       "docs/codiel/runs/demo/discussion.md",
-      INTENT
+      INTENT,
+      "docs/intents/2026-09-27-sub-a.md"
     ],
     "discuss"
   )

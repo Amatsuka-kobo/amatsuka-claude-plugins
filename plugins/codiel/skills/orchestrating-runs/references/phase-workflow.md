@@ -39,6 +39,7 @@
    ```
    codiel-run codiel-state.mjs sub-add --slug <親> --sub <サブ> --intent <サブ intent の repoRoot 相対のパス> --scale <standard|light> [--issue <番号か課題キー>] [--depends <a,b>]
    ```
+   親の `discussion.md` で今回行わないと決めたサブは、登録した後に「サブを外す」で外す。
 2. `start-phase workflow --slug <親>` を呼ぶ。
 3. 親と、`dropped` が true でないサブの intent の `status` を `in-progress` にしてコミットする。コミットする変更が無ければ、コミットを飛ばす。続けて、親ブランチの「push する」を行う。
 4. `vcs-<state.vcs>.md` の「ラベルを確かめる」で `codiel` ラベルの有無を確かめる(「行わない」なら、この手順を飛ばす)。無ければ「ラベルを作る」を行い、ラベルを確かめ直す。作成が失敗するか、確かめ直しても無いときは、`mark-ask workflow` で、エラーを示して「作る(推奨)」「自分で用意してから続ける」「中止」を聞く。「作る」では「ラベルを作る」を行う。続ける前にラベルを確かめ直し、無ければ再度聞く。

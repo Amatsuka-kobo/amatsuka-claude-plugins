@@ -40,7 +40,7 @@ description: Codiel の intent フェーズで、オーケストレーター本�
 ## 2. 入口の分岐
 
 - `references/workflow-intents.md` の「入口の判定」がセクションを指したときは、次の項目の代わりに、そのセクションに従う。その次の、既存 intent との重なりの確認は、「依頼から始める」の項目1の後にだけ行い、ほかのセクションでは行わない。
-- 引数が Issue 番号または intent パス(前の書式を含む)のときは `references/entry-branches.md` を読んで従う。省略時は、会話から作るものを読み取り、分からないときだけ「何を達成したいか」を聞く。自由記述のときと省略時は、最初の依頼の文を `## 出典` に書く。URL は、`orchestrating-runs` §1 で Issue 番号に直っている。
+- 引数が Issue 番号または intent パス(前の書式を含む)のときは `references/entry-branches.md` を読んで従う。省略時は、会話から作るものを読み取り、分からないときだけ「何を達成したいか」を聞く。自由記述のときと省略時は、最初の依頼の文を、受け入れ条件や補足も含めて全文 `## 出典` に書く。URL は、`orchestrating-runs` §1 で Issue 番号に直っている。
 - §0 の `check-intent-env` 出力の `existingIntents` のタイトル一覧と今回の TOBE を照らし、意味が重なる既存 intent があれば既存更新か新規作成かをユーザーに確認する。既存更新が選ばれたら、その intent の frontmatter の `parent`、run の `mode`、引数の `--workflow` を確かめる。`parent` があるか、`mode` が `workflow` か、`--workflow` があるときは、先へ進まずに、依頼から読み取った振る舞いを応答の本文に示す。その intent の文書を直してから `/codiel:run <その intent のパス>` で始めるよう案内して終える。Workflow モードで進めるときは `--workflow` を付けるよう添える。ほかで、その intent に run があるときは、入口をその intent のパスに替え、最初の依頼の振る舞いと指定を引き継いで、手順0からやり直す。
 
 ## 3. 現状の調査と振る舞いの定義
