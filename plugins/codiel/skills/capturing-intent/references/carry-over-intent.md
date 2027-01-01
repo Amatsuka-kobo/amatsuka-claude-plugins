@@ -6,4 +6,3 @@
 - 戻り先が `intent` になったときだけ、`capturing-intent` の手順2へ進む。戻り先が `intent` 以外のときは、`resume.md` が再開するので、`capturing-intent` の手順は行わない。
 - `stopReason` が `commit-failed` のとき、または `branch` が `null` のとき(intent-only でベースブランチを開始時のブランチにしたとき)は、現在の作業ツリーにある intent をそのまま使う。
 - `branch` が非 `null` なのに作業ツリーに入口の intent パスが無いとき(run ブランチ削除済みなど)は、状況を示して進め方をユーザーに確認する。
-- 手順5の (1) では、再開する run の intent と同じパスに承認済みドラフトを書く。

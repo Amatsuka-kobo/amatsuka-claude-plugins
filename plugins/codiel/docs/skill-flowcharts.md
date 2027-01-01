@@ -491,7 +491,7 @@ digraph filing_followup_issues {
   aggregate [label="既存の課題に所見をコメントし\nreview-<n>.md に番号を追記", shape=box];
   create [label="「課題を起票する」\n(テンプレート項目を最大限埋める。\n本文に <!-- codiel:generated -->)", shape=box];
   record [label="review-<n>.md に Issue 番号追記\n+ PR にフォローアップをコメント", shape=box];
-  draft_local [label="docs/intents/ に status: proposed の\nintent 草案を書く\n(intent-writing.md に従う。TOBE の\n直下に <!-- codiel:unrecorded --> を置く)", shape=box];
+  draft_local [label="docs/intents/ に status: proposed の\nintent 草案を書く\n(intent-writing.md に従う)", shape=box];
   record_local [label="review-<n>.md に草案パスを追記", shape=box];
   more [label="未処理の起票対象が\n残っているか?", shape=diamond];
   complete [label="codiel-state complete-phase triage --slug <slug>", shape=box, style=filled, fillcolor="#ccffcc"];
@@ -540,7 +540,7 @@ digraph codiel_run {
   resume [label="未完了の run を再開\n(state.phase から続行。\nticket・vcs を再判定し set-integration)", shape=box];
   reopen [label="止まった run を再開\ncodiel-state reopen --slug <slug>\n--to <フェーズ>(戻したフェーズを pending にする)", shape=box];
 
-  intent [label="[intent]\nオーケストレーター本体(対話)\n+capturing-intent の手順\n(承認ゲートで規模・終え方・\nIssue 起票を決定)", shape=box];
+  intent [label="[intent]\nオーケストレーター本体\n+capturing-intent の手順\n(振る舞いと規模を自分で決める。\n終え方と Issue 起票は依頼に従う)", shape=box];
   intent_init [label="codiel-state init --slug <slug>\n--intent <パス> --ticket <値> --vcs <値>\n--scale <standard|light> ...\n(続行で run ブランチが無ければ git switch -c codiel/<slug>)", shape=box];
   discuss [label="[discuss]\nオーケストレーターが agenda.md を書き、\n進行する+ユーザー", shape=box, style=filled, fillcolor="#e6f2ff"];
   workflow [label="[workflow]\nサブ intent ごとに、design から pr フェーズまでを\nWorkflow で並列に進め、親ブランチへ入れる\n(references/phase-workflow.md)", shape=box, style=filled, fillcolor="#e6f2ff"];
@@ -575,7 +575,7 @@ digraph codiel_run {
   resume -> intent [label="intent フェーズ以降を継続"];
   reopen -> intent [label="戻り先のフェーズから継続"];
 
-  intent -> intent_init [label="ユーザーの承認\n(承認ゲート)"];
+  intent -> intent_init [label="承認を待たずに進む"];
   intent_init -> discuss [label="続行"];
   intent_init -> intentonly [label="intent-only"];
   discuss -> design [label="合意記録+complete-phase\n(標準の run)"];

@@ -116,7 +116,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
    - `status` が `active` か `awaiting_human` の run があれば、run を作らずに止まる。slug と `status` を示し、古い置き場の run は続けられないので、止めてから新しい slug で始めるよう案内する。止めるときは、`codiel-state get --slug <slug>` の `waits` を読む。空なら `codiel-state stop --slug <slug> --reason migrate` で止める。残っていれば、待ちの報告が古い置き場の `.codiel/runs/<slug>/try-<n>/waits/` にあることを示し、人に確かめてから `--abandon-waits` を付けて止める。古い置き場の run には `wait-clear`・`wait-done` を呼べないので、`stop-cleanup.md` の待ちの手順1は使わない。未コミットの E2E レポートと worktree の片付けは、`references/stop-cleanup.md` の手順2・3に従う。
    - `status` が `awaiting_outcome` の run は、止めない。PR の結末は結末の同期(`references/outcome-sync.md`)で記録されることだけを伝える。PR が開いている間も、新しい run を始めてよい。
    - `stopped`・`completed`・`rejected` の run は、何もしない。
-   - 同じ出力の `stoppedAdjustRuns`(adjust の途中で止めた run)か `unreadableRuns`(state を読めない run)が空でなければ、聞き取りや intent の書き込みの前に確かめる。どちらかがあるうちは、別の run の `init` が失敗する。push と PR の作成は、止めた run ではその作業ツリーだけで、state を読めない run ではどの作業ツリーでも止まる。
+   - 同じ出力の `stoppedAdjustRuns`(adjust の途中で止めた run)か `unreadableRuns`(state を読めない run)が空でなければ、調査や intent の書き込みの前に確かめる。どちらかがあるうちは、別の run の `init` が失敗する。push と PR の作成は、止めた run ではその作業ツリーだけで、state を読めない run ではどの作業ツリーでも止まる。
      - 入口の intent パスの frontmatter `run` が、`stoppedAdjustRuns` のどれかの slug と一致するときは、この確認では止めずに §1 へ進む。止まった run の再開は、§1 の既存の経路(`capturing-intent` の手順1)が行う。`state.intent` だけが一致するときは、`capturing-intent` の `references/active-run-check.md` の手順1と同じに、再開するかを人に確かめる。
      - それ以外は run を作らずに止まる。`stoppedAdjustRuns` の run には、slug・intent パス・止めた時点のフェーズを示し、その run を intent のパスで `/codiel:run` して再開し adjust を終えるところまで進めるか、捨てるなら `codiel-state reopen --slug <slug> --to <adjust 以外のフェーズ>` の後に `stop` で止めるよう案内する。`unreadableRuns` の run には、その run の state を人が直すかディレクトリを片付けるよう案内する。どちらにするかは人が決め、オーケストレーターは自分で `reopen` を呼ばない。
 
@@ -135,14 +135,15 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 | `.md` で終わり、空白を含まないトークン1つ | intent パス |
 | それ以外 | 自由記述 |
 
+  - 番号・URL・intent パスの後に、run の進め方の指定だけが続くときは、先頭のトークンで入口を決める。進め方の指定は、規模、Issue の起票、文書だけで終えるか、除くサブ Issue などであり、依頼の指定として `capturing-intent` に渡す。例: `123 軽量で`。「README.md を直して」のように作るものを述べた文は、自由記述である。
   - URL から Issue 番号を読む条件も、同じ見出しに従う。
   - 上の条件を満たさない URL(PR の URL、別のリポジトリ、別のホスト、環境判定で remote が分からないとき)は、理由を示し、何も書かずに終える。URL らしい入力を自由記述にしない。
   - intent パスのファイルの有無は、`capturing-intent` の `references/entry-branches.md` と `references/carry-over-intent.md` が確かめる。
   - 自由記述は、その文を最初の依頼として、現状の調査から始める。
-- Issue 番号・intent パス・自由記述・省略のどれも `capturing-intent` スキルへつなぎ、重複確認・現状の調査・不足の聞き取り・ドラフト承認・`codiel-state init` までを進める。
+- Issue 番号・intent パス・自由記述・省略のどれも `capturing-intent` スキルへつなぎ、重複確認・現状の調査・振る舞いの定義・`codiel-state init` までを進める。
 - 入口の intent パスに対応する未終端の run(frontmatter `run` または `state.intent` が一致する run)が見つかったときは、`references/resume.md` に従って `state.phase` から再開する。`state.intent` だけで当たった run は、再開前に slug・intent パス・現在フェーズを示してユーザーに確認する。
 - 入口の intent パスの run が止まっているとき(`stopped`・`awaiting_outcome`・`completed`・`rejected`、または古い置き場の run)は、`capturing-intent` の手順1が `references/carry-over-intent.md` で判定し、`references/resume.md` の「止まった run の再開」に従う。
-- 承認ゲートで「終える」(intent-only)が選ばれたら `close` で `completed` にして終え、「続行」が選ばれたら intent を `passed` にして discuss 以降を進める。
+- 依頼が文書だけ残して終えること(intent-only)なら `close` で `completed` にして終え、ほかは intent を `passed` にして、人の返答を待たずに discuss 以降を進める。
 
 ## 2. フェーズ進行表
 
@@ -155,7 +156,7 @@ run ごとに開始時1回だけ手順1・2の4コマンドを対象プロジェ
 
 | フェーズ | 担当と参照先 | ゲートと順序の条件 |
 |---|---|---|
-| [intent] | 本体(現状調査は読み取り単位): `capturing-intent` | ユーザー承認後に `pass-gate` |
+| [intent] | 本体(現状調査は読み取り単位): `capturing-intent` | intent 文書のコミット後に `pass-gate`。承認は待たない |
 | [discuss] | 本体: `preparing-design-agendas` で `agenda.md` を作成後、`facilitating-design-discussions` で対話して `discussion.md` に記録 | `complete-phase`(ゲートなし) |
 | [workflow] | 本体(サブ intent ごとの作業は Workflow の中の担当): `references/phase-workflow.md` | `mode` が `workflow` の run だけで進める。全サブのマージの後に `pass-gate` を1回。ほかの run では `init` が `SKIPPED` にするため進めない |
 | [design] | 本体と、書いた後に1回だけのレビュー単位: `writing-design-docs` | `design.md` 執筆後、`pass-gate` の前に `facilitating-design-discussions` の「設計ウォークスルー」を行い、レビューの指摘の反映を済ませてから `pass-gate` |
