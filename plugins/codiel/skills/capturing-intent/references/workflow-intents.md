@@ -119,7 +119,7 @@ run が `stopped` で、`mode` が `workflow` で、進みの表にサブが1件
 2. 次のどれかに当たるときは、当たった intent と直し方を示し、直してからやり直すよう伝えて終える。
    - 進みの表のサブの intent 文書が、進みの表の `intent` のパスに無い。直し方は、文書をそのパスに戻すことである。
    - 進みの表のサブの intent の `parent` が `<親>` でない。直し方は、`parent` を `<親>` に戻すことである。
-   - frontmatter の `parent` が `<親>` で、`status` が `done`・`abandoned`・`withdrawn` のどれでもない intent に、進みの表に無いものがある。`codiel(adjust):` のコミットで加えられた intent は、再開した後の workflow フェーズが登録するので、これに数えない。この再開ではサブを足さない。直し方は、その intent の `parent` を外すか、`status` を `withdrawn` にすることである。
+   - frontmatter の `parent` が `<親>` で、`status` が `done`・`abandoned`・`withdrawn` のどれでもない intent に、進みの表に無いものがある。`codiel(adjust):` か `codiel(discuss):` のコミットで加えられた intent は、再開した後の workflow フェーズが登録するので、これに数えない。この再開ではサブを足さない。直し方は、その intent の `parent` を外すか、`status` を `withdrawn` にすることである。
    - 進みの表のサブの `depends` が、進みの表に無い slug を指すか、循環する。直し方は、`depends` を直すことである。
 3. run の `status` と `stopReason`、進みの表のサブの一覧とマージ済みかどうかを示し、AskUserQuestion で「再開する」「やめる」を聞く。「やめる」なら、何もせずに終える。依頼で除くよう指定されたサブは、再開した後に `orchestrating-runs` の `references/phase-workflow.md` の「サブを外す」で外す。マージ済みで外せないサブ、この再開で使えない指定、取り込まれないサブ Issue があれば、質問文に書く。
 4. `orchestrating-runs` の `references/resume.md` の「止まった run の再開」の手順1・3〜5に従って、戻り先を決めて片付ける。`mode` は `workflow` のままにする。

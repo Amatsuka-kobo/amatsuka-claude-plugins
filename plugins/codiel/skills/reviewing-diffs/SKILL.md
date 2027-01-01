@@ -13,7 +13,7 @@ implement フェーズの保守性のレビュー、review フェーズ、fix-lo
 - intent 文書(`docs/intents/**`)の `## TOBE`、`design.md`(軽量では intent と `dev-plan.md`)、`<testsDir>/**` の該当 `spec.md`・`cases.md` と `tests` に記録されたテストコード、関係領域の持続層(`docs/intents/domains/<領域>.md`)の `## 意図的な制約`、`docs/intents/domains/*.md` の全ファイルの `## 見送った所見`、および渡された観点ファイルを読む。
 - `git diff <base>...<branch> -- ':(exclude,glob)<testsDir>/**/reports/**'` で E2E レポートを除いた diff を取得し、サンプリングせずに全ファイルを読む。
 - 指定された観点に当たる変更について、未達方向(基準文書にあるのに diff に実装が無い)と逸脱方向(基準文書に無い振る舞い・API・スキーマ変更が追加されている)の両方を確かめる。文書に根拠が無い個人の好みの指摘は low 止まりとする(security 観点は `references/security.md` に従う)。
-- intent の `## TOBE` の振る舞い(`### 変えない振る舞い` の項目を含む)を diff が満たすか確かめ、未達は severity high にする。`design.md` が `## TOBE` と食い違うときは `## TOBE` を正とし、食い違いを所見に挙げる。ただし、`design.md` が `discussion.md` の決定に基づくと示す箇所は、その決定を正とし、実装の未達にせず、`## TOBE` を決定に合わせて直す所見にする。
+- intent の `## TOBE` の振る舞い(`### 変えない振る舞い` の項目を含む)を diff が満たすか確かめ、未達は severity high にする。`design.md` が `## TOBE` と食い違うときは `## TOBE` を正とし、食い違いを所見に挙げる。ただし、`design.md` が `discussion.md` の決定に基づくと示す箇所は、その決定を正とし、`## TOBE` との食い違いを所見に挙げない。
 - `## TOBE` の振る舞いのうち、対応するテストが無いものは、満たすことを確認した方法を完了報告に書く。保守性の観点(`maintainability`)のレビューでは書かない。
 - `## 見送った所見` のエントリと `target`・`finding` が同じ指摘は、所見に出さずに完了報告へ書く。`reason` を覆す新しい根拠(見送った理由の前提を崩すコードの変更、critical・high に当たる影響など)があるときと、base に無い問題をこの diff が新しく作ったときは所見に出し、その根拠を「根拠」欄に書く。`target` のコードが変わっただけでは根拠にしない。
 - 契約が intent として渡した文書の数と frontmatter の `parent` で、次の3つのどれか1つに分ける。`docs/intents/domains/` と `docs/intents/design/` の文書は数えない。

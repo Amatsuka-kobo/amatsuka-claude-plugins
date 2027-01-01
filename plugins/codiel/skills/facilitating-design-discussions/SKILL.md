@@ -32,6 +32,7 @@ discuss フェーズの進行と `<runsDir>/<slug>/discussion.md` への合意�
 「状態: 決定」の論点を、一括採用で決めたものも含めて、`../../references/intent-format.md` の書式で intent 文書に書く。
 
 - 決定が `## TOBE` の記述と違うか、`## TOBE` に無い振る舞いを決めたときは、`## TOBE` を決定に合わせる。
+- 決定が `## 実装方針` の記述と違うときは、`## 実装方針` を決定に合わせる。
 - 今回行わないと決めた内容は `## 非スコープ` に書く。
 - 決定した論点を `## 合意済み事項` に1行ずつ書く。同じ論点の行があれば書き換える。
 - 決定した `## 未確定事項` の項目を消し、未決の項目は残す。
@@ -42,6 +43,7 @@ discuss フェーズの進行と `<runsDir>/<slug>/discussion.md` への合意�
 - 決定を、親と、その振る舞いを受け持つサブの両方の intent 文書に反映する。
 - 受け持つサブの無い振る舞いが増えたときは、今あるサブに割り当てるか、`capturing-intent` の `references/workflow-intents.md` の「共通の決まり」に従って新しいサブ intent を書く。
 - サブ全体を今回行わないと決めたときは、そのサブの `status` を変えずに残す。workflow フェーズで登録した後に、`orchestrating-runs` の `references/phase-workflow.md` の「サブを外す」で外す。
+- マージ済みのサブが受け持つ振る舞いを変えるときは、`orchestrating-runs` の `references/adjust.md` に従い、adjust で成果物も直す。
 
 ## discussion.md の書式
 
@@ -68,6 +70,7 @@ discuss フェーズの進行と `<runsDir>/<slug>/discussion.md` への合意�
 - `agenda.md` が無く、`discussion.md` に「論点なし」の記録があるときは discuss を終えて design へ進む。
 - `agenda.md` があり、`discussion.md` が無いか「状態: 未決」の論点が残るときはチェックリスト3に戻り、未決の論点を本文で説明し直してから聞く。
 - 全論点が決定済みのときは最終確認から再開する。
+- discuss を通した run が `reopen` で discuss をやり直すときは、前回の決定を `discussion.md` に残す。増えた論点とユーザーが見直したい論点だけを議論し、最終確認では前回の決定も一覧に含める。
 
 ## 待機
 

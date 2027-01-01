@@ -45,7 +45,7 @@ digraph facilitating_design_discussions {
   more [label="未提示の論点が残る?", shape=diamond];
   bulk [label="残り全論点に推奨案を\n採用として記録", shape=box];
   confirm [label="決定の表(論点/決定/理由)\n+未決の箇条書きを提示\n最終確認", shape=diamond];
-  reflect [label="決定を intent 文書に反映\n(TOBE/非スコープ/合意済み事項/\n未確定事項/変更履歴)", shape=box];
+  reflect [label="決定を intent 文書に反映\n(TOBE/実装方針/非スコープ/\n合意済み事項/未確定事項/変更履歴)", shape=box];
   commit [label="agenda.md/discussion.md/intent 文書を\n1つのコミットにまとめる\ncomplete-phase discuss --slug <slug>", shape=ellipse, style=filled, fillcolor="#ccffcc"];
 
   read -> overview -> mode;
