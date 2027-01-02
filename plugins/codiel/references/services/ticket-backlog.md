@@ -31,7 +31,7 @@
 
 ## 課題を読む
 
-次のコマンドで、タイトル・状態・カテゴリー・本文・親の ID と、人が書いたコメントを読む。2つ目のコマンドは、作成者のメールアドレスと、`content` が null の変更の記録を除いて出力する。`count` は除く前の件数なので、100のときは `--min-id <lastId>` を加えて続きを読む。`bee issue view --comments` は先頭の20件だけで、本文のバッククォートを崩すので使わない。
+次のコマンドで、タイトル・状態・カテゴリー・本文・親の ID と、コメントを読む。2つ目のコマンドは、作成者のメールアドレスと、`content` が null の変更の記録を除いて出力する。`count` は除く前の件数なので、100のときは `--min-id <lastId>` を加えて続きを読む。`bee issue view --comments` は先頭の20件だけで、本文のバッククォートを崩すので使わない。
 
 ```bash
 bee issue view <課題キー> --json issueKey,summary,status,description,category,parentIssueId

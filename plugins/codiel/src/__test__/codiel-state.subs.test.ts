@@ -176,12 +176,21 @@ test("sub-add と --sub は、標準の run では使えない", () => {
   expect(get.err).toMatch(/mode が workflow の run でだけ/)
 })
 
-test("sub-add は、workflow フェーズを始めた後は使えない", () => {
+test("sub-add は、workflow フェーズの途中でも使え、通した後は使えない", () => {
   const root = withSubWorktree()
   expect(run(root, ["start-phase", "workflow", "--slug", "demo"]).code).toBe(0)
-  const r = subAdd(root, "sub-b")
-  expect(r.code).toBe(1)
-  expect(r.err).toMatch(/workflow フェーズを始める前にだけ/)
+  const during = subAdd(root, "sub-b", ["--depends", "sub-a"])
+  expect(during.code, during.err).toBe(0)
+  expect(run(root, ["mark-ask", "workflow", "--slug", "demo"]).code).toBe(0)
+  const asking = subAdd(root, "sub-c")
+  expect(asking.code).toBe(1)
+  expect(asking.err).toContain("resume --slug demo")
+  const st = readParent(root)
+  st.phases.workflow.status = "passed"
+  fs.writeFileSync(statePath(root, "demo"), JSON.stringify(st))
+  const after = subAdd(root, "sub-c")
+  expect(after.code).toBe(1)
+  expect(after.err).toMatch(/workflow フェーズを通した後/)
 })
 
 test("--sub は、進みの表に無い slug と、--sub を受けないコマンドを拒否する", () => {

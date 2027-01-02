@@ -1,6 +1,6 @@
 # Codiel 👀🌿
 
-ユーザーの要望を聞き取って固定した intent(意図)を起点に、設計・開発・PR起票・レビューまでを
+チケットやユーザーの要望から成果物の振る舞いを定義し、それを書いた intent(意図)を起点に、設計・開発・PR起票・レビューまでを
 一気通貫で行うオーケストレーターです。
 
 ## 動作要件
@@ -84,7 +84,7 @@ Codiel は `docs/intents/design/` にも持続層を持ちます。run で決ま
 
 `basicDesignDir` の下に成果物が既にあるプロジェクトでは、置き場がその側に切り替わります。`.codiel/config.json` の `basicDesignDir`(無ければ `docs/design`)の下にファイルが 1 つでもあれば、intent-sync は種別ごとの成果物を編集して更新し、成果物が無い種別は `basicDesignDir` の側に、同じ種別の形式で新しく作ります。その場合、`docs/intents/design/` には書きません。基本設計の成果物を別の場所に置いているときは、`basicDesignDir` に repoRoot からの相対パスを書いてください。
 
-サービスと連携する run では、Codiel が対応する Issue と PR にラベル `codiel` を付けます(Backlog は課題のカテゴリーだけ)。ラベルは、`/codiel:init` と intent の確定時には承認を得て作ります。pr フェーズの push の前と workflow フェーズの始めにラベルが無ければ、確認せずに作ります。Issue 番号から始めた run では、ラベルがあれば Issue に聞かずに付けます。GitHub の run の中の PR は `gh pr create --label codiel` で作り、ラベルの無い PR の作成は hooks が拒否します。ラベルを作れないときは、作り直すか、自分で用意してから続けるか、run を中止するかを聞きます。Codiel の手順にラベルの無いまま PR を作る道はありません。`gh api`・`curl`・hub などで PR を作る操作は、ラベルを付けられないので run の中では拒否します。後続の作業として triage で起票する Issue には付けません。
+サービスと連携する run では、Codiel が対応する Issue と PR にラベル `codiel` を付けます(Backlog は課題のカテゴリーだけ)。ラベルは、`/codiel:init` では承認を得て作り、intent フェーズでは Issue の起票を頼まれたときだけ、確認せずに作ります。pr フェーズの push の前と workflow フェーズの始めにラベルが無ければ、確認せずに作ります。Issue 番号から始めた run では、ラベルがあれば Issue に聞かずに付けます。GitHub の run の中の PR は `gh pr create --label codiel` で作り、ラベルの無い PR の作成は hooks が拒否します。ラベルを作れないときは、作り直すか、自分で用意してから続けるか、run を中止するかを聞きます。Codiel の手順にラベルの無いまま PR を作る道はありません。`gh api`・`curl`・hub などで PR を作る操作は、ラベルを付けられないので run の中では拒否します。後続の作業として triage で起票する Issue には付けません。
 
 run で起きた失敗は、領域ファイルの `## 失敗の記録` に残します。記録するのは、
 完了後に不具合を incident として申告したときと、review で設計時に想定していなかった漏れが見つかったときです。
@@ -107,19 +107,20 @@ fix-loop で採った修正判断と、run の中で人に聞かず決めた判�
 - 領域ファイルの制約のキーは `constraint`・`reason`・`sourceIntent` になりました。日本語のキーで書かれた
   既存の制約と、`[ADR 候補]` の印が付いた制約は、そのまま通常の制約として読まれます。
 
-### `/codiel:run [--workflow] [<Issue番号> | <IssueのURL> | <intentパス> | <やりたいこと>]`
+### `/codiel:run [--workflow] [<Issue番号> | <IssueのURL> | <intentパス> | <やりたいこと>] [<規模や起票の指定>]`
 
-引数を省略するとユーザーへの聞き取りから、Issue 番号(Backlog では課題キー)または Issue の URL を渡すと Issue の内容を intent の原文の
-入力として、intent 文書のパスを渡すとその内容から、やりたいことを文で渡すとその文を原文として聞き取りから、それぞれ run を開始・再開します。未完了の
+Issue 番号(Backlog では課題キー)か Issue の URL、intent 文書のパス、やりたいことを書いた文のどれかを渡すと、その内容から
+run を開始・再開します。番号・URL・パスの後には、`123 軽量で` や `--workflow 123 #130 は除いて` のように、規模、Issue の起票、
+文書だけで終えるか、除くサブ Issue などの指定を続けて書けます。引数を省略すると、会話から作るものを読み取り、分からないときだけ聞きます。未完了の
 run があれば自動的に再開します。人の確認を待って `awaiting_human` になっている run も未完了に含みます。内部では `orchestrating-runs` スキルの手順に従い、
 以下のフェーズを順に進めます(各フェーズは、成果物を確かめて `codiel-state` で通してから次に進みます)。
 
 ```
-[intent]        TOBE を聞き取り ASIS(現状調査)と突き合わせ、intent 文書
-                 docs/intents/<slug>.md に確定(連携するサービスは
-                 このフェーズより前に決める)
-[discuss]        論点リストを基にユーザーとディスカッションし、設計方針・スコープを合意
-                 (合意は discussion.md に記録。軽量な run では skip)
+[intent]         チケットとプロジェクトを調べて現状(ASIS)を書き、成果物の振る舞い(TOBE)を定義して、
+                 intent 文書 docs/intents/<slug>.md に確定。承認を待たずに次へ進む
+                 (連携するサービスはこのフェーズより前に決める)
+[discuss]        論点リストを基にユーザーとディスカッションし、仮に決めた振る舞い・設計方針・スコープを合意
+                 (合意は discussion.md に記録し、intent 文書にも反映。軽量な run では skip)
 [workflow]       `--workflow` の run だけで進める。親 intent を分けたサブ intent ごとに、design から
                  サブ PR までを Workflow で並列に進め、レビューと修正の後に親ブランチへ入れる
                  (標準の run では skip。`--workflow` の run では、下の design から implement までを
@@ -129,7 +130,7 @@ run があれば自動的に再開します。人の確認を待って `awaiting
                  データを失う失敗が起きたときの振る舞いを書く(軽量な run と軽量のサブでは intent の実装方針に書く)
 [test-spec ∥ dev-plan]  並列: テスト仕様(spec.md/cases.md)作成・更新 / 開発手順書作成
                  (test-spec は全仕様が揃った後、`pass-gate` の前に 1 回だけレビューし、採った指摘を直す。
-                 受け入れ基準に観測可能な振る舞いの変化が無く、既存のテストの変更も、変更前の振る舞いを固定するテストの追加も要らない run は
+                 TOBE に観測可能な振る舞いの変化が無く、既存のテストの変更も、変更前の振る舞いを固定するテストの追加も要らない run は
                  test-spec と test-code を skip し、
                  test-loop で既存のテストを回帰として回す)
 [test-code]      仕様のディレクトリごとに worktree でテストコードを実装より先に書き、
@@ -142,7 +143,7 @@ run があれば自動的に再開します。人の確認を待って `awaiting
 [test-loop]      記録された全テストと test コマンドの回帰を確認し、NG を修正、全件 green まで反復
                  (broken は原因がテスト側なら保護を外して直し、理由をコミットに残す。
                  プロダクト側なら NG として直し、決められなければ人に聞く)
-[intent-sync]    承認済みの受け入れ基準の変更と、途中で追記された原文を派生文へ反映。持続層と設計資料を更新
+[intent-sync]    run の間に決まった振る舞いの変更と、実装方針などの変更を intent 文書へ反映。持続層と設計資料を更新
 [pr]             コードを置くサービスへ push し、PR(GitLab では Merge Request)を作成
                  (PR の無いサービスでは push だけ、連携しない run では記録だけ)
 [review]         application(画面・API・スキーマ・インフラの変更があるとき)+ 毎回選ぶ doc/security を並列
@@ -156,20 +157,26 @@ run があれば自動的に再開します。人の確認を待って `awaiting
                  無ければ本文は intent 草案の形。課題を置くサービスが無ければ intent 草案を書く)。
                  ほかは見送り、理由を記録する
 [adjust]         既定では行わない(`AMATSUKA_CODIEL_ENABLE_ADJUST_PHASE` で有効にする)。人と AI が
-                 run の規則に縛られずに会話し、修正や Issue の起票をする。終えるときは AI がやり直す
-                 フェーズを提案し、人が決める。必ず人を待つ
-[finalize]       intent の原文(`## ASIS`/`## TOBE`)の要望ごとに達成/未達/要確認/持ち越しを判定し、
-                 持ち越しを除いてすべて達成のときだけ intent の status を done にして run を終了。
+                 run の規則に縛られずに会話し、修正や Issue の起票をする。人が終わりを告げるまで待つ。
+                 どのフェーズの途中でも、発言で割り込める。割り込みでは、作成済みの成果物を
+                 直し終えたら、割り込む前の続きから再開する
+[finalize]       intent の `## TOBE` の振る舞いごとに達成/未達/要確認を判定し、
+                 すべて達成のときだけ intent の status を done にして run を終了。
                  報告は、人の判断が必要な事柄と人が次に行う操作だけ。PR がマージかクローズ済みなら、
                  push も新しい PR の作成もせず、コミットを run ブランチに残す
                  (結末は、次の `/codiel:run` か `/codiel:test` の起動時に、PR のマージ/クローズを確かめて記録)
 ```
 
-Issue 番号を渡した場合、本文に `<!-- intent:v2 -->` を持つ Issue は確定済みの intent として、
-`<!-- intent:v1 -->` を持つ Issue は聞き直しが要る intent として取り込みます。マーカーが無い
-Issue は本文を原文としてそのまま記録します。triage が起票した Issue のように
-`<!-- intent:v2 -->` と `<!-- codiel:generated -->` の両方を持つ Issue は、本文を派生文の初稿にし、
-直す内容の確認と原文の聞き取りをします。
+intent 文書の `## TOBE` には、成果物の振る舞いを、満たしたかを YES か NO で判定できる文で1つずつ書きます。
+テストのケースとレビューと完了の判定は、この振る舞いを基準にします。`## ASIS` には、チケットとプロジェクトを
+調べて分かった現状を書きます。
+
+Issue 番号を渡すと、本文とコメントを読んで現状と振る舞いを書きます。本文に `<!-- intent:v3 -->` を持つ
+Issue は、各セクションを intent 文書の初稿にします。`<!-- intent:v2 -->` か `<!-- intent:v1 -->` を持つ
+Issue も、前の書式の対応するセクションから初稿を作ります。
+
+1.5 までの書式(`intent: v2`)で書いた intent 文書は、書き換えずにそのまま使えます。`intent: v1` の文書は、
+run を始めるときに Codiel が新しい書式へ直します。
 
 Claude が自分の判断で `/codiel:run` を起動し、依頼が README や設計書のような文書の作成・編集だけのときは、
 state もブランチも作らずに抜け、run の外で文書を直します。指示書(`CLAUDE.md`・`SKILL.md` など)と intent 文書は
@@ -181,11 +188,16 @@ intent 文書の frontmatter の `language`(`ja`・`en` など)に記録しま�
 見出しの構成はどの言語でも同じです。既にある文書には、その文書の言語のまま追記します。
 hook とスクリプトのメッセージは日本語のままです。
 
-intent の承認では、ドラフトを先にファイルへ書き、会話には目的・要求・受け入れ基準の要点を1行ずつと
-ファイルのパスだけを示します。全文はファイルを開いて読めます。承認は選択肢で答え、中止するとこのセッションで
-新しく作ったドラフトを消します。既にある intent 文書から始めたときは、承認まで元のファイルを書き換えません。
+intent 文書の承認は求めません。Claude は依頼に最も合う解釈で振る舞いを定め、規模も自分で決めて intent 文書を書きます。
+intent フェーズの終わりに、振る舞いの一覧・規模とその理由・未確定の事項・文書のパスを会話に示し、返答を待たずに進みます。
+違う点があれば、そのまま発言してください。discuss で議論するか、adjust に割り込んで直します。規模は、run を始める
+依頼に「軽量で」「標準で」と書けば、そのとおりになります。Workflow モードでは親は常に標準で、指定はサブの規模になります。
+run の途中では規模を変えられません。変えるときは、run を止めて、戻り先を intent にして再開してください。intent フェーズで Issue を起票するのと、intent 文書だけを残して終えるのは、
+依頼で頼んだときだけです。
 
-discuss では、論点ごとに背景・選択肢の比較表・推奨案と理由を本文に示してから質問します。最初の進め方の問いで
+discuss では、未確定の事項に加えて、Claude が仮に決めた振る舞いのうち、別の選択でも依頼を満たせるものを論点にします。
+決まった内容は、議論の記録と同じコミットで intent 文書に反映します。論点が無いときは、聞かずに進みます。
+論点ごとに背景・選択肢の比較表・推奨案と理由を本文に示してから質問します。最初の進め方の問いで
 「すべて推奨案で進める」を選んだときは、論点の一覧(背景と推奨案と理由)だけを示します。決まった方針は「論点・決定・理由」の表と
 未決の論点の箇条書きで示します。design のウォークスルーでは、設計書を discuss の決定と照らして1回レビューし、
 採った指摘を直してから、方針で決めた事柄を同じ列の表で、変更対象やリスクなどを1行ずつの箇条書きで示します。
@@ -195,7 +207,7 @@ discuss では、論点ごとに背景・選択肢の比較表・推奨案と理
 
 #### 成果物の確かめ方とコミットの時点
 
-各フェーズの成果物は、人の承認とレビューで確かめます。intent・discuss は人が承認し、design は1回だけレビューします。ただし、軽量な run は discuss と design を skip するので discuss の承認も design のレビューもなく、Workflow モードのサブの design も、レビューしません。test-spec は全仕様が揃った後に、test-code は全ディレクトリのマージ後に、それぞれ1回だけレビューし、採った指摘を直します。実装の差分は、implement の全ステップの後に保守性の観点で1回だけレビューして採った指摘を直し、review フェーズの4つの観点(application・doc・security・generic)と、続く fix-loop で確かめます。秘密情報の混入と取り消せない操作は、security 観点が差分の文脈から所見にします。
+各フェーズの成果物は、discuss での人との合意とレビューで確かめます。intent 文書は承認を取らずに確定し、design は1回だけレビューします。ただし、軽量な run は discuss と design を skip するので discuss の合意も design のレビューもなく、Workflow モードのサブの design も、レビューしません。test-spec は全仕様が揃った後に、test-code は全ディレクトリのマージ後に、それぞれ1回だけレビューし、採った指摘を直します。実装の差分は、implement の全ステップの後に保守性の観点で1回だけレビューして採った指摘を直し、review フェーズの4つの観点(application・doc・security・generic)と、続く fix-loop で確かめます。秘密情報の混入と取り消せない操作は、security 観点が差分の文脈から所見にします。
 
 コミットの時点は、フェーズの種類で決まります。コード系フェーズ(workflow・test-code・implement・test-loop・fix-loop)の成果物は、E2E のレポートを含めて `pass-gate` の前にコミットします。文書のフェーズのうち design・test-spec・dev-plan・intent-sync の成果物は、`pass-gate` の直後にコミットします。intent と discuss は、それぞれの手順が決める時点でコミットします。`pass-gate` は通した時点の HEAD を記録し、次のフェーズの `start-phase` が、その後に想定外のコミットが入っていないかを確かめます(連続性の検査)。コード系フェーズの後は、HEAD が同じであることを求めます。文書のフェーズの後は、run の文書・テスト仕様・intent 文書・持続層・設計資料のコミットだけを許します。workflow フェーズの開始では、discuss の文書と intent 文書のコミットだけを許します。外れたときは、コミットを残すなら `stop` の後に `reopen --to <フェーズ>` でそのフェーズをやり直します。残さないなら、コミットを取り消してから続けます。
 
@@ -209,16 +221,17 @@ finalize を通した run は、`awaiting_outcome` で止まります。次の `
 
 #### 人に確認する場面
 
-run が止まらずに進む間に人が関わるのは、intent の承認・discuss・ベースブランチへのマージの3つです。intent の承認には聞き取りと intent フェーズの問いを、discuss には design で見つかった discuss の決定や持続層の制約との衝突の再協議を含みます。このほかに残る確認は、次の種類です。
+run が止まらずに進む間に人が関わるのは、discuss とベースブランチへのマージの2つです。軽量な run では、マージだけです。discuss には、design で見つかった discuss の決定や持続層の制約との衝突の再協議を含みます。このほかに残る確認は、次の種類です。
 
 | 種類 | 主な場面 |
 | --- | --- |
-| 再開と復旧 | 再開する run と戻り先のフェーズ、連携するサービスの変更、ほかの未完了の run の終端、`.codiel/worktrees/` の外の worktree の削除 |
+| 始める対象を決められないとき | 引数が無く会話からも作るものが分からないとき、既存の intent と重なるとき、同じ Issue の run が止まっているか PR の結末を待っているとき、サブ intent のパスを渡されたとき、進行中の標準の run に `--workflow` を付けたとき、親の候補になる intent が複数あるとき |
+| 再開と復旧 | 再開する run と戻り先のフェーズ、進行中の run を止めて文書だけを直すか、達成済みの intent でもう一度進めるか、連携するサービスの変更、ほかの未完了の run の終端、`.codiel/worktrees/` の外の worktree の削除 |
 | 待ちを捨てて止める操作 | 委譲の完了を待たずに止める `--abandon-waits`、待ちが残る間の adjust への割り込み |
 | run 開始前の未コミットの変更 | コミットしてから始めるか、退避するか、持ち越すか |
 | 読めないドメインマップ | run の開始前か再開時に、担当範囲を持たせずに進めるか、マップを直すか |
-| 記録から答えが出ないときの問い | 作業者が判断できずに返したとき、委譲や環境の失敗が続いたとき、test-loop の broken の原因がテストとプロダクトのどちらにあるか決められないとき、Workflow モードのサブが返した問い、intent-sync の反映内容と持続層の記述の改訂・削除、finalize で派生文や設計・実装が intent の原文と食い違うとき、設計資料の対象や形式を決められないとき |
-| 原文の要望を変える判断 | run の差分が持続層の制約と食い違い、intent の原文に合意を足して制約を改訂するかを決めるとき |
+| 記録から答えが出ないときの問い | 作業者が判断できずに返したとき、委譲や環境の失敗が続いたとき、test-loop の broken の原因がテストとプロダクトのどちらにあるか決められないとき、Workflow モードのサブが返した問い、intent-sync の持続層の記述の改訂・削除、finalize で設計・実装が `## TOBE` と食い違うとき、設計資料の対象や形式を決められないとき |
+| `## TOBE` の振る舞いを変える判断 | run の差分が持続層の制約と食い違い、intent に合意を足して制約を改訂するかを決めるとき |
 | 人の操作でしか直らない失敗 | `codiel` ラベルを作れないとき、認証切れなどで push や PR の作成が失敗したとき、未解決のスレッドでマージできないとき、Workflow の起動の失敗 |
 | hook の確認 | hook が確認か拒否を返したとき |
 
@@ -226,59 +239,47 @@ run が止まらずに進む間に人が関わるのは、intent の承認・dis
 
 - 作業者が判断できずに返したときと、委譲や環境の失敗が続いたとき
 - Workflow モードでサブが返した問い
-- intent-sync での反映内容の確認と、持続層の記述の改訂・削除の案
-- finalize で、派生文や設計・実装が intent の原文と食い違うとき
+- intent-sync での、持続層の記述の改訂・削除の案
+- finalize で、設計・実装が `## TOBE` と食い違うとき
 
-認証切れのように人の操作でしか直らない失敗、原文の要望そのものを変える判断、hook が確認か拒否を返した問いは、相談せずに聞きます。
+認証切れのように人の操作でしか直らない失敗、`## TOBE` の振る舞いを変える判断、hook が確認か拒否を返した問いは、相談せずに聞きます。
 
-pr フェーズの前に run の外のファイルが残るときは、聞かずに残したまま進み、finalize の結果レポートに一覧します。そのファイルはコミットにも PR にも入りません。Workflow モードのサブの worktree はマージの後に消えるので、残ったファイルは `.codiel/runs/<slug>/subs/<サブ>/reports/outside-files/` にコピーします。test-code で作業者が `cases.md` の誤りを報告したときは、Claude が受け入れ基準と設計書に照らして直すかを決め、`reports/decisions.md` に残します。
+pr フェーズの前に run の外のファイルが残るときは、聞かずに残したまま進み、finalize の結果レポートに一覧します。そのファイルはコミットにも PR にも入りません。Workflow モードのサブの worktree はマージの後に消えるので、残ったファイルは `.codiel/runs/<slug>/subs/<サブ>/reports/outside-files/` にコピーします。test-code で作業者が `cases.md` の誤りを報告したときは、Claude が `## TOBE` と設計書に照らして直すかを決め、`reports/decisions.md` に残します。
 
 run の途中でフェーズを止めて聞く場面では、オーケストレーターが `mark-ask` で run を `awaiting_human` にしてから AskUserQuestion で聞き、答えを受けて `resume` で再開します。問いには、続ける答えのほかに「中止」を入れます。「中止」を選ぶと、片付けの後に run を止めます。次の場面は、この流れに当たりません。
 
-- intent の承認と、ドメインごとの担当範囲を持たせずに進めてよいか(unscoped)の確認は、run の作成や再開の前に聞くので、`mark-ask` を使いません。intent の承認で中止すると、このセッションで新しく作ったドラフトだけを消します。
-- adjust の間は `mark-ask` を使えないので、AskUserQuestion だけで聞きます。戻り先の問いも同じです。
+- intent フェーズに残る確認と、ドメインごとの担当範囲を持たせずに進めてよいか(unscoped)の確認は、run の作成や再開の前に聞くので、`mark-ask` を使いません。
+- adjust の間は `mark-ask` を使えないので、AskUserQuestion だけで聞きます。
 
 #### 止まった run の再開(`reopen`)
 
-1つの run は `.codiel/runs/<slug>/state.json` を1つだけ持ちます。1.2 までの try(`try-<n>/`)は廃止しました。再開できるのは、`stopped` の run と、finalize の後で PR の結末を待つ `awaiting_outcome` の run です。止まった run には `/codiel:run` が `codiel-state reopen` を呼び、同じ state のまま戻り先のフェーズから再開します。`awaiting_outcome` の run は、PR が開いている間(PR の無い run では、git の履歴から取り込みを確かめられない間)だけ、adjust に戻します。`completed` と `rejected` の run は、新しい slug の intent で始めてください。例外は、intent だけを残して終えた run です。同じ intent から本来の run を始められます。
+1つの run は `.codiel/runs/<slug>/state.json` を1つだけ持ちます。1.2 までの try(`try-<n>/`)は廃止しました。再開できるのは、`stopped` の run と、finalize の後で PR の結末を待つ `awaiting_outcome` の run です。止まった run には `/codiel:run` が `codiel-state reopen` を呼び、同じ state のまま戻り先のフェーズから再開します。`awaiting_outcome` の run は、PR が開いている間(PR の無い run では、git の履歴から取り込みを確かめられない間)だけ、adjust に戻します。`completed` と `rejected` の run は、新しい slug の intent で始めてください。例外は、intent だけを残して終えた run です。同じ intent から本来の run を始められます。文書だけを直したいときは、intent のパスの後に「文書だけ直して」と書いてください。PR の結末を待つ run を除き、run の状態を変えずに文書を直します。
 
 - フェーズを戻すと、戻す前の state と戻したフェーズの記録は `rewinds/<m>/` へ移り、`reports/` のファイルの番号は続きから数えます。
 - 戻した後は、戻した時点の HEAD を、連続性の検査の起点にします。ブランチに残ったコードのコミットは、検査の対象にしません。残ったコードには、adjust で直したコードも含みます。
 
 #### adjust フェーズ
 
-adjust は、triage の後に置いたフェーズです。run の規則に縛られずに人と AI が会話し、修正と Issue の起票ができます。人が終わりを告げるまで待ちます。
+adjust は、run の規則に縛られずに人と AI が会話し、修正と Issue の起票ができるフェーズです。triage の後に入るほか、どのフェーズの途中でも発言で割り込めます。
 
 triage の後の adjust は既定で無効で、run はそのまま finalize へ進みます。行うには、環境変数 `AMATSUKA_CODIEL_ENABLE_ADJUST_PHASE` に `1`・`true`・`on` のどれかを設定して、Claude Code を起動します。値は run を作るときにだけ読んで `state.json` に記録するので、途中で変えてもその run の進み方は変わりません。この値を記録していない run(1.4 以前で作った run)は、triage の後に adjust を行います。
 
 発言で割り込んだときと、PR 待ちの run を再開したときは、値に関係なく adjust に入ります。triage まで済んだ run を `stop` して再開し、戻り先に adjust を選んだときも同じです。
 
 - 修正は `codiel(adjust): <要約> (<slug>)` でコミットします。adjust の間は、`git push` と PR の作成を hook が拒みます。PR の作成を拒むのは GitHub だけです。
-- adjust の途中で `stop` した run があるうちは、hook がその run の作業ツリーからの push と PR の作成を、ブランチを問わず拒みます。別の run も始められません。adjust で入れたコミットを、`adjust-end` の検査の前に出させないためです。AI はこの拒否を受けると、自分で再開せずに人へ伝えます。
+- adjust の途中で `stop` した run があるうちは、hook がその run の作業ツリーからの push と PR の作成を、ブランチを問わず拒みます。別の run も始められません。直しかけの変更を PR へ出さないためです。AI はこの拒否を受けると、自分で再開せずに人へ伝えます。
   - 解除するには、その run の intent のパスで `/codiel:run` を実行して再開し(戻り先は人が決めます)、`adjust-end` で adjust を終えます。adjust の途中でもう一度 `stop` すると、同じ拒否に戻ります。
   - 再開せずに捨てるときは、`codiel-state reopen --slug <slug> --to <adjust 以外のフェーズ>` の後に `stop` で止めます。adjust で入れたコミットの印(`adjustBaseHead`)が消えます。
   - 進行中の run が別にあると再開できないので、先にその run を止めます。止めた adjust の run が2つ以上あるときは、1つずつ上のどちらかで片付けます。
   - state.json を読めない run も、止めた adjust の run かを確かめられないので同じに扱います。その run の state を直すか、run のディレクトリを片付けるまで拒みます。
   - run ブランチを消していると再開できません。`git switch -c codiel/<slug> <ブランチを消す前のコミット>` で作り直してから再開します。
 - どのフェーズの途中でも、待っている問いへの答えでない発言で adjust に割り込めます。対象は、run の成果物か進め方を変える要望です。進み具合の質問や「続けて」は、割り込みに当たりません。答えか割り込みか迷うときは、どちらとして扱うかを聞きます。合図はスキルの文面で見分けるので、答えと取り違えたときは adjust に入りません。
-- 割り込みで足した要望は、intent の原文の末尾へ追記します。作業中のフェーズか人の確認を待っている間の割り込みは、adjust の間にコミットします。フェーズの間の割り込みは、`continue` で戻るときだけ、コミットせずに残して次のフェーズの `start-phase` の後にコミットし、フェーズ名で戻すときは `adjust-end` の前にコミットします。詳細は `skills/orchestrating-runs/references/adjust.md` の「原文の追記」にあります。
-- 終えるときは、変えたものから成果物が古くなった最も早いフェーズを、AI が戻り先として提案します。人が決めると、`adjust-end` がそのフェーズを戻します。変えたものが会話と Issue の起票だけなら、そのまま続けます。
-- PR 待ちから adjust に戻ったときは、直した後に finalize をやり直します。
+- 割り込みで足した要望は、その run に含めます。intent 文書・設計書・テスト・製品のコードのうち作成済みのものを、AI が adjust の中で直します。直し終えたら、割り込む前の続きから再開します。intent フェーズからやり直すことも、戻り先を聞くこともありません。後のフェーズで作る成果物は、そのフェーズが作ります。
+- 今回に含めないと決めた要望は、intent 文書の `## 非スコープ` に記録します。
+- 割り込みの adjust は、直し終えたら人の合図を待たずに終えます。triage の後の adjust と、PR 待ちから戻った adjust は、人が終わりを告げるまで待ち、その後に finalize を行います。
+- 前のフェーズからやり直したいときは、run を止めて再開し、戻り先のフェーズを選びます。
 
-| adjust で変えたもの | 提案する戻り先 |
-| --- | --- |
-| intent の原文に、run に含める要望を足した | intent |
-| 設計の論点・設計書 | discuss・design |
-| サブ intent の分け方(Workflow モード) | workflow |
-| テスト仕様・開発手順書 | test-spec・dev-plan |
-| テストのコード | test-code |
-| 製品のコード | test-loop |
-| Workflow モードの親で、マージ済みのサブの成果物 | test-loop |
-| 持続層の文書 | intent-sync |
-| run の外の文書だけ(README など) | pr |
-| 新しい intent 草案 | triage |
-| run に含めない原文の追記と持ち越しの注記だけ | そのまま続ける |
-| 会話と Issue の起票だけ | そのまま続ける |
+直す範囲と、終える前に通すテストは、`skills/orchestrating-runs/references/adjust.md` の「要望の反映」にあります。
 
 実装フェーズでは、依存関係の無い開発ステップを worktree(`.codiel/worktrees/` 配下の一時ディレクトリ)
 に分けて並列に進めます。ステップは実装を終えたものから run ブランチへマージされ、
@@ -337,9 +338,9 @@ E2E のテストは実行のたびに、仕様のディレクトリの `reports/
 
 | 呼び出し | 動き |
 | --- | --- |
-| `/codiel:run --workflow` | 親 intent を聞き取り、サブ intent への分解の案を示します。親とサブのドラフトをファイルに書いて要点とパスを示し、まとめて承認すると run を始めます |
-| `/codiel:run --workflow <親 intent のパス>` | 既にある親 intent と、それを `parent` に指定したサブ intent から始めます。サブ intent が無ければ、分解の案から進めます |
-| `/codiel:run --workflow <親 Issue の番号>` | 親 Issue と、その子の Issue を取り込んで、親 intent とサブ intent を作ります。課題を置くサービスがあるときに使えます。閉じた子と、別のリポジトリかプロジェクトの子は取り込みません。子どうしの依存は、子の本文の `依存: #12, #13`(Backlog では `依存: PROJ-1, PROJ-2`)の形の行から読みます。Backlog では、親の番号の代わりに課題キーを渡します。GitHub では、Issue の依存の登録からも読みます。子の Issue が無いときは、標準の run を案内して終えます |
+| `/codiel:run --workflow` | 依頼から親 intent を作り、サブ intent へ分解して run を始めます。分解の結果は会話に示し、承認は求めません。1件に収まったときは、標準の run として進めます |
+| `/codiel:run --workflow <親 intent のパス>` | 既にある親 intent と、それを `parent` に指定したサブ intent から始めます。サブ intent が無ければ、分解から進めます |
+| `/codiel:run --workflow <親 Issue の番号>` | 親 Issue と、その子の Issue をすべて取り込んで、親 intent とサブ intent を作ります。取り込む子は聞きません。課題を置くサービスがあるときに使えます。閉じた子、別のリポジトリかプロジェクトの子、依頼で除くよう指定した子は取り込みません。子どうしの依存は、子の本文の `依存: #12, #13`(Backlog では `依存: PROJ-1, PROJ-2`)の形の行から読みます。Backlog では、親の番号の代わりに課題キーを渡します。GitHub では、Issue の依存の登録からも読みます。子の Issue が無いときは、標準の run を案内して終えます |
 
 run は親 intent に1つだけ作られ、親ブランチ `codiel/<親の slug>` で進みます。サブ intent は、サブごとのブランチと worktree で次のように進みます。
 
@@ -350,9 +351,9 @@ run は親 intent に1つだけ作られ、親ブランチ `codiel/<親の slug>
 
 Workflow の中のエージェントは、利用者と対話できません。確認が要るサブは止まり、ほかのサブが進んだ後にまとめて聞かれます。
 
-課題を置くサービスがある run では、承認の後に親 Issue とサブ Issue を起票し、親子としてつなぎます。GitLab の子は task として作ります。Backlog では、プロジェクトの設定で子課題を使えるようにしておいてください。親 Issue には `codiel` と `story`、サブ Issue には `codiel` と `subtask` のラベルを付けます。ラベルが無ければ、作るかを聞きます。
+課題を置くサービスがある run では、依頼で起票を頼むと、親 Issue とサブ Issue を起票し、親子としてつなぎます。頼まなければ起票しません。GitLab の子は task として作ります。Backlog では、プロジェクトの設定で子課題を使えるようにしておいてください。親 Issue には `codiel` と `story`、サブ Issue には `codiel` と `subtask` のラベルを付けます。ラベルが無ければ、起票の前に作ります。親 Issue の番号から始めたときは、既にあるラベルだけを付けます。
 
-承認のときに「終える」を選ぶと、run を進めずに、親とサブの intent 文書を残して終えます。課題を置くサービスがあれば、親 Issue とサブ Issue の起票とつなぎも行います。後から `--workflow <親 intent のパス>` で始めると Workflow モードで、`--workflow` を付けずに始めると親 intent だけの標準の run で進みます。
+文書だけで終えるよう依頼に書くと、run を進めずに、親とサブの intent 文書を残して終えます。後から `--workflow <親 intent のパス>` で始めると Workflow モードで、`--workflow` を付けずに始めると親 intent だけの標準の run で進みます。
 
 #### 使う前に確かめること
 
@@ -392,6 +393,12 @@ Workflow の中のエージェントは、利用者と対話できません。�
 更新後の `/codiel:run` が未初期化と判定して止まり、`/codiel:init` を案内します。
 `/codiel:init` をやり直すと、足りない行が足されます。
 `/codiel:init` の成果物は run の外のファイルなので、コミットは利用者が行ってください。
+
+1.6 から、intent 文書の書式が変わりました。進行中の run は、前の書式のまま続けられます。更新の前にレビューを終えた run では、テストの無い振る舞いを確認した記録が残っていないので、finalize がその振る舞いを「要確認」と判定し、intent の `status` を `done` にしません。確認できたら、`status` を自分で `done` に直してください。
+
+1.6 から、intent 文書の承認を求めなくなりました。規模も Claude が決めます。前のように規模を選びたいとき、intent フェーズで Issue を起票したいとき、文書だけで終えたいときは、依頼に書いてください。更新の前に承認を待っていたドラフトは、`docs/intents/` に `status: proposed` で残っています。そのパスを `/codiel:run` に渡すと、続きから始められます。Workflow モードのドラフトなら、`--workflow` を付けて親のパスを渡してください。既にある文書の書き直しを待っていたドラフトは、`.codiel/runs/<slug>/intent-drafts/` に残ります。1.6 は読まないので、使うときは元の文書に写してから始めてください。`status` を `abandoned` にして外していたサブ intent は、親も `abandoned` だと、やり直したときに取り込まれます。外したままにするサブは `withdrawn` に直してください。
+
+1.6 から、adjust を終えるときに戻り先のフェーズを選ばなくなりました。途中で出した要望は adjust の中で反映し、割り込む前の続きから再開します。前のフェーズからやり直すときは、run を止めて再開してください。更新の前に adjust に入っていた run では、`.codiel/runs/<slug>/intent-drafts/` に下書きした要望が反映されずに残ります。更新の前に adjust を終えるか、更新した後の adjust で下書きの要望を伝え直してください。
 
 1.5.5 から、ドメインマップの置き場が `ARCHITECTURE.md` の `metatron:domains` のブロックから、`.codiel/config.json` の `domains` に変わりました。
 
@@ -440,8 +447,8 @@ run の外で作業する AI には、次の規則が伝わらなくなります
 
 ### 既知の限界
 
-intent の承認を待つ間にセッションが終わると、`status: proposed` で `run` が空のドラフトが `docs/intents/` に
-残ります。次の `/codiel:run` の聞き取りで重なる intent として見つかったときに、消すか使うかを聞きます。
+軽量な run には discuss も design のレビューもありません。会話に示した振る舞いの一覧を読まなければ、
+Claude が依頼を取り違えていても、PR のレビューまで気付く場所がありません。
 
 `.codiel` は git のルートに置いてください。git のルートの下のディレクトリ(たとえば `app/.codiel`)に置くと、
 `/codiel:init` が足す `.gitignore` の行が当たらず、`.codiel/runs/` などが `git status` に出続けます。
@@ -458,7 +465,7 @@ Codiel は既定の委譲先を持ちません。
 
 run が active な間は、gh-utility のスキル(`issue-craft` など)から GitHub へ投稿しないでください。
 投稿する本文に codiel のマーカー `<!-- codiel:generated -->` が付かないため、codiel の hook に
-deny されます。intent 承認時の任意の Issue 起票は run の作成前に行うため、この制限の対象外です。
+deny されます。intent フェーズで頼まれた Issue の起票は run の作成前に行うため、この制限の対象外です。
 
 #### Workflow モードの限界
 

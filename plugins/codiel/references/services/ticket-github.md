@@ -27,7 +27,7 @@
 
 ## 課題を読む
 
-本文とコメントは `gh issue view <番号>` で、ラベルは `gh issue view <番号> --json labels` で読む。
+`gh issue view <番号> --json title,state,labels,body,comments` で、本文・コメント・ラベルを読む。
 
 ## 似た課題を探す
 

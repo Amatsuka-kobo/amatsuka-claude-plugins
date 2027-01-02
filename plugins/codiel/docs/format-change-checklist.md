@@ -5,15 +5,21 @@ codiel が定める書式を変更したときに、同じコミットで追随�
 
 ## intent 文書と intent-issue の書式(`references/intent-format.md`)
 
-- [ ] `references/services/ticket-none.md` の「課題を起票する」の intent 草案の書き方(`status: proposed`・frontmatter の `run`・原文のセクションに置くマーカー)
-- [ ] `skills/filing-followup-issues/references/issue-template.md` の既定書式(見出し・原文の区切り・マーカー。マーカーの組み合わせは `intent-format.md` の「intent-issue の本文」の表の判定に使う)と、`references/intent-writing.md` の「triage の intent 草案」の表(セクション名)
+- [ ] `references/services/ticket-none.md` の「課題を起票する」の intent 草案の書き方(`status: proposed`・frontmatter の `run`)
+- [ ] `skills/filing-followup-issues/references/issue-template.md` の既定書式(見出し・マーカー。マーカーは `intent-format.md` の「intent-issue の本文」の表の判定に使う)と、`references/intent-writing.md` の「triage の intent 草案」の表(セクション名)
 - [ ] `skills/syncing-intents/references/persistent-layer.md` の持続層への取り込み(`## 意図的な制約` の表を読む箇所)
 - [ ] `## 見送った所見` の書式を変えたら、`skills/reviewing-diffs/SKILL.md` の照合(`target`・`finding`・`reason`)と、`skills/orchestrating-runs/references/review-common.md` の「所見の統合と投稿」、`skills/syncing-intents/references/persistent-layer.md` の空のファイルの見出し・改訂と削除・「古い記述の洗い出し」、`skills/orchestrating-runs/references/phase-finalize.md` の手順4(`reason` の写し)
-- [ ] `skills/preparing-design-agendas/SKILL.md` の `## 合意済み事項の継承`
-- [ ] `references/intent-common.md` の「承認前のドラフト」(`status: proposed` の意味と置き場)
-- [ ] `skills/capturing-intent/SKILL.md` の `## 意図的な制約` と `## 合意済み事項` の書き方と、手順3-1の「intent-issue の本文」の表への参照
+- [ ] `skills/preparing-design-agendas/SKILL.md` の `## 合意済み事項の継承` と、「論点の抽出と完了の条件」(読むセクションと、論点にしない内容)
+- [ ] `skills/facilitating-design-discussions/SKILL.md` の「intent 文書への反映」(決定を書くセクション)
+- [ ] `skills/reviewing-diffs/SKILL.md` の基準(未達を判定するセクション、サブ intent の分け方、severity の表)と、`references/` の観点ファイル
+- [ ] `skills/orchestrating-runs/references/phase-finalize.md` の手順1〜3(完了判定の単位と `status`)と、判定が読む `skills/orchestrating-runs/references/review-common.md` の先頭段落の項目
+- [ ] `skills/syncing-intents/SKILL.md` の手順1〜4(書き戻すセクション)
+- [ ] `skills/` の `writing-design-docs`・`writing-test-specs`・`writing-dev-plans`・`scripting-tests` と、`skills/orchestrating-runs/references/` の `phase-*.md`・`sub-contract.md`・`advisor.md` の、intent のセクション名
+- [ ] `skills/capturing-intent/SKILL.md` の手順5の (1)(frontmatter の `status`・`run`・`language` の書き方)
+- [ ] `status` の値でサブ intent を集める箇所と書き戻す箇所: `skills/orchestrating-runs/references/` の `phase-workflow.md`(「始め方」)・`stop-cleanup.md`・`resume.md`(「止まった run の再開」の手順5と「run を動かさずに文書だけを直す」)と、`skills/capturing-intent/references/workflow-intents.md`(「確定と run の開始」の項目2、「親 intent のパスから始める」、「再開」)
+- [ ] `skills/capturing-intent/SKILL.md` の `## 意図的な制約` と `## 合意済み事項` の書き方と、`skills/capturing-intent/references/entry-branches.md` の「intent-issue の本文」「v2 と v1 の読み方」への参照
 - [ ] `references/intent-common.md` の「親 Issue とサブ Issue の起票とつなぎ」(ラベル・依存の書き方・マーカー)と、`references/services/` の課題のサービスのファイルの「課題を起票する」「親子をつなぐ」(つなぎのコマンド)
-- [ ] `skills/orchestrating-runs/references/adjust.md` の「原文の追記」の表(原文への追記を書くタイミングとコミットの扱い)と、`skills/orchestrating-runs/SKILL.md` §2.4 の追記の規則を揃える。`intent-format.md` の `status` の表にある `abandoned` の例外(`commit-failed`・`migrate`・`restart-workflow` など、元の値を保つ停止の理由)が、その一覧の正本である。`stop --reason` に元の値を保つ理由を足したら、この注記を揃える
+- [ ] `skills/orchestrating-runs/references/adjust.md` の「要望の反映」(要望を書くセクションと直す範囲)と、`skills/orchestrating-runs/SKILL.md` §2.4 の割り込みの規則を揃える。`intent-format.md` の `status` の表にある `abandoned` の例外(`commit-failed`・`migrate`・`restart-workflow`・`docs-only` など、元の値を保つ停止の理由)が、その一覧の正本である。`stop --reason` に元の値を保つ理由を足したら、この注記を揃える
 
 Workflow モードの起票は codiel が自分で行い、issue-craft を呼ばない。他のプラグインのファイルと、リポジトリの `harness-docs/design/` の確定済みの設計書は、この項目の追随先に含めない。書式の変更の記録は `docs/DESIGN.md` に書く。
 

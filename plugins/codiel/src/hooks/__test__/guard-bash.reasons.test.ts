@@ -87,12 +87,13 @@ test("force push と保護ブランチへの push は、作業ブランチを作
   )
 })
 
-test("adjust の間の push と PR の作成は、adjust-end は人が行うと示す", () => {
+test("adjust の間の push と PR の作成は、直しかけの変更を出さないためと示し、直しを続けさせる", () => {
   const root = setupRunAtPr()
   cli(root, ["adjust-start", "--slug", SLUG])
   for (const command of ["git push origin codiel/demo", "gh pr create"]) {
     const reason = reasonOf(root, command)
-    expect(reason, command).toContain("adjust-end は人が行う")
+    expect(reason, command).toContain("直しかけの変更")
+    expect(reason, command).not.toContain("adjust-end は人が行う")
     expect(reason, command).toContain("報告で返")
   }
 })

@@ -23,8 +23,27 @@ discuss フェーズの進行と `<runsDir>/<slug>/discussion.md` への合意�
 6. 全論点の記録後、決定の一覧を本文に示し、確定して design へ進むか最終確認を取る(修正があれば該当論点に戻る)。
    - 決定した論点は、列を「論点・決定・理由」とする表に1論点1行で書く。一括採用で決めた論点の理由の列には、`agenda.md` の推奨の理由を書く。
    - 未決の論点は表に入れず、表の後に箇条書きで論点名を並べる。未決が無ければ「未決なし」と1行で書く。
-7. 未決の論点が残るときは、design で自分が決めて設計書に書くことを示し、了解を得る。
-8. `<runsDir>/<slug>/` の `agenda.md` と `discussion.md` を `orchestrating-runs` §2.1の形でコミットし、`codiel-run codiel-state.mjs complete-phase discuss --slug <slug>` でフェーズを完了する。
+7. 未決の論点が残るときは、`## TOBE` に書いた振る舞いをそのまま使い、ほかは design で自分が決めて設計書に書くことを示し、了解を得る。
+8. 「intent 文書への反映」を行う。
+9. `<runsDir>/<slug>/` の `agenda.md` と `discussion.md`、手順8で直した intent 文書を、`orchestrating-runs` §2.1の形で1つのコミットにまとめ、`codiel-run codiel-state.mjs complete-phase discuss --slug <slug>` でフェーズを完了する。
+
+## intent 文書への反映
+
+「状態: 決定」の論点を、一括採用で決めたものも含めて、`../../references/intent-format.md` の書式で intent 文書に書く。
+
+- 決定が `## TOBE` の記述と違うか、`## TOBE` に無い振る舞いを決めたときは、`## TOBE` を決定に合わせる。
+- 決定が `## 実装方針` の記述と違うときは、`## 実装方針` を決定に合わせる。
+- 今回行わないと決めた内容は `## 非スコープ` に書く。
+- 決定した論点を `## 合意済み事項` に1行ずつ書く。同じ論点の行があれば書き換える。
+- 決定した `## 未確定事項` の項目を消し、未決の項目は残す。
+- 直したセクションを `## 変更履歴` に1行記録する。中断の後にやり直すときは、同じ行を重ねない。
+
+`state.mode` が `workflow` の run では、次にも従う。
+
+- 決定を、親と、その振る舞いを受け持つサブの両方の intent 文書に反映する。
+- 受け持つサブの無い振る舞いが増えたときは、今あるサブに割り当てるか、`capturing-intent` の `references/workflow-intents.md` の「共通の決まり」に従って新しいサブ intent を書く。
+- サブ全体を今回行わないと決めたときは、そのサブの `status` を変えずに残す。workflow フェーズで登録した後に、`orchestrating-runs` の `references/phase-workflow.md` の「サブを外す」で外す。
+- マージ済みのサブが受け持つ振る舞いを変えるときは、`orchestrating-runs` の `references/adjust.md` に従い、adjust で成果物も直す。
 
 ## discussion.md の書式
 
@@ -51,6 +70,7 @@ discuss フェーズの進行と `<runsDir>/<slug>/discussion.md` への合意�
 - `agenda.md` が無く、`discussion.md` に「論点なし」の記録があるときは discuss を終えて design へ進む。
 - `agenda.md` があり、`discussion.md` が無いか「状態: 未決」の論点が残るときはチェックリスト3に戻り、未決の論点を本文で説明し直してから聞く。
 - 全論点が決定済みのときは最終確認から再開する。
+- discuss を通した run が `reopen` で discuss をやり直すときは、前回の決定を `discussion.md` に残す。増えた論点とユーザーが見直したい論点だけを議論し、最終確認では前回の決定も一覧に含める。
 
 ## 待機
 

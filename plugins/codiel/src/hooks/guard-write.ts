@@ -382,12 +382,9 @@ try {
     ) {
       let next =
         "テストを変えずに実装を直してください。test-loop で原因がテスト側にあると確かめた broken と、fix-loop でテストに向く所見は、set-test-edit で保護を外してから書き、書き終えたら clear-test-edit で戻します。それ以外でテストの誤りが疑われるときは、書き換えずに人に知らせてください"
-      if (phase === "intent-sync")
-        next =
-          "書かずに、人に知らせてください。どのフェーズへ戻すかは人が決めます"
-      else if (phase === "pr" || phase === "review")
+      if (phase === "pr" || phase === "review")
         next = "書かずに、fix-loop の所見として直してください"
-      else if (phase === "triage" || phase === "finalize")
+      else if (["intent-sync", "triage", "finalize"].includes(phase as string))
         next = "書かずに、人に伝えて adjust で直してください"
       // サブの fix-loop が passed の後に書くのは、マージの競合の解消である
       if (sub && st.phases["fix-loop"]?.status === "passed")

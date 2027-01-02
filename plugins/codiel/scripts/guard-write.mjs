@@ -459,6 +459,8 @@ var ADJUST_ALLOWED = new Set([
   "sub-update",
   "stop",
   "adjust-end",
+  "wait-add",
+  "wait-done",
   "wait-clear",
   "claim",
   "set-integration",
@@ -646,11 +648,9 @@ try {
     const testEdit = (phase === "test-loop" || phase === "fix-loop") && st.testEdit === true;
     if (!testEdit && (underDir(repoRel, testsDir) && /(^|\/)(spec|cases)\.md$/.test(repoRel) || recordedTests(path3.join(sub && worktreeRoot ? worktreeRoot : repoRoot, testsDir)).has(repoRel))) {
       let next = "テストを変えずに実装を直してください。test-loop で原因がテスト側にあると確かめた broken と、fix-loop でテストに向く所見は、set-test-edit で保護を外してから書き、書き終えたら clear-test-edit で戻します。それ以外でテストの誤りが疑われるときは、書き換えずに人に知らせてください";
-      if (phase === "intent-sync")
-        next = "書かずに、人に知らせてください。どのフェーズへ戻すかは人が決めます";
-      else if (phase === "pr" || phase === "review")
+      if (phase === "pr" || phase === "review")
         next = "書かずに、fix-loop の所見として直してください";
-      else if (phase === "triage" || phase === "finalize")
+      else if (["intent-sync", "triage", "finalize"].includes(phase))
         next = "書かずに、人に伝えて adjust で直してください";
       if (sub && st.phases["fix-loop"]?.status === "passed")
         next = "サブのマージの競合なら、git merge --abort で取り消し、<plugin-root>/skills/orchestrating-runs/references/phase-workflow.md の「マージ」に従って、競合の記録を --ruling で渡してから sub-reset --from fix-loop で修正に戻してください。それ以外は、書き換えずに人に知らせてください";

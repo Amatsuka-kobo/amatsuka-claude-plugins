@@ -47,6 +47,15 @@ def repo_root():
     return Path(out.stdout.strip())
 
 
+# 祖先の .claude は、rules が --setting-sources project でも読まれる。ホームの下に置くとユーザーのルールが混ざる
+INSTRUCTIONS = (".git", ".claude", "CLAUDE.md", "CLAUDE.local.md", "AGENTS.md")
+
+
+def instructions_above(out):
+    """out かその祖先にある、採取に混ざるものを返す。別の作業ツリーから実行しても見つかるように、祖先をたどる"""
+    return next((p / n for p in (out, *out.parents) for n in INSTRUCTIONS if (p / n).exists()), None)
+
+
 def resolve(ref):
     """ブランチ名や HEAD を、再実行しても動かないコミットに直す。"""
     if ref == "WORKTREE":
@@ -236,8 +245,8 @@ def check_ids(items, what):
 
 def run(args):
     out = Path(args.out).resolve()
-    if out.is_relative_to(repo_root()):
-        sys.exit("--out はリポジトリの外に置く。中に置くと、採取がリポジトリの CLAUDE.md と設定を読む")
+    if found := instructions_above(out):
+        sys.exit(f"--out は {found} のあるディレクトリの外に置く。中に置くと、採取がその場所の指示書とルールを読む。/var/tmp の下なら混ざらない")
     prompts = json.loads(Path(args.prompts).read_text())
     models = args.models.split(",")
     check_ids([{"id": m} for m in models], "モデル")
@@ -654,6 +663,16 @@ def self_check():
             {"type": "assistant", "uuid": "a1", "parentUuid": "u1", "message": {"content": [{"type": "text", "text": "確認します"}]}},
             {"type": "assistant", "uuid": "a2", "parentUuid": "a1", "message": {"content": [{"type": "thinking", "thinking": "x"}, {"type": "text", "text": "二つ目"}]}},
         ]) + "\n")
+        root = Path(d).resolve()
+        (root / "repo").mkdir()
+        (root / "repo" / ".git").touch()
+        (root / "doc").mkdir()
+        (root / "doc" / "CLAUDE.md").touch()
+        assert instructions_above(root / "repo" / "private" / "ab") == root / "repo" / ".git"
+        assert instructions_above(root / "doc" / "ab") == root / "doc" / "CLAUDE.md"
+        (root / "home" / ".claude").mkdir(parents=True)
+        assert instructions_above(root / "home" / "data" / "ab") == root / "home" / ".claude"
+        assert instructions_above(root / "ab") is None
         assert plant_reply(session, "前の版です。")
         # 空になった応答のイベントは取り除き、空の本文のブロックを残さない。鎖は取り除いたイベントの親につなぎ直す
         events = [json.loads(line) for line in session.read_text().splitlines()]

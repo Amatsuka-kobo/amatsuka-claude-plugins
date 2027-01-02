@@ -6,7 +6,6 @@ import path3 from "node:path";
 
 // src/git.ts
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 function realpathOrResolve(p) {
@@ -155,47 +154,6 @@ function gitDirtyPaths(dir) {
         paths.push(parts[++i]);
     }
     return paths;
-  } catch {
-    return null;
-  }
-}
-function gitTreeFingerprint(dir, skip) {
-  try {
-    const git = (args) => execFileSync("git", ["-C", dir, ...args], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"]
-    });
-    const top = git(["rev-parse", "--show-toplevel"]).trim();
-    const out = git([
-      "status",
-      "--porcelain=v1",
-      "-z",
-      "--untracked-files=all",
-      "--no-renames"
-    ]);
-    const hash = createHash("sha256");
-    for (const entry of out.split("\x00")) {
-      if (entry.length < 4)
-        continue;
-      const rel = entry.slice(3);
-      const abs = path.join(top, rel);
-      const fromDir = path.relative(realpathOrResolve(dir), path.join(realpathOrResolve(top), rel));
-      const relDir = fromDir === ".." || fromDir.startsWith(`..${path.sep}`) ? null : fromDir.split(path.sep).join("/");
-      if (skip(rel, relDir))
-        continue;
-      const xy = entry.slice(0, 2);
-      hash.update(`${xy} ${rel}\x00`);
-      try {
-        const stat = fs.lstatSync(abs);
-        hash.update(stat.isSymbolicLink() ? `link:${fs.readlinkSync(abs)}` : stat.isFile() ? createHash("sha256").update(fs.readFileSync(abs)).digest("hex") : "other");
-      } catch {
-        hash.update("absent");
-      }
-      if (xy[0] !== " " && xy[0] !== "?")
-        hash.update(`\x00index:${execFileSync("git", ["-C", top, "ls-files", "-s", "-z", "--", rel], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })}`);
-      hash.update("\x00");
-    }
-    return hash.digest("hex");
   } catch {
     return null;
   }
@@ -1268,20 +1226,15 @@ var ADJUST_ALLOWED = new Set([
   "sub-update",
   "stop",
   "adjust-end",
+  "wait-add",
+  "wait-done",
   "wait-clear",
   "claim",
   "set-integration",
   "clear-test-edit"
 ]);
 function adjustProblem(st, cmd) {
-  return st.adjust && !ADJUST_ALLOWED.has(cmd) ? `adjust の間は ${cmd} を使えません。codiel-state adjust-end --slug ${st.runId} --to <フェーズ|continue> で adjust を終えてから呼んでください` : null;
-}
-function intentDocsOf(st) {
-  return new Set([st.intent, ...(st.subs ?? []).map((e) => e.intent)]);
-}
-function adjustSkips(st) {
-  const docs = intentDocsOf(st);
-  return (relTop, relDir) => docs.has(relTop) || relDir !== null && UNCOUNTED_DIRS.some((d) => relDir.startsWith(d));
+  return st.adjust && !ADJUST_ALLOWED.has(cmd) ? `adjust の間は ${cmd} を使えません。codiel-state adjust-end --slug ${st.runId} で adjust を終えてから呼んでください` : null;
 }
 function beginAdjust(root, st, startHead) {
   const stage = st.phases.triage?.status === "passed" && st.phases.adjust?.status === "pending";
@@ -1289,15 +1242,11 @@ function beginAdjust(root, st, startHead) {
   const head = gitHead(root);
   if (!head)
     fail("adjust の起点の HEAD を読めません(git rev-parse HEAD が失敗した)");
-  const tree = gitTreeFingerprint(root, adjustSkips(st));
-  if (tree === null)
-    fail("作業ツリーの状態を読めません(git status が失敗した)");
   st.adjust = {
     from,
     fromRunStatus: st.status === "awaiting_human" ? "awaiting_human" : "active",
     fromPhaseStatus: st.phases[from]?.status ?? "pending",
     startHead: startHead ?? head,
-    startTree: tree,
     at: new Date().toISOString()
   };
   if (stage) {
@@ -1306,27 +1255,28 @@ function beginAdjust(root, st, startHead) {
   }
   st.status = "awaiting_human";
 }
-function adjustContinueProblem(root, st, adjust) {
-  const head = gitHead(root);
-  if (!head)
-    return "HEAD を読めません(git rev-parse HEAD が失敗した)";
-  if (!isAncestor(root, adjust.startHead, head))
-    return `起点の HEAD(${adjust.startHead})が、今の HEAD(${head})の祖先ではありません`;
-  const changed = changedPathsSince(root, adjust.startHead);
-  if (!changed)
-    return `起点の後の変更を読めません(git diff ${adjust.startHead} HEAD が失敗した)`;
-  const docs = intentDocsOf(st);
-  const extra = changed.filter((p) => !docs.has(p));
-  if (extra.length > 0)
-    return `起点の後に、intent 文書のほかのファイルのコミットがあります(${adjust.startHead}..${head}: ${extra.join(", ")})`;
+function adjustEndProblem(root, st, adjust) {
+  const waits = st.waits ?? [];
+  if (waits.length > 0)
+    return `待ちが残っています: ${waits.map((w) => w.id).join(", ")}。返答を waits/<id>.md に書いて wait-done で片付けてから呼んでください`;
   if (st.branch !== null) {
     const current = gitCurrentBranch(root);
     if (current !== st.branch)
-      return `今のブランチ(${current ?? "なし"})が run のブランチ(${st.branch})と違います`;
+      return `今のブランチ(${current ?? "なし"})が run のブランチ(${st.branch})と違います。git switch ${st.branch} してから呼んでください`;
   }
-  if (gitTreeFingerprint(root, adjustSkips(st)) !== adjust.startTree)
-    return "作業ツリーが、起点から intent 文書のほかも変わっています";
+  const head = gitHead(root);
+  if (!head)
+    return "HEAD を読めません(git rev-parse HEAD が失敗した)。git の状態を直してから呼んでください";
+  if (!isAncestor(root, adjust.startHead, head))
+    return `adjust を始めたときの HEAD(${adjust.startHead})が、今の HEAD(${head})の祖先ではありません。履歴の書き換えで消えたコミットを git reflog で探し、${adjust.startHead} を含む履歴に戻してから呼んでください`;
   return null;
+}
+function moveGateHeads(st, head) {
+  for (const ph of Object.values(st.phases))
+    if (ph.status === "passed" && ph.passedHead)
+      ph.passedHead = head;
+  if (st.rebaseHead)
+    st.rebaseHead = head;
 }
 function dropSubState(parent, entry) {
   const dir = subDir(parent, entry.slug);
@@ -1340,15 +1290,10 @@ function adjustChangedProduct(root, st, startHead) {
   const changed = changedPathsSince(root, startHead);
   if (!changed)
     return true;
-  let dirs = [];
-  try {
-    const cfg = readCodielDirs(root);
-    dirs = [cfg.runsDir, cfg.testsDir];
-  } catch {
-    dirs = [];
-  }
-  const docs = intentDocsOf(st);
-  return changed.some((p) => !docs.has(p) && !INTENT_PATH_RE.test(p) && !dirs.some((d) => d === "." || p === d || p.startsWith(`${d}/`)));
+  const isDoc = docPhasePaths(root, st);
+  if (typeof isDoc === "string")
+    return true;
+  return changed.some((p) => !isDoc(p) && !INTENT_PATH_RE.test(p));
 }
 function rewindRun(root, run, to, opts) {
   const st = run.state;
@@ -1521,8 +1466,9 @@ function main(argv, root = process.cwd()) {
       fail(`sub-add は mode が workflow の run でだけ使えます(mode: ${modeOf(pst)})`);
     if (TERMINAL.has(pst.status))
       fail(`すでに終端状態です: ${pst.status}`);
-    if (pst.phases.workflow.status !== "pending")
-      fail(`sub-add は workflow フェーズを始める前にだけ使えます(workflow: ${pst.phases.workflow.status})`);
+    const workflow = pst.phases.workflow.status;
+    if (workflow !== "pending" && workflow !== "in_progress")
+      fail(workflow === "passed" ? "sub-add は workflow フェーズを通した後は使えません。run のブランチで直してください" : `sub-add は workflow が pending か in_progress のときだけ使えます(workflow: ${workflow})。人の答えを受けてから resume --slug ${pst.runId} で待ちを解いて呼んでください`);
     const sub = flags.sub;
     if (!sub)
       fail("--sub が必要です");
@@ -1830,7 +1776,7 @@ function main(argv, root = process.cwd()) {
     const fromOutcome = st.status === "awaiting_outcome";
     if (st.status === "stopped") {
       if (baseHead && !to)
-        fail(`adjust の途中で止めた run の reopen には --to が必要です。adjustBaseHead(${baseHead})..HEAD の変更に、adjust で変えたものを最も早く作ったフェーズを戻り先として、人に確かめてください`);
+        fail("adjust の途中で止めた run の reopen には --to が必要です。最初の passed でないフェーズ(finalize なら adjust)を推奨の戻り先として、人に確かめてください");
       if (!to) {
         const open = PHASES.find((ph) => st.phases[ph].status !== "passed");
         to = open === undefined || open === "finalize" ? "adjust" : open;
@@ -1865,12 +1811,8 @@ function main(argv, root = process.cwd()) {
     for (const sub of toDrop)
       subWaitingGate(latest, sub, "外せません");
     const beforeIntent = target === "intent" && st.phases.intent.status !== "passed";
-    if (target === "adjust") {
-      if (!gitHead(root))
-        fail("adjust の起点の HEAD を読めません(git rev-parse HEAD が失敗した)");
-      if (gitTreeFingerprint(root, adjustSkips(st)) === null)
-        fail("作業ツリーの状態を読めません(git status が失敗した)");
-    }
+    if (target === "adjust" && !gitHead(root))
+      fail("adjust の起点の HEAD を読めません(git rev-parse HEAD が失敗した)");
     rewindRun(root, latest, target, {
       allowOffBranch: st.branch === null || beforeIntent,
       ignorePaths: beforeIntent ? [st.intent] : [],
@@ -1930,34 +1872,32 @@ function main(argv, root = process.cwd()) {
     return ok({ statePath: latest.statePath, state: st });
   }
   if (cmd === "adjust-end") {
-    const to = flags.to;
-    if (!to)
-      fail("--to が必要です(戻り先のフェーズか continue)");
+    if ("to" in flags && flags.to !== "continue")
+      fail(`adjust-end に --to は要りません(${flags.to})。割り込みの前のフェーズへ戻るので、--slug だけで呼んでください。前のフェーズからやり直すと人が決めたときは、stop で止めてから reopen --to <フェーズ> を使います`);
     const latest = load();
     const st = latest.state;
-    const adjust = st.adjust;
-    if (!adjust)
+    if (!st.adjust)
       fail(`adjust の間ではありません(status: ${st.status})`);
-    const a = adjust;
-    if (to === "continue") {
-      const problem = adjustContinueProblem(root, st, a);
-      if (problem)
-        fail(`${problem}。adjust で変えたものを最も早く作ったフェーズを戻り先として人に確かめ、--to に渡してください`);
-      if (a.from === "adjust") {
-        st.phases.adjust.status = "passed";
-        st.status = "active";
-        st.phase = "finalize";
-      } else
-        st.status = a.fromRunStatus;
-    } else {
-      if (to === "adjust")
-        fail("adjust-end は --to adjust を受けません。adjust を続けるなら adjust-end を呼ばずに会話を続けてください");
-      rewindRun(root, latest, to, {
-        allowOffBranch: false,
-        ignorePaths: [],
-        adjustStartHead: a.startHead
-      });
+    const adjust = st.adjust;
+    const problem = adjustEndProblem(root, st, adjust);
+    if (problem)
+      fail(problem);
+    const head = gitHead(root);
+    if (head !== adjust.startHead) {
+      moveGateHeads(st, head);
+      if (st.phases["test-code"].status !== "passed" && adjustChangedProduct(root, st, adjust.startHead))
+        st.implementedBeforeRewind = true;
     }
+    if (adjust.from === "adjust")
+      st.phases.adjust.status = "passed";
+    const asking = st.phases.finalize.status === "awaiting_human";
+    if (asking)
+      st.phases.finalize.status = "pending";
+    if (adjust.from === "adjust" || asking) {
+      st.status = "active";
+      st.phase = "finalize";
+    } else
+      st.status = adjust.fromRunStatus;
     delete st.adjust;
     delete st.adjustBaseHead;
     writeState(latest.statePath, st);
@@ -2149,7 +2089,7 @@ function main(argv, root = process.cwd()) {
     if (!PHASES.includes(phase))
       fail(`不正なフェーズ: ${phase}`);
     if (phase === "adjust")
-      fail(`adjust は complete-phase で完了できません。codiel-state adjust-end --slug ${flags.slug ?? "<slug>"} --to continue で終えてください`);
+      fail(`adjust は complete-phase で完了できません。codiel-state adjust-end --slug ${flags.slug ?? "<slug>"} で終えてください`);
     if (GATED.has(phase))
       fail(`${phase} はゲート対象フェーズです(pass-gate を使用)`);
     const latest = load();
@@ -2312,7 +2252,7 @@ function main(argv, root = process.cwd()) {
       if (name === "finalize" || name === "adjust" && skipAdjust)
         continue;
       if (ph.status !== "passed")
-        fail(name === "adjust" ? `adjust が未完了です(${ph.status})。codiel-state adjust-start --slug ${latest.state.runId} で adjust に入り、人と会話してから codiel-state adjust-end --to continue で終えてください` : `フェーズ ${name} が未完了です(${ph.status})`);
+        fail(name === "adjust" ? `adjust が未完了です(${ph.status})。codiel-state adjust-start --slug ${latest.state.runId} で adjust に入り、人と会話してから codiel-state adjust-end --slug ${latest.state.runId} で終えてください` : `フェーズ ${name} が未完了です(${ph.status})`);
     }
     if (skipAdjust) {
       Object.assign(adjust, {

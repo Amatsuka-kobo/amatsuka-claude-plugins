@@ -30,18 +30,18 @@ AGENTS.md の「AIハーネスを作成・編集するとき」に合わせ、�
 | 6 | 2364 | deny | シェルからの `.codiel/config.json` への書き込み | run | guard-write のテストの保護 | testsDir と runsDir を変えると保護が黙って外れる | 安全 | 残す |
 | 7 | 2471 | deny | フェーズに合わない `gh pr create`。pr フェーズで test-loop の合格の後だけ通し、adjust の間は通さない(`lib.ts` の `ghPostPhaseProblem`)。`gh issue create` はフェーズで拒まない | run | test-loop を経ない PR | 外部に公開され、通知が飛ぶ | 安全 | 残す。別名の `gh pr new` が workflow の外で #7 と #13〜#19 を、`gh issue new` が本文の検査(#14〜#19)を抜ける穴を塞ぐ(#594)。別名は `ghInvocationsOf` で `create` に読み替える。`postCommandDirs` の `GH_STATE_COMMANDS` との比較に当てるのは PR だけである |
 | 8 | 2551 | deny | フェーズに合わない push。pr・fix-loop・triage・finalize で test-loop の合格の後だけ通す(`lib.ts` の `pushPhaseProblem`) | run(workflow を除く) | test-loop を経た成果物 | テストを経ないコードがリモートと PR に出る | 安全 | 残す。読み方の F1 を絞る |
-| 9 | 2488 | deny | adjust の間の push | run | adjust-end の検査 | 検査の前のコミットが PR に出る | 安全 | 残す |
+| 9 | 2488 | deny | adjust の間の push | run | 反映し終えた変更だけを PR に出すこと | 直しかけの変更が PR に出る | 安全 | 残す |
 | 10 | 2569 | deny | adjust の途中で止めた run があるときの push と PR の作成 | 止めた run の作業ツリー(別の作業ツリーの run は除く。#824) | 同上 | 同上 | 安全 | 残す |
 | 11 | 2536 | deny | test-loop の合格の前のサブの push | workflow | サブの test-loop | テストを経ないコードがサブの PR に出る | 安全 | 残す |
 | 12 | 2479 | deny | `gh api`・`curl`・hub による PR の作成 | run | codiel のラベルとフェーズの検査 | ラベルの無い PR を codiel が追えない | 手順へ回す | 残す |
 | 13 | 2560 | deny | `--label codiel` の無い `gh pr create` | run | 同上 | 同上 | 手順へ回す | 残す |
-| 14 | 771 | deny | 本文にマーカーの無い投稿 | run | AI が書いた本文の見分け(capturing-intent が人の発言を集めるときに除く) | AI の文が人の要望として intent に入る | 手順へ回す | 残す |
+| 14 | 771 | deny | 本文にマーカーの無い投稿 | run | AI が書いた本文の見分け | AI が書いた投稿と人の投稿を、後から見分けられない | 手順へ回す | 残す |
 | 15 | 794 | deny | `gh pr create`・`gh issue create` の `--web` | run | 同上 | Web で投稿した本文を検査できない | 手順へ回す | 残す |
 | 16 | 806 | deny | 本文のフラグの無い `--fill`・`--template` | run | 同上 | 本文を検査できない | 手順へ回す | 残す |
 | 17 | 751 | deny | `--body-file -`(標準入力) | run | 同上 | 本文を検査できない | 手順へ回す | 残す |
 | 18 | 758 | deny | 読めない本文ファイル | run | 同上 | 本文を検査できない | 判定できない | 残す(#595) |
 | 19 | 872 | deny | 同じコマンドの中で書き換える本文ファイル(`cat > body.md <<EOF … && gh pr create --body-file body.md`)と、`gh api` の `--input`・`-F body=@…` のファイル | run | 検査した中身と送る中身の一致。`gh api` の `--input` の中身から #8・#12・#28 が PR の作成とブランチへの書き込みを見分ける | 古い中身で判定し、`gh api graphql --input` の PR の作成がフェーズの検査を抜ける | 安全 | 残す(#595) |
-| 20 | — | deny | 本文付きの投稿が 2 つ以上あり、引数の本文があるコマンド | run | 投稿ごとのマーカー | 1 つのマーカーで別の投稿がマーカー無しで通り、capturing-intent が AI の文を人の要望として集める。集めた文は intent の承認で人が除ける | 取り違え | 外す(#594) |
+| 20 | — | deny | 本文付きの投稿が 2 つ以上あり、引数の本文があるコマンド | run | 投稿ごとのマーカー | 1 つのマーカーで別の投稿がマーカー無しで通り、AI が書いた投稿だと見分けられない | 取り違え | 外す(#594) |
 | 21 | 2422 | deny・ask | push と PR の操作を、決まった形の外で書いた行 | workflow | #22・#26〜#29 の判定に要る、push の先とサブの見分け | push の先とサブを見分けられない | 判定できない | 残す(#595)。#26〜#29 を残すので、判定に要る読み方も残す |
 | 22 | 2434 | deny | 複数の作業ツリーにまたがる push と gh | workflow | どのサブの state で判定するか | 判定できない | 判定できない | 残す |
 | 23 | 2448 | ask | サブの state が読めない | workflow | サブの判定 | 判定できない | 判定できない | 残す(#595) |
